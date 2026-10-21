@@ -1,0 +1,108 @@
+import Link from "next/link";
+import { getCurrentProfile } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getKeyStatus, missingKeys } from "@/lib/keys";
+import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
+import AutoRefresh from "@/components/AutoRefresh";
+import AutopilotCard from "@/components/AutopilotCard";
+import LibraryList from "@/components/LibraryList";
+import PipelineCard from "@/components/PipelineCard";
+import StudioForm from "@/components/StudioForm";
+import StudioHero from "@/components/StudioHero";
+
+export default async function StudioPage() {
+  const profile = (await getCurrentProfile())!;
+  const db = createAdminClient();
+
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+
+  const [missing, plan, today, activeRes, recentRes] = await Promise.all([
+    getKeyStatus(profile.id).then(missingKeys),
+    db.from("plans").select("name,daily_video_limit").eq("id", profile.plan_id).single(),
+    db
+      .from("videos")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", profile.id)
+      .not("status", "in", "(failed,blocked)")
+      .gte("created_at", startOfDay.toISOString()),
+    db
+      .from("videos")
+      .select("id,title,prompt,status")
+      .eq("user_id", profile.id)
+      .in("status", [...ACTIVE_STATUSES])
+      .order("created_at", { ascending: false })
+      .limit(1),
+    db
+      .from("videos")
+      .select("id,status,source,title,prompt,category,duration_sec,is_series,youtube_video_id,error,created_at")
+      .eq("user_id", profile.id)
+      .order("created_at", { ascending: false })
+      .limit(5),
+  ]);
+
+  const limit = (plan.data?.daily_video_limit ?? null) as number | null;
+  const active = activeRes.data?.[0] ?? null;
+  const recent = (recentRes.data ?? []) as VideoRow[];
+  const prefs = profile.preferences as Record<string, unknown>;
+
+  return (
+    <div className="space-y-6">
+      {/* While a video is being made, the page refreshes itself every few seconds. */}
+      <AutoRefresh active={Boolean(active)} seconds={4} />
+
+      {missing.length > 0 && (
+        <div className="rounded-xl border border-tally/40 bg-tally/10 px-5 py-4 text-sm">
+          <p className="font-semibold text-tally">Finish setup before your first video</p>
+          <p className="mt-1 text-paper/85">
+            Still missing: {missing.join(", ")}.{" "}
+            <Link href="/studio/keys" className="font-semibold text-tally underline underline-offset-2">
+              Add them on the API keys tab
+            </Link>
+            .
+          </p>
+        </div>
+      )}
+
+      <StudioHero
+        planName={plan.data?.name ?? "Free"}
+        used={today.count ?? 0}
+        limit={limit}
+        credits={profile.credits}
+        autopilot={profile.autopilot_enabled}
+        nextRunAt={profile.next_run_at}
+      />
+
+      <PipelineCard video={active} />
+
+      <div className="grid items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+        <StudioForm userId={profile.id} />
+        <div className="space-y-6">
+          <AutopilotCard
+            enabled={profile.autopilot_enabled}
+            everyHours={profile.autopilot_every_hours}
+            topic={typeof prefs.topic === "string" ? prefs.topic : ""}
+            category={typeof prefs.category === "string" ? prefs.category : ""}
+            duration={typeof prefs.duration === "number" ? prefs.duration : 30}
+            series={prefs.series === true}
+          />
+          <section className="panel p-6">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-display text-xl font-bold tracking-tight">Latest videos</h2>
+              <Link href="/studio/library" className="text-sm font-semibold text-tally underline underline-offset-2">
+                See all
+              </Link>
+            </div>
+            {recent.length === 0 ? (
+              <p className="mt-3 text-sm text-mist">Nothing yet. Press Generate a video to make your first one.</p>
+            ) : (
+              <div className="mt-2">
+                <LibraryList videos={recent} />
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

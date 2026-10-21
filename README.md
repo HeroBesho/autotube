@@ -1,0 +1,44 @@
+# AutoTube
+
+A website that writes an idea, renders an AI video, checks it for safety and uploads it to the user's YouTube channel, on a schedule or on demand. "AutoTube" is a placeholder name: change it in `src/lib/brand.ts`.
+
+## What is inside
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Landing and sign-up | `src/app/page.tsx`, `src/components/AuthCard.tsx` | Email, Google, Discord and GitHub sign-up, plus a niche choice |
+| Studio | `src/app/studio` | One-click video, optional details (idea, thumbnail, category, length, single or series), autopilot schedule |
+| Library | `src/app/studio/library` | Every video with live status and a YouTube link |
+| API keys | `src/app/studio/keys` | OpenAI, fal.ai or Replicate, ElevenLabs keys with how-to steps, and a YouTube connect button |
+| Plan | `src/app/studio/plan` | Plans, redeem codes, and the payout details you set |
+| Admin (hidden) | `src/app/studio/admin` | Users, paid subscribers, plans, codes, payout account. Only visible to admins |
+| Database | `supabase/schema.sql` | Tables, row-level security, credit and daily-limit rules |
+| Worker | `worker/` | The 24/7 process that makes and publishes the videos |
+
+## Set it up
+
+You need Node 20 or newer, `ffmpeg` on the machine that runs the worker, a free [Supabase](https://supabase.com) project and a Google Cloud project.
+
+1. **Install:** `npm install`
+2. **Database:** in Supabase, open the SQL editor and run `supabase/schema.sql`.
+3. **Sign-in:** in Supabase, go to Authentication, URL configuration. Set the Site URL to your site address and add `YOUR_SITE/auth/callback` to the redirect URLs. Under Providers, turn on Google, Discord and GitHub if you want them.
+4. **Settings:** copy `.env.example` to `.env.local` and fill it in. Generate the encryption key with `openssl rand -hex 32` and never change it later, or saved keys become unreadable.
+5. **YouTube:** in Google Cloud, enable the YouTube Data API v3, create an OAuth client (Web) and add `YOUR_SITE/api/youtube/callback` as a redirect URI. Put the client id and secret in `.env.local`.
+6. **Admin access:** only the account whose verified email matches `ADMIN_EMAIL` (set to `hero000besho@gmail.com` in `.env.example`) can open the admin panel or call its API. Sign up with that email, confirm it, and an "Admin" tab appears. Everyone else gets a normal "not found" page. If `ADMIN_EMAIL` is empty, nobody is an admin. In Supabase, go to Authentication, Providers, Email and keep **Confirm email** turned on, so nobody can register your address without owning it.
+7. **Run:** `npm run dev` in one terminal and `npm run worker` in another.
+
+## Going live
+
+- Deploy the website (for example on Vercel) with the same environment variables.
+- The worker must run on a machine that stays on: a small VPS, Railway, Render or Fly.io, with `ffmpeg` installed. Website hosts like Vercel cannot run it. Start it with `npm run worker`.
+- Keep `YOUTUBE_PRIVACY=private` until Google approves your app, then switch to `public`.
+
+## Things to know before real users arrive
+
+- **YouTube approval.** Apps that Google has not verified can only upload private videos, and in testing mode only listed test users can connect. Apply for verification and the YouTube API compliance audit early, because it can take weeks.
+- **Payments are manual for now.** No payment gateway is connected. Users see your payout account on the Plan tab, pay you, and you give them a code or change their plan in the admin panel. A gateway such as Paymob can be added later.
+- **Free plan.** New accounts get 30 credits and up to 3 videos a day. A 15 second video costs 5 credits, 30 seconds costs 10 and 60 seconds costs 20 (`src/lib/credits.ts`). Plans are edited in the admin panel.
+- **Safety check.** The creator's idea and the full script, title and description go through OpenAI moderation before anything is rendered or published. A blocked video returns the credits. Every upload is marked as AI-generated for YouTube.
+- **Saved keys** are encrypted with AES-256-GCM, the browser can never read them back, and only the server and worker decrypt them.
+- **Models.** The video, voice and writing models are set in `.env.example` and can be swapped without code changes.
+- **Not test-compiled yet.** This code was written without being installed or built. Run `npm run typecheck` first and fix anything it reports.
