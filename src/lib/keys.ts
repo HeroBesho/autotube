@@ -15,15 +15,16 @@ export async function getKeyStatus(userId: string): Promise<KeyStatus> {
   // Old keys first, so a newer slot setting wins.
   for (const row of data ?? []) {
     const slot = LEGACY_PROVIDERS[row.provider as string];
-    if (slot) out[slot] = { kind: row.provider, last4: row.last4, label: null };
+    if (slot) out[slot] = { kind: row.provider as string, last4: row.last4 as string | null, label: null };
   }
   for (const row of data ?? []) {
-    if (row.provider === "script" || row.provider === "voice" || row.provider === "video") {
-      out[row.provider] = { kind: row.label, last4: row.last4, label: null };
-    } else if (row.provider === "ytapp") {
-      out.ytapp = { kind: null, last4: row.last4, label: row.label };
-    } else if (row.provider === "youtube") {
-      out.youtube = { kind: null, last4: row.last4, label: row.label };
+    const provider = row.provider as string;
+    if (provider === "script" || provider === "voice" || provider === "video") {
+      out[provider] = { kind: row.label as string | null, last4: row.last4 as string | null, label: null };
+    } else if (provider === "ytapp") {
+      out.ytapp = { kind: null, last4: row.last4 as string | null, label: row.label as string | null };
+    } else if (provider === "youtube") {
+      out.youtube = { kind: null, last4: row.last4 as string | null, label: row.label as string | null };
     }
   }
   return out;
