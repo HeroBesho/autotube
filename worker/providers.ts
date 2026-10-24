@@ -27,21 +27,37 @@ function extractJson<T>(text: string): T {
 }
 
 export async function chatJson<T>(cfg: LlmCfg, system: string, user: string, temperature = 0.9): Promise<T> {
-  const res = await ok(
-    await fetch(`${cfg.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: cfg.model,
-        temperature,
-        messages: [
-          { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
-          { role: "user", content: user },
-        ],
-      }),
-    }),
-    "The script writer"
-  );
+  const body = JSON.stringify({
+    model: cfg.model,
+    temperature,
+    messages: [
+      { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
+      { role: "user", content: user },
+    ],
+  });
+
+  // Free providers are often busy for a minute or two, so busy answers are retried before giving up.
+  const waits = [5, 15, 30, 60, 90];
+  let res: Response | null = null;
+  for (let attempt = 0; attempt <= waits.length; attempt++) {
+    try {
+      res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+        body,
+        signal: AbortSignal.timeout(120000),
+      });
+    } catch {
+      res = null;
+    }
+    const busy = !res || [429, 500, 502, 503, 504].includes(res.status);
+    if (!busy || attempt === waits.length) break;
+    console.log(`The script writer is busy, trying again in ${waits[attempt]}s...`);
+    await sleep(waits[attempt] * 1000);
+  }
+  if (!res) throw new ProviderError("The script writer could not be reached. Try again later.");
+  await ok(res, "The script writer");
+
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   return extractJson<T>(data.choices?.[0]?.message?.content ?? "");
 }
