@@ -9,7 +9,7 @@ A website that writes an idea, renders an AI video, checks it for safety and upl
 | Landing and sign-up | `src/app/page.tsx`, `src/components/AuthCard.tsx` | Email, Google, Discord and GitHub sign-up, plus a niche choice |
 | Studio | `src/app/studio` | One-click video, optional details (idea, thumbnail, category, length, single or series), autopilot schedule |
 | Library | `src/app/studio/library` | Every video with live status and a YouTube link |
-| API keys | `src/app/studio/keys` | OpenAI, fal.ai or Replicate, ElevenLabs keys with how-to steps, and a YouTube connect button |
+| API keys | `src/app/studio/keys` | Three slots (script writer, voice, video) with any provider, free defaults, and a YouTube connect button |
 | Plan | `src/app/studio/plan` | Plans, redeem codes, and the payout details you set |
 | Admin (hidden) | `src/app/studio/admin` | Users, paid subscribers, plans, codes, payout account. Only visible to admins |
 | Database | `supabase/schema.sql` | Tables, row-level security, credit and daily-limit rules |

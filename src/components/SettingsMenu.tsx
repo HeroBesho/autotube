@@ -116,6 +116,12 @@ export default function SettingsMenu({
             </div>
 
             <div className="border-t border-ink-line pt-2">
+              <Link href="/studio/settings" className={item} onClick={() => setOpen(false)}>
+                All settings
+              </Link>
+              <Link href="/studio/upload" className={item} onClick={() => setOpen(false)}>
+                Upload a video
+              </Link>
               <Link href="/studio/plan" className={item} onClick={() => setOpen(false)}>
                 Plan and credits
               </Link>

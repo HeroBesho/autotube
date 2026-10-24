@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { costFor } from "../src/lib/credits";
+import { missingSetup } from "../src/lib/slots";
 import { processVideo, type Db } from "./pipeline";
 
 // Long-running process. Run it on a server that stays on (see README): `npm run worker`.
@@ -17,14 +18,19 @@ const db: Db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.S
 let running = 0;
 
 async function claimNext(): Promise<Parameters<typeof processVideo>[1] | null> {
-  const { data } = await db
+  const { data, error } = await db
     .from("videos")
     .select("id,user_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url")
     .eq("status", "queued")
     .order("created_at", { ascending: true })
     .limit(1);
+  if (error) {
+    console.error("Cannot read the videos table. Check NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:", error.message);
+    return null;
+  }
   const next = data?.[0];
   if (!next) return null;
+  console.log("Picked up video", next.id);
 
   // Only one worker wins this update, so a video is never processed twice.
   const { data: claimed } = await db
@@ -69,7 +75,7 @@ async function runAutopilot() {
 
     const { data: keyRows } = await db.from("api_keys").select("provider").eq("user_id", u.id);
     const have = new Set((keyRows ?? []).map((k) => k.provider as string));
-    if (!have.has("openai") || !have.has("elevenlabs") || !have.has("youtube") || !(have.has("fal") || have.has("replicate"))) {
+    if (missingSetup(have).length) {
       continue; // Missing keys: try again at the next interval.
     }
 

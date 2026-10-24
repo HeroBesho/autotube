@@ -79,7 +79,7 @@ create trigger on_auth_user_created after insert on auth.users
 create table if not exists api_keys (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references profiles(id) on delete cascade,
-  provider    text not null check (provider in ('openai','fal','replicate','elevenlabs','youtube')),
+  provider    text not null check (provider in ('openai','fal','replicate','elevenlabs','youtube','script','voice','video','ytapp')),
   ciphertext  text not null,
   last4       text,
   label       text,                         -- e.g. YouTube channel name

@@ -12,6 +12,136 @@ async function ok(res: Response, who: string): Promise<Response> {
   throw new ProviderError(`${who} returned ${res.status}${body ? `: ${body}` : ""}`);
 }
 
+// ---------------------------------------------------------------- Any OpenAI-style chat provider
+export type LlmCfg = { baseUrl: string; model: string; key: string };
+
+function extractJson<T>(text: string): T {
+  const a = text.indexOf("{");
+  const b = text.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new ProviderError("The script writer returned an answer that could not be read.");
+  try {
+    return JSON.parse(text.slice(a, b + 1)) as T;
+  } catch {
+    throw new ProviderError("The script writer returned an answer that could not be read.");
+  }
+}
+
+export async function chatJson<T>(cfg: LlmCfg, system: string, user: string, temperature = 0.9): Promise<T> {
+  const res = await ok(
+    await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: cfg.model,
+        temperature,
+        messages: [
+          { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
+          { role: "user", content: user },
+        ],
+      }),
+    }),
+    "The script writer"
+  );
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  return extractJson<T>(data.choices?.[0]?.message?.content ?? "");
+}
+
+// OpenAI has a dedicated safety endpoint. Any other provider is asked to review the text instead.
+export async function safetyCheck(cfg: LlmCfg, text: string): Promise<{ flagged: boolean; categories: string[] }> {
+  if (new URL(cfg.baseUrl).hostname === "api.openai.com") return moderate(cfg.key, text);
+  const r = await chatJson<{ flagged?: boolean; categories?: unknown }>(
+    cfg,
+    "You are a strict content safety reviewer for a family-friendly YouTube channel. Flag text containing hate, harassment, " +
+      'sexual content, graphic violence, self-harm, dangerous instructions or misleading claims. Format: {"flagged": boolean, "categories": string[]}.',
+    text.slice(0, 8000),
+    0
+  );
+  return { flagged: r.flagged === true, categories: Array.isArray(r.categories) ? r.categories.map(String) : [] };
+}
+
+// ---------------------------------------------------------------- Voices
+export async function edgeVoice(text: string, voice: string): Promise<Buffer> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mod: any = await import("msedge-tts");
+    const tts = new mod.MsEdgeTTS();
+    await tts.setMetadata(voice, mod.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const out = tts.toStream(text);
+    const stream = out.audioStream ?? out;
+    const chunks: Buffer[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("timeout")), 120000);
+      stream.on("data", (c: Buffer) => chunks.push(Buffer.from(c)));
+      stream.on("end", () => {
+        clearTimeout(t);
+        resolve();
+      });
+      stream.on("error", (e: Error) => {
+        clearTimeout(t);
+        reject(e);
+      });
+    });
+    const buf = Buffer.concat(chunks);
+    if (buf.length < 1000) throw new Error("empty audio");
+    return buf;
+  } catch {
+    throw new ProviderError("The free Edge voice did not respond. Try again, or choose another voice on the API keys tab.");
+  }
+}
+
+export async function speechVoice(cfg: { baseUrl: string; model: string; voice: string; key: string }, text: string): Promise<Buffer> {
+  const res = await ok(
+    await fetch(`${cfg.baseUrl}/audio/speech`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: cfg.model, voice: cfg.voice, input: text, response_format: "mp3" }),
+    }),
+    "The voice provider"
+  );
+  return Buffer.from(await res.arrayBuffer());
+}
+
+// ---------------------------------------------------------------- Free visuals
+export async function freeImage(prompt: string): Promise<Buffer> {
+  const q = encodeURIComponent(`${prompt}, cinematic, vertical, highly detailed, no text`.slice(0, 600));
+  let last = "";
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const res = await fetch(
+        `https://image.pollinations.ai/prompt/${q}?width=1080&height=1920&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`,
+        { signal: AbortSignal.timeout(90000) }
+      );
+      if (res.ok && (res.headers.get("content-type") ?? "").startsWith("image/")) return Buffer.from(await res.arrayBuffer());
+      last = String(res.status);
+    } catch (e) {
+      last = e instanceof Error ? e.message : "error";
+    }
+    await sleep(4000 * (attempt + 1));
+  }
+  throw new ProviderError(`The free picture service did not respond (${last}). Try again later, or choose another video provider.`);
+}
+
+export async function pexelsClipUrl(key: string, shot: string): Promise<string> {
+  const words = shot.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length > 2);
+  const queries = [words.slice(0, 5).join(" "), words.slice(0, 2).join(" "), "nature"].filter(Boolean);
+  for (const query of queries) {
+    const res = await ok(
+      await fetch(`https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=10`, {
+        headers: { Authorization: key },
+      }),
+      "Pexels"
+    );
+    const data = (await res.json()) as { videos?: { video_files: { link: string; file_type: string; height: number }[] }[] };
+    const vids = data.videos ?? [];
+    if (!vids.length) continue;
+    const v = vids[Math.floor(Math.random() * vids.length)];
+    const files = v.video_files.filter((f) => f.file_type === "video/mp4").sort((a, b) => a.height - b.height);
+    const pick = files.find((f) => f.height >= 1280) ?? files[files.length - 1];
+    if (pick) return pick.link;
+  }
+  throw new ProviderError("Pexels had no clip for one of the scenes.");
+}
+
 // ---------------------------------------------------------------- OpenAI
 export async function openaiJson<T>(key: string, system: string, user: string): Promise<T> {
   const res = await ok(
@@ -120,14 +250,14 @@ export async function elevenVoice(key: string, text: string): Promise<Buffer> {
 }
 
 // ---------------------------------------------------------------- YouTube
-export async function youtubeAccessToken(refreshToken: string): Promise<string> {
+export async function youtubeAccessToken(refreshToken: string, app: { clientId: string; clientSecret: string }): Promise<string> {
   const res = await ok(
     await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: process.env.GOOGLE_CLIENT_ID!,
-        client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+        client_id: app.clientId,
+        client_secret: app.clientSecret,
         refresh_token: refreshToken,
         grant_type: "refresh_token",
       }),

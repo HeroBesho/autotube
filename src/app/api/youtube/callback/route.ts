@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encrypt } from "@/lib/crypto";
 import { originFromHeaders } from "@/lib/site";
+import { googleAppFor } from "@/lib/youtube";
 
 // Google sends the user back here. We store the refresh token (encrypted) and the channel name.
 export async function GET(request: NextRequest) {
@@ -19,13 +20,16 @@ export async function GET(request: NextRequest) {
 
   if (params.get("error") || !code || !state || state !== expected) return back("denied");
 
+  const app = await googleAppFor(auth.profile.id);
+  if (!app) return back("noapp");
+
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
-      client_id: process.env.GOOGLE_CLIENT_ID!,
-      client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+      client_id: app.clientId,
+      client_secret: app.clientSecret,
       redirect_uri: `${site}/api/youtube/callback`,
       grant_type: "authorization_code",
     }),

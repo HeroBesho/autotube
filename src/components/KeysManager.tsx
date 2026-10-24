@@ -2,15 +2,37 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { PROVIDERS, type ProviderId } from "@/lib/providers";
+import {
+  KEY_SLOTS,
+  SLOT_INFO,
+  getKind,
+  kindsFor,
+  type Field,
+  type KeySlot,
+  type Slot,
+  type SlotStatus,
+} from "@/lib/providers";
 
-type Status = Partial<Record<ProviderId, { last4: string | null; label: string | null }>>;
+type Form = { key: string; baseUrl: string; model: string; voice: string };
+type Msg = { kind: "ok" | "error"; text: string };
 
-export default function KeysManager({ status, youtubeFlag }: { status: Status; youtubeFlag?: string }) {
+const blank = (kindId: string): Form => {
+  const d = getKind(kindId)?.defaults ?? {};
+  return { key: "", baseUrl: d.baseUrl ?? "", model: d.model ?? "", voice: d.voice ?? "" };
+};
+
+const FIELD_LABEL: Record<Field, string> = { baseUrl: "Provider address (https://...)", model: "Model name", voice: "Voice name" };
+
+export default function KeysManager({ status, youtubeFlag, redirectUri }: { status: SlotStatus; youtubeFlag?: string; redirectUri: string }) {
   const router = useRouter();
-  const [values, setValues] = useState<Partial<Record<ProviderId, string>>>({});
-  const [busy, setBusy] = useState<ProviderId | null>(null);
-  const [messages, setMessages] = useState<Partial<Record<ProviderId, { kind: "ok" | "error"; text: string }>>>(() => {
+  const [sel, setSel] = useState<Record<KeySlot, string>>(() => {
+    const o = {} as Record<KeySlot, string>;
+    for (const slot of KEY_SLOTS) o[slot] = status[slot]?.kind && getKind(status[slot]?.kind) ? (status[slot]!.kind as string) : SLOT_INFO[slot].defaultKind!;
+    return o;
+  });
+  const [forms, setForms] = useState<Record<string, Form>>({});
+  const [busy, setBusy] = useState<Slot | null>(null);
+  const [messages, setMessages] = useState<Partial<Record<Slot, Msg>>>(() => {
     if (youtubeFlag === "connected") return { youtube: { kind: "ok", text: "Channel connected." } };
     if (youtubeFlag === "denied") return { youtube: { kind: "error", text: "Google access was not granted. Try again." } };
     if (youtubeFlag === "norefresh")
@@ -41,128 +63,310 @@ export default function KeysManager({ status, youtubeFlag }: { status: Status; y
           text: "Google did not give all the permissions. Connect again and tick every permission box on Google's screen.",
         },
       };
+    if (youtubeFlag === "noapp")
+      return { youtube: { kind: "error", text: "Add your own Google app ID and secret first (step 1 below), then connect." } };
     if (youtubeFlag) return { youtube: { kind: "error", text: "Could not connect YouTube. Try again." } };
     return {};
   });
 
-  function setMsg(id: ProviderId, kind: "ok" | "error", text: string) {
-    setMessages((m) => ({ ...m, [id]: { kind, text } }));
-  }
+  const formFor = (slot: KeySlot): Form => forms[`${slot}:${sel[slot]}`] ?? blank(sel[slot]);
+  const setField = (slot: KeySlot, f: keyof Form, v: string) =>
+    setForms((all) => ({ ...all, [`${slot}:${sel[slot]}`]: { ...formFor(slot), [f]: v } }));
+  const setMsg = (slot: Slot, kind: Msg["kind"], text: string) => setMessages((m) => ({ ...m, [slot]: { kind, text } }));
 
-  async function save(id: ProviderId) {
-    const key = values[id]?.trim();
-    if (!key) return setMsg(id, "error", "Paste your key first.");
-    setBusy(id);
+  async function save(slot: KeySlot) {
+    const info = getKind(sel[slot])!;
+    const f = formFor(slot);
+    if (info.needsKey && !f.key.trim()) return setMsg(slot, "error", "Paste your key first.");
+    setBusy(slot);
     const res = await fetch("/api/keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider: id, key }),
+      body: JSON.stringify({
+        slot,
+        kind: info.id,
+        key: info.needsKey ? f.key.trim() : undefined,
+        baseUrl: info.fields.includes("baseUrl") ? f.baseUrl.trim() : undefined,
+        model: info.fields.includes("model") ? f.model.trim() : undefined,
+        voice: info.fields.includes("voice") ? f.voice.trim() : undefined,
+      }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     setBusy(null);
-    if (!res.ok) return setMsg(id, "error", data.error ?? "Could not save the key.");
-    setValues((v) => ({ ...v, [id]: "" }));
-    setMsg(id, "ok", "Key saved and checked.");
+    if (!res.ok) return setMsg(slot, "error", data.error ?? "Could not save.");
+    setField(slot, "key", "");
+    setMsg(slot, "ok", "Saved and checked.");
     router.refresh();
   }
 
-  async function remove(id: ProviderId) {
-    setBusy(id);
-    await fetch(`/api/keys?provider=${id}`, { method: "DELETE" });
+  async function remove(slot: Slot) {
+    setBusy(slot);
+    await fetch(`/api/keys?slot=${slot}`, { method: "DELETE" });
     setBusy(null);
-    setMsg(id, "ok", id === "youtube" ? "Channel disconnected." : "Key removed.");
+    setMsg(slot, "ok", slot === "youtube" ? "Channel disconnected." : "Removed. The free default will be used.");
+    router.refresh();
+  }
+
+  const yt = status.youtube;
+  const app = status.ytapp;
+  const [appId, setAppId] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+  const [appMsg, setAppMsg] = useState<Msg | null>(null);
+  const [appBusy, setAppBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function saveApp() {
+    setAppBusy(true);
+    setAppMsg(null);
+    const res = await fetch("/api/youtube/app", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: appId, clientSecret: appSecret }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setAppBusy(false);
+    if (!res.ok) return setAppMsg({ kind: "error", text: data.error ?? "Could not save." });
+    setAppId("");
+    setAppSecret("");
+    setAppMsg({ kind: "ok", text: "Saved and checked. Now connect your channel (step 2)." });
+    router.refresh();
+  }
+
+  async function removeApp() {
+    setAppBusy(true);
+    await fetch("/api/youtube/app", { method: "DELETE" });
+    setAppBusy(false);
+    setAppMsg({ kind: "ok", text: "Removed. Your channel was disconnected too." });
     router.refresh();
   }
 
   return (
     <ul className="space-y-4">
-      {PROVIDERS.map((p) => {
-        const s = status[p.id];
-        const connected = Boolean(s);
-        const msg = messages[p.id];
+      {KEY_SLOTS.map((slot) => {
+        const info = getKind(sel[slot])!;
+        const f = formFor(slot);
+        const saved = status[slot];
+        const savedName = getKind(saved?.kind)?.name ?? saved?.kind;
+        const msg = messages[slot];
 
         return (
-          <li key={p.id} className="panel p-6">
+          <li key={slot} className="panel p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-bold tracking-tight">{p.name}</h2>
-                <p className="mt-0.5 text-sm text-mist">{p.job}</p>
+                <h2 className="font-display text-lg font-bold tracking-tight">{SLOT_INFO[slot].title}</h2>
+                <p className="mt-0.5 max-w-[60ch] text-sm text-mist">{SLOT_INFO[slot].desc}</p>
               </div>
               <span
                 className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  connected ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"
+                  saved ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"
                 }`}
               >
-                {connected
-                  ? p.id === "youtube"
-                    ? `Connected: ${s?.label ?? "channel"}`
-                    : `Saved, ends in ${s?.last4 ?? "****"}`
-                  : "Not connected"}
+                {saved
+                  ? `Using ${savedName}${saved.last4 ? `, key ends in ${saved.last4}` : ""}`
+                  : slot === "script"
+                  ? "Not set"
+                  : "Using the free default"}
               </span>
             </div>
 
-            <details className="group mt-4">
+            <div className="mt-4">
+              <label htmlFor={`kind-${slot}`} className="text-sm font-semibold">
+                Provider
+              </label>
+              <select
+                id={`kind-${slot}`}
+                value={sel[slot]}
+                onChange={(e) => setSel((s) => ({ ...s, [slot]: e.target.value }))}
+                className="field mt-1 w-full max-w-md"
+              >
+                {kindsFor(slot).map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
+                    {k.free ? " - free" : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-sm text-mist">{info.note}</p>
+            </div>
+
+            <details className="group mt-3">
               <summary className="cursor-pointer text-sm font-semibold text-tally focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally">
                 How to get this
               </summary>
               <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-paper/85">
-                {p.steps.map((step) => (
+                {info.steps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
               </ol>
-              <a
-                href={p.link}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-3 inline-block text-sm font-semibold text-tally underline underline-offset-2"
-              >
-                {p.linkLabel}
-              </a>
+              {info.link && (
+                <a href={info.link} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-semibold text-tally underline underline-offset-2">
+                  {info.linkLabel}
+                </a>
+              )}
             </details>
 
-            <div className="mt-4">
-              {p.id === "youtube" ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <a href="/api/youtube/connect" className="btn-tally">
-                    {connected ? "Reconnect channel" : "Connect channel"}
-                  </a>
-                  {connected && (
-                    <button onClick={() => remove(p.id)} disabled={busy === p.id} className="btn-ghost">
-                      Disconnect
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-3">
-                  <label htmlFor={`key-${p.id}`} className="sr-only">
-                    {p.name} API key
+            <div className="mt-4 space-y-3">
+              {info.fields.map((field) => (
+                <div key={field}>
+                  <label htmlFor={`${slot}-${field}`} className="text-sm text-mist">
+                    {FIELD_LABEL[field]}
                   </label>
                   <input
-                    id={`key-${p.id}`}
-                    type="password"
+                    id={`${slot}-${field}`}
+                    type="text"
                     autoComplete="off"
-                    value={values[p.id] ?? ""}
-                    onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
-                    placeholder={connected ? "Paste a new key to replace it" : p.placeholder ?? "Paste your key"}
-                    className="field min-w-[14rem] flex-1"
+                    value={f[field]}
+                    onChange={(e) => setField(slot, field, e.target.value)}
+                    className="field mt-1 w-full max-w-md"
                   />
-                  <button onClick={() => save(p.id)} disabled={busy === p.id} className="btn-tally">
-                    {busy === p.id ? "Checking..." : "Save key"}
-                  </button>
-                  {connected && (
-                    <button onClick={() => remove(p.id)} disabled={busy === p.id} className="btn-ghost">
-                      Remove
-                    </button>
-                  )}
                 </div>
-              )}
-              <p role="status" className={`mt-2 min-h-[1.25rem] text-sm ${msg?.kind === "error" ? "text-live" : "text-tally"}`}>
+              ))}
+              <div className="flex flex-wrap gap-3">
+                {info.needsKey && (
+                  <>
+                    <label htmlFor={`key-${slot}`} className="sr-only">
+                      {info.name} API key
+                    </label>
+                    <input
+                      id={`key-${slot}`}
+                      type="password"
+                      autoComplete="off"
+                      value={f.key}
+                      onChange={(e) => setField(slot, "key", e.target.value)}
+                      placeholder={saved?.last4 ? "Paste a new key to replace it" : info.placeholder ?? "Paste your key"}
+                      className="field min-w-[14rem] flex-1"
+                    />
+                  </>
+                )}
+                <button onClick={() => save(slot)} disabled={busy === slot} className="btn-tally">
+                  {busy === slot ? "Checking..." : info.needsKey ? "Save key" : "Use this"}
+                </button>
+                {saved && (
+                  <button onClick={() => remove(slot)} disabled={busy === slot} className="btn-ghost">
+                    Remove
+                  </button>
+                )}
+              </div>
+              <p role="status" className={`min-h-[1.25rem] text-sm ${msg?.kind === "error" ? "text-live" : "text-tally"}`}>
                 {msg?.text}
               </p>
             </div>
           </li>
         );
       })}
+
+      <li className="panel p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-bold tracking-tight">YouTube, step 1: your own Google app</h2>
+            <p className="mt-0.5 max-w-[60ch] text-sm text-mist">
+              Everyone uses their own Google app, so your upload limit belongs to you and is not shared with other people.
+            </p>
+          </div>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${app ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
+            {app ? `Saved: ${app.label ?? "your app"}...` : yt ? "Using the site's shared app" : "Not set"}
+          </span>
+        </div>
+
+        <details className="group mt-4" open={!app && !yt}>
+          <summary className="cursor-pointer text-sm font-semibold text-tally focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally">
+            How to get your ID and secret (5 minutes, free)
+          </summary>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-paper/85">
+            <li>
+              Open{" "}
+              <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">
+                Google Cloud, new project
+              </a>
+              , name it anything and create it.
+            </li>
+            <li>
+              Open{" "}
+              <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">
+                YouTube Data API v3
+              </a>{" "}
+              and press Enable.
+            </li>
+            <li>
+              Open{" "}
+              <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">
+                Google Auth platform
+              </a>
+              , press Get started, choose External, and add your own Gmail as a Test user.
+            </li>
+            <li>
+              Open Clients, press Create client, choose <b>Web application</b>, and under Authorised redirect URIs add exactly the address below.
+            </li>
+            <li>Create it, then copy the Client ID and the Client secret into the boxes below.</li>
+          </ol>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <code className="break-all rounded-lg bg-ink px-3 py-2 text-xs">{redirectUri}</code>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                navigator.clipboard?.writeText(redirectUri).then(() => setCopied(true));
+                setTimeout(() => setCopied(false), 2000);
+              }}
+            >
+              {copied ? "Copied" : "Copy address"}
+            </button>
+          </div>
+        </details>
+
+        <div className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="app-id" className="text-sm text-mist">
+              Client ID
+            </label>
+            <input id="app-id" value={appId} onChange={(e) => setAppId(e.target.value)} autoComplete="off" placeholder="1234-abc.apps.googleusercontent.com" className="field mt-1 w-full max-w-xl" />
+          </div>
+          <div>
+            <label htmlFor="app-secret" className="text-sm text-mist">
+              Client secret
+            </label>
+            <input id="app-secret" type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" placeholder="GOCSPX-..." className="field mt-1 w-full max-w-xl" />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button onClick={saveApp} disabled={appBusy} className="btn-tally">
+              {appBusy ? "Checking..." : "Save"}
+            </button>
+            {app && (
+              <button onClick={removeApp} disabled={appBusy} className="btn-ghost">
+                Remove
+              </button>
+            )}
+          </div>
+          <p role="status" className={`min-h-[1.25rem] text-sm ${appMsg?.kind === "error" ? "text-live" : "text-tally"}`}>
+            {appMsg?.text}
+          </p>
+        </div>
+      </li>
+
+      <li className="panel p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-bold tracking-tight">YouTube, step 2: connect your channel</h2>
+            <p className="mt-0.5 text-sm text-mist">{SLOT_INFO.youtube.desc}</p>
+          </div>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${yt ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
+            {yt ? `Connected: ${yt.label ?? "channel"}` : "Not connected"}
+          </span>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <a href="/api/youtube/connect" className="btn-tally">
+            {yt ? "Reconnect channel" : "Connect channel"}
+          </a>
+          {yt && (
+            <button onClick={() => remove("youtube")} disabled={busy === "youtube"} className="btn-ghost">
+              Disconnect
+            </button>
+          )}
+        </div>
+        <p role="status" className={`mt-2 min-h-[1.25rem] text-sm ${messages.youtube?.kind === "error" ? "text-live" : "text-tally"}`}>
+          {messages.youtube?.text}
+        </p>
+      </li>
     </ul>
   );
 }

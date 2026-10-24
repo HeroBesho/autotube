@@ -12,8 +12,10 @@ export default function StudioNav({ isAdmin }: { isAdmin: boolean }) {
   const tabs: Tab[] = [
     { href: "/studio", label: "Studio" },
     { href: "/studio/library", label: "Library" },
+    { href: "/studio/upload", label: "Upload" },
     { href: "/studio/keys", label: "API keys" },
     { href: "/studio/plan", label: "Plan" },
+    { href: "/studio/settings", label: "Settings" },
     ...(isAdmin ? [{ href: "/studio/admin", label: "Admin" }] : []),
   ];
 

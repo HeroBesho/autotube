@@ -1,88 +1,233 @@
-export type ProviderId = "openai" | "fal" | "replicate" | "elevenlabs" | "youtube";
+// The site has three "slots" the creator fills with any provider they like, plus the YouTube connection.
+export type Slot = "script" | "voice" | "video" | "youtube";
+export const KEY_SLOTS = ["script", "voice", "video"] as const;
+export type KeySlot = (typeof KEY_SLOTS)[number];
 
-export type ProviderInfo = {
-  id: ProviderId;
+export type Field = "baseUrl" | "model" | "voice";
+
+export type SlotConfig = { kind: string; key?: string; baseUrl?: string; model?: string; voice?: string };
+
+export type KindInfo = {
+  id: string;
+  slot: KeySlot;
   name: string;
-  job: string;
-  link: string;
-  linkLabel: string;
-  steps: string[];
+  free: boolean;
+  needsKey: boolean;
+  note: string;
+  fields: Field[];
+  defaults: { baseUrl?: string; model?: string; voice?: string };
+  link?: string;
+  linkLabel?: string;
   placeholder?: string;
+  steps: string[];
 };
 
-export const PROVIDERS: ProviderInfo[] = [
+export const SLOT_INFO: Record<Slot, { title: string; desc: string; defaultKind?: string }> = {
+  script: {
+    title: "1. Script writer",
+    desc: "Writes the idea, title, description, narration and the safety check. Any chat AI with an OpenAI-style API works.",
+    defaultKind: "gemini",
+  },
+  voice: {
+    title: "2. Voice",
+    desc: "Turns the narration into speech. If you add nothing, the free Edge voice is used.",
+    defaultKind: "edge",
+  },
+  video: {
+    title: "3. Video clips",
+    desc: "Makes the pictures or clips for each scene. If you add nothing, free AI pictures with slow zoom are used.",
+    defaultKind: "images",
+  },
+  youtube: { title: "YouTube", desc: "Publishes finished videos to your channel." },
+};
+
+export const KINDS: KindInfo[] = [
+  // ---- script writer
+  {
+    id: "gemini",
+    slot: "script",
+    name: "Google Gemini",
+    free: true,
+    needsKey: true,
+    note: "Free tier, no card needed.",
+    fields: ["model"],
+    defaults: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+    link: "https://aistudio.google.com/apikey",
+    linkLabel: "Open Google AI Studio",
+    placeholder: "AIza...",
+    steps: ["Sign in at aistudio.google.com with a Google account.", "Select Create API key.", "Copy the key and paste it here."],
+  },
+  {
+    id: "groq",
+    slot: "script",
+    name: "Groq",
+    free: true,
+    needsKey: true,
+    note: "Free tier, very fast.",
+    fields: ["model"],
+    defaults: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+    link: "https://console.groq.com/keys",
+    linkLabel: "Open Groq keys",
+    placeholder: "gsk_...",
+    steps: ["Sign up at console.groq.com.", "Open API Keys and select Create API Key.", "Copy the key and paste it here."],
+  },
+  {
+    id: "openrouter",
+    slot: "script",
+    name: "OpenRouter",
+    free: true,
+    needsKey: true,
+    note: "Many models, some free (names ending in :free).",
+    fields: ["model"],
+    defaults: { baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free" },
+    link: "https://openrouter.ai/keys",
+    linkLabel: "Open OpenRouter keys",
+    placeholder: "sk-or-...",
+    steps: ["Sign up at openrouter.ai.", "Open Keys and select Create Key.", "Copy the key and paste it here."],
+  },
   {
     id: "openai",
+    slot: "script",
     name: "OpenAI",
-    job: "Writes the video idea, title, description and runs the safety check.",
+    free: false,
+    needsKey: true,
+    note: "Paid. Needs credit on platform.openai.com.",
+    fields: ["model"],
+    defaults: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
     link: "https://platform.openai.com/api-keys",
     linkLabel: "Open OpenAI API keys",
     placeholder: "sk-...",
-    steps: [
-      "Sign in at platform.openai.com and add a payment method under Billing.",
-      "Open API keys and select Create new secret key.",
-      "Name it after this site, create it, and copy the key right away. OpenAI shows it only once.",
-      "Paste it here and select Save key.",
-    ],
+    steps: ["Add credit under Billing at platform.openai.com.", "Open API keys and select Create new secret key.", "Copy it right away and paste it here."],
   },
   {
-    id: "fal",
-    name: "fal.ai",
-    job: "Renders the video clips. Use this or Replicate.",
-    link: "https://fal.ai/dashboard/keys",
-    linkLabel: "Open fal.ai keys",
-    placeholder: "xxxxxxxx-xxxx-...:xxxxxxxx",
+    id: "custom-llm",
+    slot: "script",
+    name: "Any other (OpenAI-compatible)",
+    free: false,
+    needsKey: true,
+    note: "DeepSeek, Mistral, Together, a local server, anything with a /chat/completions endpoint.",
+    fields: ["baseUrl", "model"],
+    defaults: {},
+    placeholder: "Your API key",
     steps: [
-      "Create an account at fal.ai and add credit under Billing.",
-      "Open Keys in the dashboard and select Add key.",
-      "Choose the API scope, create the key and copy it.",
-      "Paste it here and select Save key.",
+      "Find the provider's base URL, for example https://api.deepseek.com/v1.",
+      "Find the model name, for example deepseek-chat.",
+      "Paste the base URL, the model and your key below.",
     ],
   },
+  // ---- voice
   {
-    id: "replicate",
-    name: "Replicate",
-    job: "Renders the video clips. Use this or fal.ai.",
-    link: "https://replicate.com/account/api-tokens",
-    linkLabel: "Open Replicate tokens",
-    placeholder: "r8_...",
-    steps: [
-      "Create an account at replicate.com and add a payment method under Billing.",
-      "Open Account, then API tokens.",
-      "Create a token, name it, and copy it.",
-      "Paste it here and select Save key.",
-    ],
+    id: "edge",
+    slot: "voice",
+    name: "Edge voice (free)",
+    free: true,
+    needsKey: false,
+    note: "No key needed. Natural Microsoft voices.",
+    fields: ["voice"],
+    defaults: { voice: "en-US-AriaNeural" },
+    steps: ["No key needed. Choose a voice name such as en-US-AriaNeural, en-US-GuyNeural or en-GB-RyanNeural, then select Use this."],
   },
   {
     id: "elevenlabs",
+    slot: "voice",
     name: "ElevenLabs",
-    job: "Creates the voice-over for each video.",
+    free: false,
+    needsKey: true,
+    note: "Best quality. Small free monthly allowance.",
+    fields: [],
+    defaults: {},
     link: "https://elevenlabs.io/app/settings/api-keys",
     linkLabel: "Open ElevenLabs keys",
     placeholder: "sk_...",
-    steps: [
-      "Sign in at elevenlabs.io. The free plan works for testing.",
-      "Open Settings, then API Keys.",
-      "Select Create API Key, allow Text to Speech, and copy the key.",
-      "Paste it here and select Save key.",
-    ],
+    steps: ["Sign in at elevenlabs.io.", "Open Settings, then API Keys.", "Create a key with Text to Speech allowed, copy it and paste it here."],
   },
   {
-    id: "youtube",
-    name: "YouTube",
-    job: "Publishes finished videos to your channel.",
-    link: "https://www.youtube.com/create_channel",
-    linkLabel: "Create a YouTube channel",
-    steps: [
-      "Make sure you already have a YouTube channel on the Google account you want to use.",
-      "Select Connect channel. Google will ask you to allow uploads.",
-      "Pick the channel and confirm. You never paste a key for YouTube.",
-    ],
+    id: "openai-tts",
+    slot: "voice",
+    name: "OpenAI-style speech",
+    free: false,
+    needsKey: true,
+    note: "OpenAI or any provider with a /audio/speech endpoint.",
+    fields: ["baseUrl", "model", "voice"],
+    defaults: { baseUrl: "https://api.openai.com/v1", model: "tts-1", voice: "alloy" },
+    placeholder: "Your API key",
+    steps: ["Use the provider's base URL, speech model name and a voice name.", "Paste them with your key below."],
+  },
+  // ---- video
+  {
+    id: "images",
+    slot: "video",
+    name: "Free AI pictures (slow zoom)",
+    free: true,
+    needsKey: false,
+    note: "No key needed. AI pictures with a slow zoom, not moving video.",
+    fields: [],
+    defaults: {},
+    steps: ["No key needed. Select Use this."],
+  },
+  {
+    id: "pexels",
+    slot: "video",
+    name: "Pexels stock clips",
+    free: true,
+    needsKey: true,
+    note: "Free real stock footage matched to each scene.",
+    fields: [],
+    defaults: {},
+    link: "https://www.pexels.com/api/",
+    linkLabel: "Get a free Pexels key",
+    placeholder: "Your Pexels key",
+    steps: ["Sign up at pexels.com and open the API page.", "Request a key (it is free and instant).", "Paste it here."],
+  },
+  {
+    id: "fal",
+    slot: "video",
+    name: "fal.ai (AI video)",
+    free: false,
+    needsKey: true,
+    note: "Paid. Real AI-generated video clips.",
+    fields: [],
+    defaults: {},
+    link: "https://fal.ai/dashboard/keys",
+    linkLabel: "Open fal.ai keys",
+    placeholder: "xxxxxxxx-xxxx-...:xxxxxxxx",
+    steps: ["Create an account at fal.ai and add credit.", "Open Keys, select Add key with API scope.", "Copy it and paste it here."],
+  },
+  {
+    id: "replicate",
+    slot: "video",
+    name: "Replicate (AI video)",
+    free: false,
+    needsKey: true,
+    note: "Paid. Real AI-generated video clips.",
+    fields: [],
+    defaults: {},
+    link: "https://replicate.com/account/api-tokens",
+    linkLabel: "Open Replicate tokens",
+    placeholder: "r8_...",
+    steps: ["Create an account at replicate.com and add billing.", "Open Account, then API tokens.", "Create a token and paste it here."],
   },
 ];
 
-export const VIDEO_PROVIDERS: ProviderId[] = ["fal", "replicate"];
+export const getKind = (id: string | null | undefined) => KINDS.find((k) => k.id === id);
+export const kindsFor = (slot: KeySlot) => KINDS.filter((k) => k.slot === slot);
+export const isKeySlot = (v: string): v is KeySlot => (KEY_SLOTS as readonly string[]).includes(v);
 
-export function isProvider(v: string): v is ProviderId {
-  return PROVIDERS.some((p) => p.id === v);
+// Keys saved before slots existed.
+export const LEGACY_PROVIDERS: Record<string, KeySlot> = { openai: "script", elevenlabs: "voice", fal: "video", replicate: "video" };
+
+export type SlotStatus = Partial<Record<Slot | "ytapp", { kind: string | null; last4: string | null; label: string | null }>>;
+
+// Only https addresses of public hosts are accepted for custom endpoints.
+export function safeBaseUrl(input: string): string | null {
+  try {
+    const u = new URL(input.trim());
+    if (u.protocol !== "https:") return null;
+    const h = u.hostname.toLowerCase();
+    if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || h.includes(":")) return null;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return null;
+    return u.toString().replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
 }
