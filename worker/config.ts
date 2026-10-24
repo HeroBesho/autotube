@@ -45,7 +45,9 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
   if (sc) {
     const d = getKind(sc.kind)?.defaults;
     const baseUrl = sc.baseUrl || d?.baseUrl;
-    const model = sc.model || d?.model;
+    // Models Google has retired are swapped for the current default so saved settings keep working.
+    const retired = sc.kind === "gemini" && (!sc.model || /^gemini-(1|2)\./.test(sc.model));
+    const model = retired ? d?.model : sc.model || d?.model;
     if (baseUrl && model && sc.key) script = { baseUrl, model, key: sc.key };
   } else if (raw.openai) {
     script = { baseUrl: "https://api.openai.com/v1", model: process.env.OPENAI_MODEL || "gpt-4o-mini", key: raw.openai };

@@ -51,7 +51,7 @@ export const KINDS: KindInfo[] = [
     needsKey: true,
     note: "Free tier, no card needed.",
     fields: ["model"],
-    defaults: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+    defaults: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.8-flash" },
     link: "https://aistudio.google.com/apikey",
     linkLabel: "Open Google AI Studio",
     placeholder: "AIza...",
