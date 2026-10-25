@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { existsSync } from "fs";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -10,8 +11,11 @@ import {
   edgeVoice,
   elevenVoice,
   falVideo,
+  apiImage,
   freeImage,
+  hordeImage,
   pexelsClipUrl,
+  pixabayClipUrl,
   replicateVideo,
   safetyCheck,
   speechVoice,
@@ -92,7 +96,53 @@ async function imageToClip(img: string, out: string) {
   ]);
 }
 
-async function makeClips(video: VideoCfg, shots: string[], dir: string): Promise<string[]> {
+const BACKGROUNDS = [
+  ["0x1d2671", "0xc33764"],
+  ["0x0f2027", "0x2c5364"],
+  ["0x41295a", "0x2f0743"],
+  ["0x134e5e", "0x71b280"],
+  ["0x642b73", "0xc6426e"],
+  ["0x232526", "0x414345"],
+];
+const FONT = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"].find((f) => existsSync(f));
+
+// Splits the narration into one short caption per scene.
+function splitCaptions(text: string, n: number): string[] {
+  const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const per = Math.max(1, Math.ceil(words.length / n));
+  return Array.from({ length: n }, (_, i) => words.slice(i * per, (i + 1) * per).join(" "));
+}
+
+function wrapCaption(text: string, max = 18): string {
+  const lines: string[] = [];
+  let line = "";
+  for (const w of text.split(" ")) {
+    if ((line + " " + w).trim().length > max && line) {
+      lines.push(line);
+      line = w;
+    } else line = (line + " " + w).trim();
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 9).join("\n");
+}
+
+// An animated colour background with the caption fading in. Needs no outside service, so it cannot fail.
+async function motionClip(caption: string, index: number, dir: string): Promise<string> {
+  const [c0, c1] = BACKGROUNDS[index % BACKGROUNDS.length];
+  const textFile = join(dir, `cap${index}.txt`);
+  await writeFile(textFile, wrapCaption(caption || " "));
+  const out = join(dir, `clip${index}.mp4`);
+  const draw =
+    `drawtext=textfile=${textFile}${FONT ? `:fontfile=${FONT}` : ""}:fontcolor=white:fontsize=78:line_spacing=22:` +
+    `x=(w-text_w)/2:y=(h-text_h)/2:alpha='min(1,t/0.7)':box=1:boxcolor=black@0.30:boxborderw=44`;
+  await run("ffmpeg", [
+    "-y", "-f", "lavfi", "-i", `gradients=s=1080x1920:r=25:d=${CLIP_SECONDS}:c0=${c0}:c1=${c1}:nb_colors=2:speed=0.03`,
+    "-vf", `${draw},format=yuv420p`, "-t", String(CLIP_SECONDS), "-an", "-c:v", "libx264", out,
+  ]);
+  return out;
+}
+
+async function makeClips(video: VideoCfg, shots: string[], captions: string[], dir: string): Promise<string[]> {
   if (video.kind === "fal" || video.kind === "replicate") {
     const render = (prompt: string) => (video.kind === "fal" ? falVideo(video.key, prompt) : replicateVideo(video.key, prompt));
     const urls = await mapLimit(shots, 3, (shot) => render(shot));
@@ -102,22 +152,34 @@ async function makeClips(video: VideoCfg, shots: string[], dir: string): Promise
       return p;
     });
   }
-  if (video.kind === "pexels") {
-    return mapLimit(shots, 2, async (shot, i) => {
-      const raw = join(dir, `raw${i}.mp4`);
-      await download(await pexelsClipUrl(video.key, shot), raw);
-      const out = join(dir, `clip${i}.mp4`);
-      await normalizeVideo(raw, out);
-      return out;
-    });
-  }
-  return mapLimit(shots, 2, async (shot, i) => {
-    const img = join(dir, `img${i}.jpg`);
-    await writeFile(img, await freeImage(shot));
+
+  // Free visuals: a scene that cannot be made falls back to text graphics, so the video still gets finished.
+  const scene = async (shot: string, i: number): Promise<string> => {
     const out = join(dir, `clip${i}.mp4`);
-    await imageToClip(img, out);
-    return out;
-  });
+    try {
+      if (video.kind === "motion") return await motionClip(captions[i], i, dir);
+      if (video.kind === "pexels" || video.kind === "pixabay") {
+        const raw = join(dir, `raw${i}.mp4`);
+        await download(await (video.kind === "pexels" ? pexelsClipUrl(video.key, shot) : pixabayClipUrl(video.key, shot)), raw);
+        await normalizeVideo(raw, out);
+        return out;
+      }
+      const img = join(dir, `img${i}.jpg`);
+      const bytes =
+        video.kind === "horde"
+          ? await hordeImage(shot)
+          : video.kind === "imageapi"
+          ? await apiImage(video, shot)
+          : await freeImage(shot);
+      await writeFile(img, bytes);
+      await imageToClip(img, out);
+      return out;
+    } catch (e) {
+      console.log(`Scene ${i + 1}: ${e instanceof Error ? e.message : "failed"} Using text graphics instead.`);
+      return motionClip(captions[i], i, dir);
+    }
+  };
+  return mapLimit(shots, video.kind === "horde" ? 3 : 2, scene);
 }
 
 function makeVoice(voice: VoiceCfg, text: string, langVoice: string, langCode: string): Promise<Buffer> {
@@ -204,7 +266,7 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
 
     // 4. Render the clips.
     await setStatus(db, video.id, "rendering");
-    const clipPaths = await makeClips(cfg.video, shots, dir);
+    const clipPaths = await makeClips(cfg.video, shots, splitCaptions(plan.narration, shots.length), dir);
 
     // 5. Voice-over and assembly.
     await setStatus(db, video.id, "voicing");

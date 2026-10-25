@@ -7,7 +7,15 @@ export type VoiceCfg =
   | { kind: "edge"; voice: string }
   | { kind: "elevenlabs"; key: string }
   | { kind: "openai-tts"; baseUrl: string; model: string; voice: string; key: string };
-export type VideoCfg = { kind: "images" } | { kind: "pexels"; key: string } | { kind: "fal"; key: string } | { kind: "replicate"; key: string };
+export type VideoCfg =
+  | { kind: "motion" }
+  | { kind: "horde" }
+  | { kind: "images" }
+  | { kind: "pexels"; key: string }
+  | { kind: "pixabay"; key: string }
+  | { kind: "imageapi"; baseUrl: string; model: string; key: string }
+  | { kind: "fal"; key: string }
+  | { kind: "replicate"; key: string };
 
 export type Resolved = {
   script?: LlmCfg;
@@ -61,9 +69,14 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
     voice = { kind: "openai-tts", baseUrl: vc.baseUrl, model: vc.model || "tts-1", voice: vc.voice || "alloy", key: vc.key };
   else if (!vc && raw.elevenlabs) voice = { kind: "elevenlabs", key: raw.elevenlabs };
 
-  let video: VideoCfg = { kind: "images" };
+  let video: VideoCfg = { kind: "motion" };
   const dc = parse(raw.video);
-  if (dc?.kind === "pexels" && dc.key) video = { kind: "pexels", key: dc.key };
+  if (dc?.kind === "horde") video = { kind: "horde" };
+  else if (dc?.kind === "images") video = { kind: "images" };
+  else if (dc?.kind === "pixabay" && dc.key) video = { kind: "pixabay", key: dc.key };
+  else if (dc?.kind === "images-api" && dc.key && dc.baseUrl && dc.model)
+    video = { kind: "imageapi", baseUrl: dc.baseUrl, model: dc.model, key: dc.key };
+  else if (dc?.kind === "pexels" && dc.key) video = { kind: "pexels", key: dc.key };
   else if (dc?.kind === "fal" && dc.key) video = { kind: "fal", key: dc.key };
   else if (dc?.kind === "replicate" && dc.key) video = { kind: "replicate", key: dc.key };
   else if (!dc && raw.fal) video = { kind: "fal", key: raw.fal };

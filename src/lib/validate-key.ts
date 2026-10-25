@@ -12,7 +12,8 @@ export async function validateKey(cfg: SlotConfig): Promise<string | null> {
       case "openrouter":
       case "openai":
       case "custom-llm":
-      case "openai-tts": {
+      case "openai-tts":
+      case "images-api": {
         const base = safeBaseUrl(cfg.baseUrl ?? "");
         if (!base) return "Enter a valid https address for the provider.";
         const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${key}` } });
@@ -29,6 +30,10 @@ export async function validateKey(cfg: SlotConfig): Promise<string | null> {
       case "pexels": {
         const r = await fetch("https://api.pexels.com/v1/search?query=nature&per_page=1", { headers: { Authorization: key } });
         return r.ok ? null : "Pexels did not accept this key. Check that you copied all of it.";
+      }
+      case "pixabay": {
+        const r = await fetch(`https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=nature&per_page=3`);
+        return r.ok ? null : "Pixabay did not accept this key. Check that you copied all of it.";
       }
       case "replicate": {
         const r = await fetch("https://api.replicate.com/v1/account", { headers: { Authorization: `Bearer ${key}` } });

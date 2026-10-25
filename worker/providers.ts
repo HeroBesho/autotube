@@ -26,34 +26,72 @@ function extractJson<T>(text: string): T {
   }
 }
 
+// Model names that a provider has retired are replaced by one from its live model list.
+const resolvedModel = new Map<string, string>();
+
+async function pickModel(cfg: LlmCfg, bad: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${cfg.baseUrl}/models`, { headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(30000) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { data?: { id?: string }[] };
+    const ids = (data.data ?? [])
+      .map((m) => String(m.id ?? "").replace(/^models\//, ""))
+      .filter((id) => id && id !== bad)
+      .filter((id) => !/whisper|tts|guard|embed|moderation|image|vision|audio|live|speech|transcribe|rerank|dall|orpheus|safeguard|robotics|aqa|imagen|veo|lyria|compound|preview|thinking|-it$|lite/i.test(id));
+    const prefer = [/llama-?3\.3-70b/i, /llama-?4/i, /gpt-oss-120b/i, /gpt-oss-20b/i, /qwen/i, /gemini.*flash/i, /llama.*70b/i, /llama/i, /flash/i, /gpt|mistral|deepseek/i];
+    for (const re of prefer) {
+      const hit = ids.find((id) => re.test(id));
+      if (hit) return hit;
+    }
+    return ids[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function chatJson<T>(cfg: LlmCfg, system: string, user: string, temperature = 0.9): Promise<T> {
-  const body = JSON.stringify({
-    model: cfg.model,
-    temperature,
-    messages: [
-      { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
-      { role: "user", content: user },
-    ],
-  });
+  const cacheKey = `${cfg.baseUrl}|${cfg.model}`;
 
   // Free providers are often busy for a minute or two, so busy answers are retried before giving up.
   const waits = [5, 15, 30, 60, 90];
-  let res: Response | null = null;
-  for (let attempt = 0; attempt <= waits.length; attempt++) {
-    try {
-      res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
-        body,
-        signal: AbortSignal.timeout(120000),
-      });
-    } catch {
-      res = null;
+  async function send(model: string): Promise<Response | null> {
+    const body = JSON.stringify({
+      model,
+      temperature,
+      messages: [
+        { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
+        { role: "user", content: user },
+      ],
+    });
+    let res: Response | null = null;
+    for (let attempt = 0; attempt <= waits.length; attempt++) {
+      try {
+        res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+          body,
+          signal: AbortSignal.timeout(120000),
+        });
+      } catch {
+        res = null;
+      }
+      const busy = !res || [429, 500, 502, 503, 504].includes(res.status);
+      if (!busy || attempt === waits.length) break;
+      console.log(`The script writer is busy, trying again in ${waits[attempt]}s...`);
+      await sleep(waits[attempt] * 1000);
     }
-    const busy = !res || [429, 500, 502, 503, 504].includes(res.status);
-    if (!busy || attempt === waits.length) break;
-    console.log(`The script writer is busy, trying again in ${waits[attempt]}s...`);
-    await sleep(waits[attempt] * 1000);
+    return res;
+  }
+
+  const model = resolvedModel.get(cacheKey) ?? cfg.model;
+  let res = await send(model);
+  if (res && (res.status === 404 || res.status === 400)) {
+    const alt = await pickModel(cfg, model);
+    if (alt) {
+      console.log(`Model "${model}" is not available, using "${alt}" instead.`);
+      resolvedModel.set(cacheKey, alt);
+      res = await send(alt);
+    }
   }
   if (!res) throw new ProviderError("The script writer could not be reached. Try again later.");
   await ok(res, "The script writer");
@@ -134,7 +172,86 @@ export async function freeImage(prompt: string): Promise<Buffer> {
     }
     await sleep(4000 * (attempt + 1));
   }
-  throw new ProviderError(`The free picture service did not respond (${last}). Try again later, or choose another video provider.`);
+  throw new ProviderError(
+    `The free picture service did not respond (${last}${last === "402" ? ", it now asks for payment" : ""}). Choose Pexels stock clips for free on the API keys tab.`
+  );
+}
+
+// Free AI pictures from the community-run Stable Horde. Slow, so every wait is bounded.
+export async function hordeImage(prompt: string): Promise<Buffer> {
+  const base = "https://aihorde.net/api/v2";
+  const headers = { apikey: "0000000000", "Content-Type": "application/json", "Client-Agent": "autotube:1.0:site" };
+  const submit = await ok(
+    await fetch(`${base}/generate/async`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        prompt: `${prompt.slice(0, 700)}, vertical, cinematic ### text, watermark, blurry, deformed`,
+        params: { width: 576, height: 1024, steps: 20, n: 1, sampler_name: "k_euler", cfg_scale: 7 },
+        nsfw: false,
+        censor_nsfw: true,
+        r2: true,
+      }),
+    }),
+    "Stable Horde"
+  );
+  const { id } = (await submit.json()) as { id: string };
+
+  for (let i = 0; i < 45; i++) {
+    await sleep(8000);
+    const st = (await (await ok(await fetch(`${base}/generate/check/${id}`, { headers }), "Stable Horde")).json()) as {
+      done?: boolean;
+      faulted?: boolean;
+    };
+    if (st.faulted) throw new ProviderError("Stable Horde could not make a picture.");
+    if (st.done) {
+      const out = (await (await ok(await fetch(`${base}/generate/status/${id}`, { headers }), "Stable Horde")).json()) as {
+        generations?: { img?: string }[];
+      };
+      const img = out.generations?.[0]?.img;
+      if (!img) throw new ProviderError("Stable Horde returned no picture.");
+      if (img.startsWith("http")) return Buffer.from(await (await ok(await fetch(img), "Stable Horde")).arrayBuffer());
+      return Buffer.from(img, "base64");
+    }
+  }
+  // Give up on the queue so it does not keep working for nobody.
+  await fetch(`${base}/generate/status/${id}`, { method: "DELETE", headers }).catch(() => undefined);
+  throw new ProviderError("Stable Horde was too busy.");
+}
+
+// Any provider with an OpenAI-style /images/generations endpoint.
+export async function apiImage(cfg: { baseUrl: string; model: string; key: string }, prompt: string): Promise<Buffer> {
+  const res = await ok(
+    await fetch(`${cfg.baseUrl}/images/generations`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: cfg.model, prompt: `${prompt.slice(0, 900)}, vertical, no text`, n: 1 }),
+      signal: AbortSignal.timeout(120000),
+    }),
+    "The image provider"
+  );
+  const data = (await res.json()) as { data?: { b64_json?: string; url?: string }[] };
+  const item = data.data?.[0];
+  if (item?.b64_json) return Buffer.from(item.b64_json, "base64");
+  if (item?.url) return Buffer.from(await (await ok(await fetch(item.url), "The image provider")).arrayBuffer());
+  throw new ProviderError("The image provider returned no picture.");
+}
+
+export async function pixabayClipUrl(key: string, shot: string): Promise<string> {
+  const words = shot.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length > 2);
+  for (const query of [words.slice(0, 4).join(" "), words.slice(0, 2).join(" "), "nature"].filter(Boolean)) {
+    const res = await ok(
+      await fetch(`https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(query)}&per_page=20&safesearch=true`),
+      "Pixabay"
+    );
+    const data = (await res.json()) as { hits?: { videos: Record<string, { url: string }> }[] };
+    const hits = data.hits ?? [];
+    if (!hits.length) continue;
+    const v = hits[Math.floor(Math.random() * hits.length)].videos;
+    const pick = v.medium?.url || v.large?.url || v.small?.url;
+    if (pick) return pick;
+  }
+  throw new ProviderError("Pixabay had no clip for one of the scenes.");
 }
 
 export async function pexelsClipUrl(key: string, shot: string): Promise<string> {
