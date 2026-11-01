@@ -18,17 +18,16 @@ const db: Db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.S
 let running = 0;
 
 async function claimNext(): Promise<Parameters<typeof processVideo>[1] | null> {
-  const { data, error } = await db
-    .from("videos")
-    .select("id,user_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url")
-    .eq("status", "queued")
-    .order("created_at", { ascending: true })
-    .limit(1);
+  const base = "id,user_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url";
+  const query = (cols: string) => db.from("videos").select(cols).eq("status", "queued").order("created_at", { ascending: true }).limit(1);
+  // The retry columns come from update-6-retry.sql. Until it is run, the worker still works without them.
+  let { data, error } = await query(`${base},plan,render_path`);
+  if (error) ({ data, error } = await query(base));
   if (error) {
     console.error("Cannot read the videos table. Check NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:", error.message);
     return null;
   }
-  const next = data?.[0];
+  const next = (data as unknown as Parameters<typeof processVideo>[1][] | null)?.[0];
   if (!next) return null;
   console.log("Picked up video", next.id);
 

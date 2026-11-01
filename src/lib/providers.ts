@@ -5,7 +5,14 @@ export type KeySlot = (typeof KEY_SLOTS)[number];
 
 export type Field = "baseUrl" | "model" | "voice";
 
-export type SlotConfig = { kind: string; key?: string; baseUrl?: string; model?: string; voice?: string };
+export type SlotConfig = {
+  kind: string;
+  key?: string;
+  baseUrl?: string;
+  model?: string;
+  voice?: string;
+  backup?: SlotConfig; // script writer only: used when the main writer fails
+};
 
 export type KindInfo = {
   id: string;
@@ -84,6 +91,24 @@ export const KINDS: KindInfo[] = [
     linkLabel: "Open OpenRouter keys",
     placeholder: "sk-or-...",
     steps: ["Sign up at openrouter.ai.", "Open Keys and select Create Key.", "Copy the key and paste it here."],
+  },
+  {
+    id: "ollama",
+    slot: "script",
+    name: "Ollama Cloud",
+    free: true,
+    needsKey: true,
+    note: "Open models like gpt-oss, DeepSeek and Qwen, hosted by Ollama. Has a free plan with limits. Ollama installed on your own PC cannot be reached by this site.",
+    fields: ["model"],
+    defaults: { baseUrl: "https://ollama.com/v1", model: "gpt-oss:120b" },
+    link: "https://ollama.com/settings/keys",
+    linkLabel: "Open Ollama keys",
+    placeholder: "Your Ollama key",
+    steps: [
+      "Sign up at ollama.com.",
+      "Open Settings, then Keys, and create a key.",
+      "Copy the key and paste it here. The model name can be changed to any cloud model from ollama.com/search?c=cloud.",
+    ],
   },
   {
     id: "openai",
@@ -266,7 +291,9 @@ export const isKeySlot = (v: string): v is KeySlot => (KEY_SLOTS as readonly str
 // Keys saved before slots existed.
 export const LEGACY_PROVIDERS: Record<string, KeySlot> = { openai: "script", elevenlabs: "voice", fal: "video", replicate: "video" };
 
-export type SlotStatus = Partial<Record<Slot | "ytapp", { kind: string | null; last4: string | null; label: string | null }>>;
+export type SlotStatus = Partial<
+  Record<Slot | "ytapp", { kind: string | null; last4: string | null; label: string | null; backup?: string | null }>
+>;
 
 // Only https addresses of public hosts are accepted for custom endpoints.
 export function safeBaseUrl(input: string): string | null {

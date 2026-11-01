@@ -10,6 +10,7 @@ export async function validateKey(cfg: SlotConfig): Promise<string | null> {
       case "gemini":
       case "groq":
       case "openrouter":
+      case "ollama":
       case "openai":
       case "custom-llm":
       case "openai-tts":

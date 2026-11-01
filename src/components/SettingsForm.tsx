@@ -8,7 +8,7 @@ import { useStudioSettings, type StudioSettings } from "@/components/StudioShell
 import { CATEGORIES, DURATIONS } from "@/lib/credits";
 import { LANGUAGES, TONES } from "@/lib/languages";
 
-type Prefs = { language: string; tone: string; privacy: string; footer: string; duration: number; category: string; series: boolean };
+type Prefs = { language: string; tone: string; privacy: string; footer: string; duration: number; category: string; series: boolean; captions: boolean; autoThumbnail: boolean };
 
 const TOGGLES: { key: keyof StudioSettings; label: string; hint: string }[] = [
   { key: "animations", label: "Animations", hint: "Turn off for a calmer, faster page" },
@@ -142,6 +142,14 @@ export default function SettingsForm({ email, planName, isAdmin, initial }: { em
             <label className="mt-5 flex items-center gap-3 text-sm">
               <input type="checkbox" checked={prefs.series} onChange={(e) => up("series", e.target.checked)} className="h-4 w-4 accent-tally" />
               Make autopilot videos part of a series
+            </label>
+            <label className="mt-3 flex items-center gap-3 text-sm">
+              <input type="checkbox" checked={prefs.captions} onChange={(e) => up("captions", e.target.checked)} className="h-4 w-4 accent-tally" />
+              Show captions in the video (words appear as they are spoken)
+            </label>
+            <label className="mt-3 flex items-center gap-3 text-sm">
+              <input type="checkbox" checked={prefs.autoThumbnail} onChange={(e) => up("autoThumbnail", e.target.checked)} className="h-4 w-4 accent-tally" />
+              Make a thumbnail automatically (YouTube may need your channel verified)
             </label>
           </section>
 

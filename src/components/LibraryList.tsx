@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import LibraryMenu from "@/components/LibraryMenu";
+import RetryButton from "@/components/RetryButton";
 import { STAGE_INDEX, STATUS_LABELS, type VideoRow } from "@/lib/video-status";
 
 // New videos slide in at the top. Videos still in progress show their own stage bar.
@@ -55,6 +56,7 @@ export default function LibraryList({ videos }: { videos: VideoRow[] }) {
                     Open on YouTube
                   </a>
                 )}
+                {v.status === "failed" && <RetryButton video={v} />}
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${label.tone}`}>{label.text}</span>
                 <LibraryMenu video={v} />
               </div>

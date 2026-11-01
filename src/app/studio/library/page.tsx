@@ -7,14 +7,18 @@ import LibraryList from "@/components/LibraryList";
 
 export default async function LibraryPage() {
   const profile = (await getCurrentProfile())!;
-  const { data } = await createAdminClient()
-    .from("videos")
-    .select("id,status,source,title,prompt,category,duration_sec,is_series,youtube_video_id,error,created_at")
-    .eq("user_id", profile.id)
-    .order("created_at", { ascending: false })
-    .limit(60);
+  const db = createAdminClient();
+  const base = "id,status,source,title,prompt,category,duration_sec,is_series,youtube_video_id,error,created_at";
+  const list = (cols: string) =>
+    db.from("videos").select(cols).eq("user_id", profile.id).order("created_at", { ascending: false }).limit(60);
 
-  const videos = (data ?? []) as VideoRow[];
+  // plan_title and render_path show whether a failed video can continue from a saved step. They need update-6-retry.sql.
+  let res = await list(`${base},plan_title:plan->>title,render_path`);
+  if (res.error) res = await list(base);
+
+  const videos = ((res.data ?? []) as unknown as (VideoRow & { plan_title?: string | null; render_path?: string | null })[]).map(
+    ({ plan_title, render_path, ...v }) => ({ ...v, has_plan: Boolean(plan_title), has_render: Boolean(render_path) })
+  ) as VideoRow[];
   const hasActive = videos.some((v) => (ACTIVE_STATUSES as readonly string[]).includes(v.status));
 
   if (videos.length === 0) {

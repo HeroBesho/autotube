@@ -35,4 +35,6 @@ export type VideoRow = {
   youtube_video_id: string | null;
   error: string | null;
   created_at: string;
+  has_plan?: boolean;
+  has_render?: boolean;
 };

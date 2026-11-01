@@ -13,7 +13,7 @@ async function ok(res: Response, who: string): Promise<Response> {
 }
 
 // ---------------------------------------------------------------- Any OpenAI-style chat provider
-export type LlmCfg = { baseUrl: string; model: string; key: string };
+export type LlmCfg = { baseUrl: string; model: string; key: string; backup?: LlmCfg };
 
 function extractJson<T>(text: string): T {
   const a = text.indexOf("{");
@@ -50,10 +50,22 @@ async function pickModel(cfg: LlmCfg, bad: string): Promise<string | null> {
 }
 
 export async function chatJson<T>(cfg: LlmCfg, system: string, user: string, temperature = 0.9): Promise<T> {
+  // With a backup writer the main one gets only a short chance, then the backup takes over.
+  if (cfg.backup) {
+    try {
+      return await chatOnce<T>({ ...cfg, backup: undefined }, system, user, temperature, [4, 10]);
+    } catch (e) {
+      console.log(`The main script writer failed (${e instanceof Error ? e.message.slice(0, 120) : "error"}). Using the backup writer.`);
+      return chatOnce<T>(cfg.backup, system, user, temperature, [5, 15, 30, 60]);
+    }
+  }
+  return chatOnce<T>(cfg, system, user, temperature, [5, 15, 30, 60, 90]);
+}
+
+async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperature: number, waits: number[]): Promise<T> {
   const cacheKey = `${cfg.baseUrl}|${cfg.model}`;
 
   // Free providers are often busy for a minute or two, so busy answers are retried before giving up.
-  const waits = [5, 15, 30, 60, 90];
   async function send(model: string): Promise<Response | null> {
     const body = JSON.stringify({
       model,
@@ -466,4 +478,15 @@ export async function youtubeThumbnail(token: string, videoId: string, imageUrl:
     body: Buffer.from(await img.arrayBuffer()),
   });
   // A failed thumbnail (for example on a channel that is not verified yet) never fails the video.
+}
+
+export async function youtubeThumbnailFile(token: string, videoId: string, filePath: string): Promise<void> {
+  const body = await readFile(filePath);
+  if (body.length > 2 * 1024 * 1024) return; // YouTube's limit for thumbnails
+  await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${videoId}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/jpeg" },
+    body,
+  });
+  // Custom thumbnails need a verified channel. A refusal never fails the video.
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import BackupWriter from "@/components/BackupWriter";
 import { useRouter } from "next/navigation";
 import {
   KEY_SLOTS,
@@ -150,7 +151,8 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
         const msg = messages[slot];
 
         return (
-          <li key={slot} className="panel p-6">
+          <Fragment key={slot}>
+          <li className="panel p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold tracking-tight">{SLOT_INFO[slot].title}</h2>
@@ -252,6 +254,8 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
               </p>
             </div>
           </li>
+          {slot === "script" && <BackupWriter backupKind={status.script?.backup ?? null} hasMain={Boolean(status.script)} />}
+          </Fragment>
         );
       })}
 

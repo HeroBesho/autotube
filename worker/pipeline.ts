@@ -1,6 +1,6 @@
 import { execFile } from "child_process";
 import { existsSync } from "fs";
-import { mkdtemp, rm, writeFile } from "fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { promisify } from "util";
@@ -21,6 +21,7 @@ import {
   speechVoice,
   youtubeAccessToken,
   youtubeThumbnail,
+  youtubeThumbnailFile,
   youtubeUpload,
 } from "./providers";
 import { loadConfig, type VideoCfg, type VoiceCfg } from "./config";
@@ -41,6 +42,8 @@ type Video = {
   is_series: boolean;
   series_id: string | null;
   thumbnail_url: string | null;
+  plan?: unknown;
+  render_path?: string | null;
 };
 
 type Plan = {
@@ -190,13 +193,132 @@ function makeVoice(voice: VoiceCfg, text: string, langVoice: string, langCode: s
   return edgeVoice(text, name);
 }
 
+const FONTS_DIR = "/usr/share/fonts/truetype/dejavu";
+
+async function probeSeconds(file: string): Promise<number> {
+  try {
+    const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
+    const n = Number(String(stdout).trim());
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+const assTime = (t: number) => {
+  const cs = Math.max(0, Math.round(t * 100));
+  const h = Math.floor(cs / 360000);
+  const m = Math.floor((cs % 360000) / 6000);
+  const sec = Math.floor((cs % 6000) / 100);
+  return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
+};
+
+// Subtitles timed to the voice. Words are grouped into short lines and shown for a time that follows their length.
+function buildAss(narration: string, totalSec: number): string {
+  const words = narration.replace(/[{}]/g, "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const groups: string[] = [];
+  let cur: string[] = [];
+  for (const w of words) {
+    cur.push(w);
+    if (cur.length >= 4 || cur.join(" ").length >= 22 || /[.!?؟]$/.test(w)) {
+      groups.push(cur.join(" "));
+      cur = [];
+    }
+  }
+  if (cur.length) groups.push(cur.join(" "));
+
+  const weight = groups.map((g) => g.length + 4);
+  const sum = weight.reduce((a, b) => a + b, 0) || 1;
+  let t = 0;
+  const lines = groups.map((g, i) => {
+    const start = t;
+    t += (weight[i] / sum) * totalSec;
+    return `Dialogue: 0,${assTime(start)},${assTime(t)},Cap,,0,0,0,,${g.toUpperCase()}`;
+  });
+
+  return [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    "PlayResX: 1080",
+    "PlayResY: 1920",
+    "WrapStyle: 2",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    "Style: Cap,DejaVu Sans,76,&H0000D4FF,&H000000FF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,8,2,2,70,70,420,1",
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ...lines,
+    "",
+  ].join("\n");
+}
+
+function thumbTitle(title: string): string {
+  const words = title.replace(/[<>"']/g, "").toUpperCase().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  for (const w of words) {
+    if ((line + " " + w).trim().length > 12 && line) {
+      lines.push(line);
+      line = w;
+    } else line = (line + " " + w).trim();
+    if (lines.length === 4) break;
+  }
+  if (line && lines.length < 4) lines.push(line);
+  return lines.join("\n");
+}
+
+// A 1280x720 thumbnail: blurred frame as background, the video frame on the right, a big yellow title on the left.
+async function makeThumbnail(videoPath: string, title: string, dir: string): Promise<string | null> {
+  try {
+    const frame = join(dir, "frame.jpg");
+    await run("ffmpeg", ["-y", "-ss", "1", "-i", videoPath, "-frames:v", "1", "-q:v", "2", frame]);
+    const textFile = join(dir, "thumb.txt");
+    await writeFile(textFile, thumbTitle(title));
+    const out = join(dir, "thumb.jpg");
+    const font = FONT ? `:fontfile=${FONT}` : "";
+    await run("ffmpeg", [
+      "-y", "-i", frame,
+      "-filter_complex",
+      "[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,boxblur=22:3,eq=brightness=-0.18:saturation=1.3[bg];" +
+        "[0:v]scale=-2:640[fg];" +
+        "[bg][fg]overlay=W-w-70:40[a];" +
+        "[a]drawbox=x=0:y=0:w=26:h=720:color=0xFF3B30@1:t=fill," +
+        `drawtext=textfile=${textFile}${font}:fontsize=90:fontcolor=0xFFD400:borderw=9:bordercolor=black:line_spacing=16:x=70:y=(h-text_h)/2,format=yuv420p[v]`,
+      "-map", "[v]", "-frames:v", "1", "-q:v", "4", out,
+    ]);
+    return out;
+  } catch (e) {
+    console.log(`Thumbnail skipped: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+    return null;
+  }
+}
+
+type Saved = Plan & { shots: string[] };
+const isSavedPlan = (p: unknown): p is Saved => {
+  const o = p as Saved | null;
+  return Boolean(o && typeof o === "object" && typeof o.title === "string" && typeof o.narration === "string" && Array.isArray(o.shots) && o.shots.length > 0);
+};
+
+const STEP_LABEL: Record<string, string> = {
+  writing: "writing the script",
+  safety: "the safety check",
+  rendering: "making the visuals",
+  voicing: "adding the voice",
+  uploading: "uploading to YouTube",
+};
+
 export async function processVideo(db: Db, video: Video): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "autotube-"));
+  let step = "writing";
 
   try {
     const cfg = await loadConfig(db, video.user_id);
+    const saved = isSavedPlan(video.plan) ? video.plan : null;
     const script = cfg.script;
-    if (!script || !cfg.youtube || !cfg.google) {
+    // A video that already has its script saved does not need the script writer again.
+    if ((!script && !saved) || !cfg.youtube || !cfg.google) {
       return void (await db.rpc("fail_video", {
         p_video: video.id,
         p_status: "failed",
@@ -205,86 +327,131 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
     }
 
     const { data: profileRow } = await db.from("profiles").select("preferences").eq("id", video.user_id).single();
-    const prefs = (profileRow?.preferences ?? {}) as { language?: string; tone?: string; privacy?: string; footer?: string };
+    const prefs = (profileRow?.preferences ?? {}) as {
+      language?: string;
+      tone?: string;
+      privacy?: string;
+      footer?: string;
+      captions?: boolean;
+      autoThumbnail?: boolean;
+    };
     const lang = languageFor(prefs.language);
     const tone = TONES.find((t) => t.id === prefs.tone)?.name ?? TONES[0].name;
 
-    // 1. Check the user's own idea before spending anything on it.
-    await setStatus(db, video.id, "writing");
-    if (video.prompt) {
-      const first = await safetyCheck(script, video.prompt);
-      if (first.flagged) return void (await blocked(db, video.id, first.categories));
+    let plan: Plan;
+    let shots: string[];
+
+    if (saved) {
+      // Retry: the script was already written and checked, so the work continues from the visuals.
+      console.log(`[video ${video.id}] resuming with the saved script`);
+      plan = saved;
+      shots = saved.shots;
+    } else {
+      // 1. Check the user's own idea before spending anything on it.
+      await setStatus(db, video.id, "writing");
+      if (video.prompt) {
+        const first = await safetyCheck(script!, video.prompt);
+        if (first.flagged) return void (await blocked(db, video.id, first.categories));
+      }
+
+      // 2. Write the idea, script, title and description.
+      let previous: string[] = [];
+      if (video.is_series && video.series_id) {
+        const { data } = await db
+          .from("videos")
+          .select("title")
+          .eq("series_id", video.series_id)
+          .eq("status", "published")
+          .order("created_at", { ascending: false })
+          .limit(6);
+        previous = (data ?? []).map((r) => r.title as string).filter(Boolean);
+      }
+
+      const shotCount = Math.max(2, Math.ceil(video.duration_sec / CLIP_SECONDS));
+      const words = Math.round(video.duration_sec * 2.3);
+
+      plan = await chatJson<Plan>(
+        script!,
+        "You write short, original, family-friendly YouTube videos. Reply with JSON only: " +
+          '{"title": string (max 80 chars, no clickbait lies), "description": string (2-3 sentences), ' +
+          `"narration": string (about ${words} words, spoken aloud, no stage directions), ` +
+          `"shots": string[] (exactly ${shotCount} visual descriptions, each one self-contained, no text on screen, no real people, no logos), ` +
+          '"tags": string[] (5-8 tags), "category": string}. ' +
+          "Never include hateful, sexual, violent or misleading content. " +
+          `Write the title, description, narration and tags in ${lang.name.split(" (")[0]}. Write the shot descriptions in English. Tone: ${tone}.`,
+        [
+          video.prompt ? `Idea from the creator: ${video.prompt}` : "Choose a fresh idea yourself.",
+          video.category ? `Category: ${video.category}` : "Choose a fitting category.",
+          `Length: ${video.duration_sec} seconds.`,
+          video.is_series
+            ? `This is episode ${previous.length + 1} of a series. Earlier episodes: ${previous.join("; ") || "none yet"}. Do not repeat them.`
+            : "This is a standalone video.",
+        ].join("\n")
+      );
+
+      shots = (plan.shots ?? []).slice(0, shotCount).map((s) => clean(String(s), 400));
+      if (!plan.title || !plan.narration || shots.length === 0) {
+        throw new ProviderError("The writer did not return a usable script.");
+      }
+
+      // 3. Safety check on everything that will be published.
+      step = "safety";
+      await setStatus(db, video.id, "safety", { title: clean(plan.title, 100) });
+      const verdict = await safetyCheck(script!, [plan.title, plan.description, plan.narration, ...shots].join("\n"));
+      if (verdict.flagged) return void (await blocked(db, video.id, verdict.categories));
+
+      // The checked script is saved, so a retry never has to write it again.
+      plan = { ...plan, shots };
+      await db.from("videos").update({ plan }).eq("id", video.id);
     }
 
-    // 2. Write the idea, script, title and description.
-    let previous: string[] = [];
-    if (video.is_series && video.series_id) {
-      const { data } = await db
-        .from("videos")
-        .select("title")
-        .eq("series_id", video.series_id)
-        .eq("status", "published")
-        .order("created_at", { ascending: false })
-        .limit(6);
-      previous = (data ?? []).map((r) => r.title as string).filter(Boolean);
-    }
-
-    const shotCount = Math.max(2, Math.ceil(video.duration_sec / CLIP_SECONDS));
-    const words = Math.round(video.duration_sec * 2.3);
-
-    const plan = await chatJson<Plan>(
-      script,
-      "You write short, original, family-friendly YouTube videos. Reply with JSON only: " +
-        '{"title": string (max 80 chars, no clickbait lies), "description": string (2-3 sentences), ' +
-        `"narration": string (about ${words} words, spoken aloud, no stage directions), ` +
-        `"shots": string[] (exactly ${shotCount} visual descriptions, each one self-contained, no text on screen, no real people, no logos), ` +
-        '"tags": string[] (5-8 tags), "category": string}. ' +
-        "Never include hateful, sexual, violent or misleading content. " +
-        `Write the title, description, narration and tags in ${lang.name.split(" (")[0]}. Write the shot descriptions in English. Tone: ${tone}.`,
-      [
-        video.prompt ? `Idea from the creator: ${video.prompt}` : "Choose a fresh idea yourself.",
-        video.category ? `Category: ${video.category}` : "Choose a fitting category.",
-        `Length: ${video.duration_sec} seconds.`,
-        video.is_series
-          ? `This is episode ${previous.length + 1} of a series. Earlier episodes: ${previous.join("; ") || "none yet"}. Do not repeat them.`
-          : "This is a standalone video.",
-      ].join("\n")
-    );
-
-    const shots = (plan.shots ?? []).slice(0, shotCount).map((s) => clean(String(s), 400));
-    if (!plan.title || !plan.narration || shots.length === 0) {
-      throw new ProviderError("The writer did not return a usable script.");
-    }
-
-    // 3. Safety check on everything that will be published.
-    await setStatus(db, video.id, "safety", { title: clean(plan.title, 100) });
-    const verdict = await safetyCheck(
-      script,
-      [plan.title, plan.description, plan.narration, ...shots].join("\n")
-    );
-    if (verdict.flagged) return void (await blocked(db, video.id, verdict.categories));
-
-    // 4. Render the clips.
-    await setStatus(db, video.id, "rendering");
-    const clipPaths = await makeClips(cfg.video, shots, splitCaptions(plan.narration, shots.length), dir);
-
-    // 5. Voice-over and assembly.
-    await setStatus(db, video.id, "voicing");
-    const voice = await makeVoice(cfg.voice, plan.narration, lang.voice, lang.code);
-    const voicePath = join(dir, "voice.mp3");
-    await writeFile(voicePath, voice);
-
-    const listPath = join(dir, "list.txt");
-    await writeFile(listPath, clipPaths.map((p) => `file '${p}'`).join("\n"));
+    // 4-5. Visuals, voice and assembly, unless a finished render was saved by an earlier attempt.
     const outPath = join(dir, "final.mp4");
-    await run("ffmpeg", [
-      "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-i", voicePath,
-      "-map", "0:v:0", "-map", "1:a:0",
-      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
-      "-t", String(video.duration_sec), "-shortest", outPath,
-    ]);
+    if (video.render_path) {
+      const { data: file } = await db.storage.from("renders").download(video.render_path);
+      if (file) {
+        console.log(`[video ${video.id}] resuming with the saved render`);
+        await writeFile(outPath, Buffer.from(await file.arrayBuffer()));
+      }
+    }
+
+    if (!existsSync(outPath)) {
+      step = "rendering";
+      await setStatus(db, video.id, "rendering");
+      const clipPaths = await makeClips(cfg.video, shots, splitCaptions(plan.narration, shots.length), dir);
+
+      step = "voicing";
+      await setStatus(db, video.id, "voicing");
+      const voice = await makeVoice(cfg.voice, plan.narration, lang.voice, lang.code);
+      const voicePath = join(dir, "voice.mp3");
+      await writeFile(voicePath, voice);
+
+      // Captions follow the voice. The text graphics option already shows the words, so it skips them.
+      const voiceSec = await probeSeconds(voicePath);
+      const totalSec = Math.min(voiceSec || video.duration_sec, video.duration_sec);
+      const captionsOn = prefs.captions !== false && cfg.video.kind !== "motion";
+      const assPath = join(dir, "captions.ass");
+      if (captionsOn) await writeFile(assPath, buildAss(plan.narration, totalSec));
+
+      const listPath = join(dir, "list.txt");
+      await writeFile(listPath, clipPaths.map((p) => `file '${p}'`).join("\n"));
+      const args = ["-y", "-f", "concat", "-safe", "0", "-i", listPath, "-i", voicePath, "-map", "0:v:0", "-map", "1:a:0"];
+      if (captionsOn) args.push("-vf", `subtitles=${assPath}${existsSync(FONTS_DIR) ? `:fontsdir=${FONTS_DIR}` : ""}`);
+      args.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", String(video.duration_sec), "-shortest", outPath);
+      await run("ffmpeg", args);
+
+      // Keep the finished render, so if the upload fails the retry starts from the upload.
+      try {
+        const path = `${video.user_id}/${video.id}.mp4`;
+        const { error } = await db.storage.from("renders").upload(path, await readFile(outPath), { contentType: "video/mp4", upsert: true });
+        if (!error) await db.from("videos").update({ render_path: path }).eq("id", video.id);
+      } catch {
+        /* saving the render is a convenience only */
+      }
+    }
 
     // 6. Publish.
+    step = "uploading";
     await setStatus(db, video.id, "uploading");
     const token = await youtubeAccessToken(cfg.youtube, cfg.google);
     const title = clean(plan.title, 100);
@@ -297,12 +464,21 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
       category: video.category ?? plan.category ?? null,
       privacy: ["private", "unlisted", "public"].includes(prefs.privacy ?? "") ? (prefs.privacy as string) : process.env.YOUTUBE_PRIVACY || "private",
     });
-    if (video.thumbnail_url) await youtubeThumbnail(token, ytId, video.thumbnail_url).catch(() => undefined);
 
-    await setStatus(db, video.id, "published", { title, description, youtube_video_id: ytId, error: null });
+    // The creator's own thumbnail wins. Otherwise one is made from the video unless that is switched off.
+    if (video.thumbnail_url) {
+      await youtubeThumbnail(token, ytId, video.thumbnail_url).catch(() => undefined);
+    } else if (prefs.autoThumbnail !== false) {
+      const thumb = await makeThumbnail(outPath, title, dir);
+      if (thumb) await youtubeThumbnailFile(token, ytId, thumb).catch(() => undefined);
+    }
+
+    await setStatus(db, video.id, "published", { title, description, youtube_video_id: ytId, error: null, render_path: null });
+    if (video.render_path) await db.storage.from("renders").remove([video.render_path]).catch(() => undefined);
   } catch (e) {
-    const message =
+    const base =
       e instanceof ProviderError ? e.message : e instanceof Error ? `Something went wrong: ${e.message}` : "Something went wrong.";
+    const message = `Stopped while ${STEP_LABEL[step] ?? step}. ${base}`;
     console.error(`[video ${video.id}]`, message);
     await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: message.slice(0, 300) });
   } finally {

@@ -1,0 +1,132 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { getKind, kindsFor } from "@/lib/providers";
+
+// A second script writer. It takes over by itself whenever the main one fails or is overloaded.
+export default function BackupWriter({ backupKind, hasMain }: { backupKind: string | null; hasMain: boolean }) {
+  const router = useRouter();
+  const options = kindsFor("script");
+  const [kind, setKind] = useState(backupKind && getKind(backupKind) ? backupKind : "groq");
+  const info = getKind(kind)!;
+  const [key, setKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState(info.defaults.baseUrl ?? "");
+  const [model, setModel] = useState(info.defaults.model ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  function pick(id: string) {
+    const k = getKind(id)!;
+    setKind(id);
+    setBaseUrl(k.defaults.baseUrl ?? "");
+    setModel(k.defaults.model ?? "");
+    setKey("");
+  }
+
+  async function save() {
+    if (!key.trim()) return setMsg({ kind: "error", text: "Paste your key first." });
+    setBusy(true);
+    const res = await fetch("/api/keys/backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind,
+        key: key.trim(),
+        baseUrl: info.fields.includes("baseUrl") ? baseUrl.trim() : undefined,
+        model: info.fields.includes("model") ? model.trim() : undefined,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setMsg({ kind: "error", text: data.error ?? "Could not save." });
+    setKey("");
+    setMsg({ kind: "ok", text: "Backup saved and checked." });
+    router.refresh();
+  }
+
+  async function remove() {
+    setBusy(true);
+    await fetch("/api/keys/backup", { method: "DELETE" });
+    setBusy(false);
+    setMsg({ kind: "ok", text: "Backup removed." });
+    router.refresh();
+  }
+
+  return (
+    <li className="panel p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-bold tracking-tight">1b. Backup script writer (optional)</h2>
+          <p className="mt-0.5 max-w-[60ch] text-sm text-mist">
+            If your main writer is busy or out of free requests, this one takes over automatically, so videos stop failing for that reason.
+          </p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${backupKind ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
+          {backupKind ? `Using ${getKind(backupKind)?.name ?? backupKind}` : "Not set"}
+        </span>
+      </div>
+
+      {!hasMain ? (
+        <p className="mt-4 text-sm text-mist">Save your main script writer above first.</p>
+      ) : (
+        <div className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="backup-kind" className="text-sm font-semibold">
+              Provider
+            </label>
+            <select id="backup-kind" value={kind} onChange={(e) => pick(e.target.value)} className="field mt-1 w-full max-w-md">
+              {options.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.name}
+                  {k.free ? " - free" : ""}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-sm text-mist">Choose a different provider from the main one.</p>
+          </div>
+          {info.link && (
+            <a href={info.link} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-tally underline underline-offset-2">
+              {info.linkLabel}
+            </a>
+          )}
+          {info.fields.includes("baseUrl") && (
+            <div>
+              <label htmlFor="backup-base" className="text-sm text-mist">Provider address (https://...)</label>
+              <input id="backup-base" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} className="field mt-1 w-full max-w-md" />
+            </div>
+          )}
+          {info.fields.includes("model") && (
+            <div>
+              <label htmlFor="backup-model" className="text-sm text-mist">Model name</label>
+              <input id="backup-model" value={model} onChange={(e) => setModel(e.target.value)} className="field mt-1 w-full max-w-md" />
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <label htmlFor="backup-key" className="sr-only">Backup API key</label>
+            <input
+              id="backup-key"
+              type="password"
+              autoComplete="off"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder={backupKind ? "Paste a new key to replace it" : info.placeholder ?? "Paste your key"}
+              className="field min-w-[14rem] flex-1"
+            />
+            <button onClick={save} disabled={busy} className="btn-tally">
+              {busy ? "Checking..." : "Save backup"}
+            </button>
+            {backupKind && (
+              <button onClick={remove} disabled={busy} className="btn-ghost">
+                Remove
+              </button>
+            )}
+          </div>
+          <p role="status" className={`min-h-[1.25rem] text-sm ${msg?.kind === "error" ? "text-live" : "text-tally"}`}>
+            {msg?.text}
+          </p>
+        </div>
+      )}
+    </li>
+  );
+}

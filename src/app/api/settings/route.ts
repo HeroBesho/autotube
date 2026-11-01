@@ -13,6 +13,8 @@ const schema = z.object({
   duration: z.union([z.literal(15), z.literal(30), z.literal(60)]),
   category: z.union([z.enum(CATEGORIES), z.literal("")]),
   series: z.boolean(),
+  captions: z.boolean(),
+  autoThumbnail: z.boolean(),
 });
 
 // Saves the person's video and publishing settings next to their other preferences.
@@ -33,6 +35,8 @@ export async function POST(req: Request) {
     duration: s.duration,
     category: s.category || null,
     series: s.series,
+    captions: s.captions,
+    autoThumbnail: s.autoThumbnail,
   };
   const { error } = await createAdminClient().from("profiles").update({ preferences: prefs }).eq("id", auth.profile.id);
   if (error) return NextResponse.json({ error: "Could not save the settings." }, { status: 500 });

@@ -3,8 +3,10 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encrypt } from "@/lib/crypto";
-import { LEGACY_PROVIDERS, getKind, isKeySlot, safeBaseUrl, type SlotConfig } from "@/lib/providers";
+import { LEGACY_PROVIDERS, isKeySlot, type SlotConfig } from "@/lib/providers";
 import { validateKey } from "@/lib/validate-key";
+import { buildConfig } from "@/lib/slot-config";
+import { decrypt } from "@/lib/crypto";
 
 const saveSchema = z.object({
   slot: z.string().refine(isKeySlot, "Unknown slot"),
@@ -23,36 +25,33 @@ export async function POST(req: Request) {
   const parsed = saveSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the details and try again." }, { status: 400 });
 
-  const { slot, kind, key, baseUrl, model, voice } = parsed.data;
-  const info = getKind(kind);
-  if (!info || info.slot !== slot) return NextResponse.json({ error: "Unknown provider." }, { status: 400 });
-
-  if (info.needsKey && (!key || key.length < 8)) return NextResponse.json({ error: "Paste your key first." }, { status: 400 });
-
-  const cfg: SlotConfig = { kind };
-  if (info.needsKey) cfg.key = key;
-
-  const base = info.fields.includes("baseUrl") ? baseUrl || info.defaults.baseUrl || "" : info.defaults.baseUrl;
-  if (base !== undefined) {
-    const safe = safeBaseUrl(base);
-    if (!safe) return NextResponse.json({ error: "The provider address must be a public https link." }, { status: 400 });
-    cfg.baseUrl = safe;
-  }
-  if (info.defaults.model !== undefined || info.fields.includes("model")) {
-    const m = (info.fields.includes("model") ? model || info.defaults.model : info.defaults.model) ?? "";
-    if (!/^[\w.\-:\/]{1,120}$/.test(m)) return NextResponse.json({ error: "Enter a valid model name." }, { status: 400 });
-    cfg.model = m;
-  }
-  if (info.defaults.voice !== undefined || info.fields.includes("voice")) {
-    const v = (info.fields.includes("voice") ? voice || info.defaults.voice : info.defaults.voice) ?? "";
-    if (!/^[\w.\-]{1,80}$/.test(v)) return NextResponse.json({ error: "Enter a valid voice name." }, { status: 400 });
-    cfg.voice = v;
-  }
+  const { slot, kind } = parsed.data;
+  const built = buildConfig(slot, parsed.data);
+  if ("error" in built) return NextResponse.json({ error: built.error }, { status: 400 });
+  const cfg: SlotConfig = built.cfg;
 
   const problem = await validateKey(cfg);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
   const db = createAdminClient();
+
+  // Changing the main script writer must not lose the backup writer.
+  let label = kind;
+  if (slot === "script") {
+    const { data: existing } = await db.from("api_keys").select("ciphertext").eq("user_id", auth.profile.id).eq("provider", "script").maybeSingle();
+    if (existing) {
+      try {
+        const old = JSON.parse(decrypt(existing.ciphertext as string)) as SlotConfig;
+        if (old.backup) {
+          cfg.backup = old.backup;
+          label = `${kind}+${old.backup.kind}`;
+        }
+      } catch {
+        /* unreadable old row: nothing to keep */
+      }
+    }
+  }
+
   const { error } = await db
     .from("api_keys")
     .upsert(
@@ -61,7 +60,7 @@ export async function POST(req: Request) {
         provider: slot,
         ciphertext: encrypt(JSON.stringify(cfg)),
         last4: cfg.key ? cfg.key.slice(-4) : null,
-        label: kind,
+        label,
       },
       { onConflict: "user_id,provider" }
     );

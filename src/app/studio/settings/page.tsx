@@ -20,6 +20,8 @@ export default async function SettingsPage() {
         duration: [15, 30, 60].includes(Number(p.duration)) ? Number(p.duration) : 30,
         category: typeof p.category === "string" ? p.category : "",
         series: p.series === true,
+        captions: p.captions !== false,
+        autoThumbnail: p.autoThumbnail !== false,
       }}
     />
   );

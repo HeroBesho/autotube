@@ -2,7 +2,7 @@ import { decrypt } from "../src/lib/crypto";
 import { getKind, type SlotConfig } from "../src/lib/providers";
 import type { Db } from "./pipeline";
 
-export type LlmCfg = { baseUrl: string; model: string; key: string };
+export type LlmCfg = { baseUrl: string; model: string; key: string; backup?: LlmCfg };
 export type VoiceCfg =
   | { kind: "edge"; voice: string }
   | { kind: "elevenlabs"; key: string }
@@ -48,15 +48,21 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
     }
   }
 
+  const toLlm = (c: SlotConfig | null | undefined): LlmCfg | undefined => {
+    if (!c) return undefined;
+    const d = getKind(c.kind)?.defaults;
+    const baseUrl = c.baseUrl || d?.baseUrl;
+    // Models Google has retired are swapped for the current default so saved settings keep working.
+    const retired = c.kind === "gemini" && (!c.model || /^gemini-(1|2)\./.test(c.model));
+    const model = retired ? d?.model : c.model || d?.model;
+    return baseUrl && model && c.key ? { baseUrl, model, key: c.key } : undefined;
+  };
+
   let script: LlmCfg | undefined;
   const sc = parse(raw.script);
   if (sc) {
-    const d = getKind(sc.kind)?.defaults;
-    const baseUrl = sc.baseUrl || d?.baseUrl;
-    // Models Google has retired are swapped for the current default so saved settings keep working.
-    const retired = sc.kind === "gemini" && (!sc.model || /^gemini-(1|2)\./.test(sc.model));
-    const model = retired ? d?.model : sc.model || d?.model;
-    if (baseUrl && model && sc.key) script = { baseUrl, model, key: sc.key };
+    script = toLlm(sc);
+    if (script) script.backup = toLlm(sc.backup);
   } else if (raw.openai) {
     script = { baseUrl: "https://api.openai.com/v1", model: process.env.OPENAI_MODEL || "gpt-4o-mini", key: raw.openai };
   }
