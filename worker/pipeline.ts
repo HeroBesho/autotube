@@ -55,18 +55,18 @@ type Plan = {
   category?: string;
 };
 
-async function setStatus(db: Db, id: string, status: string, extra: Record<string, unknown> = {}) {
+export async function setStatus(db: Db, id: string, status: string, extra: Record<string, unknown> = {}) {
   await db.from("videos").update({ status, updated_at: new Date().toISOString(), ...extra }).eq("id", id);
 }
 
-async function download(url: string, to: string) {
+export async function download(url: string, to: string) {
   const res = await fetch(url);
   if (!res.ok) throw new ProviderError("A rendered clip could not be downloaded.");
   await writeFile(to, Buffer.from(await res.arrayBuffer()));
 }
 
 // Runs a limited number of async jobs at once so providers are not flooded.
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
@@ -80,7 +80,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number
   return out;
 }
 
-const clean = (s: string, max: number) => s.replace(/[<>]/g, "").trim().slice(0, max);
+export const clean = (s: string, max: number) => s.replace(/[<>]/g, "").trim().slice(0, max);
 
 const PORTRAIT = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=25,format=yuv420p";
 
@@ -107,7 +107,7 @@ const BACKGROUNDS = [
   ["0x642b73", "0xc6426e"],
   ["0x232526", "0x414345"],
 ];
-const FONT = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"].find((f) => existsSync(f));
+export const FONT = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"].find((f) => existsSync(f));
 
 // Splits the narration into one short caption per scene.
 function splitCaptions(text: string, n: number): string[] {
@@ -185,7 +185,7 @@ async function makeClips(video: VideoCfg, shots: string[], captions: string[], d
   return mapLimit(shots, video.kind === "horde" ? 3 : 2, scene);
 }
 
-function makeVoice(voice: VoiceCfg, text: string, langVoice: string, langCode: string): Promise<Buffer> {
+export function makeVoice(voice: VoiceCfg, text: string, langVoice: string, langCode: string): Promise<Buffer> {
   if (voice.kind === "elevenlabs") return elevenVoice(voice.key, text);
   if (voice.kind === "openai-tts") return speechVoice(voice, text);
   // An English voice cannot read another language, so the language's own voice is used instead.
@@ -193,9 +193,9 @@ function makeVoice(voice: VoiceCfg, text: string, langVoice: string, langCode: s
   return edgeVoice(text, name);
 }
 
-const FONTS_DIR = "/usr/share/fonts/truetype/dejavu";
+export const FONTS_DIR = "/usr/share/fonts/truetype/dejavu";
 
-async function probeSeconds(file: string): Promise<number> {
+export async function probeSeconds(file: string): Promise<number> {
   try {
     const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
     const n = Number(String(stdout).trim());
@@ -301,7 +301,7 @@ const isSavedPlan = (p: unknown): p is Saved => {
   return Boolean(o && typeof o === "object" && typeof o.title === "string" && typeof o.narration === "string" && Array.isArray(o.shots) && o.shots.length > 0);
 };
 
-const STEP_LABEL: Record<string, string> = {
+export const STEP_LABEL: Record<string, string> = {
   writing: "writing the script",
   safety: "the safety check",
   rendering: "making the visuals",
@@ -486,7 +486,7 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
   }
 }
 
-async function blocked(db: Db, id: string, categories: string[]) {
+export async function blocked(db: Db, id: string, categories: string[]) {
   await db.rpc("fail_video", {
     p_video: id,
     p_status: "blocked",

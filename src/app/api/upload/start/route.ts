@@ -10,6 +10,7 @@ const schema = z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().trim().max(5000).default(""),
   privacy: z.enum(["private", "unlisted", "public"]).default("private"),
+  tags: z.array(z.string().trim().max(30)).max(10).default([]),
   size: z.number().int().positive().max(MAX_BYTES),
   mimeType: z.string().regex(/^video\/[\w.+-]+$/).default("video/mp4"),
 });
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
 
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Add a title and choose a video file." }, { status: 400 });
-  const { title, description, privacy, size, mimeType } = parsed.data;
+  const { title, description, privacy, size, mimeType, tags } = parsed.data;
 
   const t = await youtubeTokenFor(auth.profile.id);
   if ("error" in t) return NextResponse.json({ error: t.error }, { status: 400 });
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
       Origin: origin,
     },
     body: JSON.stringify({
-      snippet: { title: clean(title), description: clean(description), categoryId: "20" },
+      snippet: { title: clean(title), description: clean(description), tags: tags.map(clean).filter(Boolean), categoryId: "20" },
       status: { privacyStatus: privacy, selfDeclaredMadeForKids: false },
     }),
   });

@@ -3,6 +3,7 @@ import { getCurrentProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
 import AutoRefresh from "@/components/AutoRefresh";
+import InlineAd from "@/components/InlineAd";
 import LibraryList from "@/components/LibraryList";
 
 export default async function LibraryPage() {
@@ -37,8 +38,14 @@ export default async function LibraryPage() {
     <div>
       <AutoRefresh active={hasActive} />
       <h1 className="font-display text-2xl font-bold tracking-tight">Library</h1>
-      <div className="panel mt-5 px-6 py-2">
+      <div className="mt-5">
+        <InlineAd planId={profile.plan_id} offset={2} />
+      </div>
+      <div className="panel mt-3 px-6 py-2">
         <LibraryList videos={videos} />
+      </div>
+      <div className="mt-3">
+        <InlineAd planId={profile.plan_id} offset={3} />
       </div>
     </div>
   );

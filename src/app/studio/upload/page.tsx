@@ -1,5 +1,6 @@
 import { getCurrentProfile } from "@/lib/auth";
 import { getKeyStatus } from "@/lib/keys";
+import InlineAd from "@/components/InlineAd";
 import UploadForm from "@/components/UploadForm";
 
 export default async function UploadPage() {
@@ -15,6 +16,9 @@ export default async function UploadPage() {
       </p>
       <div className="mt-6">
         <UploadForm connected={Boolean(status.youtube)} />
+      </div>
+      <div className="mt-6">
+        <InlineAd planId={profile.plan_id} offset={4} />
       </div>
     </div>
   );

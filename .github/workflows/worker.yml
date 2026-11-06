@@ -1,7 +1,8 @@
 name: worker
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    # Once an hour. The minute is not 0 because GitHub is busiest at the top of the hour and delays those runs most.
+    - cron: "17 * * * *"
   workflow_dispatch:
 concurrency:
   group: worker
@@ -9,17 +10,43 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # A quick look at the database. If nothing is waiting, the rest is skipped, which saves your free GitHub minutes.
+      - name: Check for work
+        id: check
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          URL="${SUPABASE_URL%/}/rest/v1"
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          VIDEOS=$(curl -s --max-time 20 "$URL/videos?select=id&status=in.(queued,writing,safety,rendering,voicing,uploading)&limit=1" -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" || echo "?")
+          AUTO=$(curl -s --max-time 20 "$URL/profiles?select=id&autopilot_enabled=eq.true&or=(next_run_at.is.null,next_run_at.lte.$NOW)&limit=1" -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" || echo "?")
+          echo "videos: $VIDEOS"
+          echo "autopilot: $AUTO"
+          # Only a clear "nothing waiting" answer skips the work. Anything unexpected runs the worker to be safe.
+          if [ "$VIDEOS" = "[]" ] && [ "$AUTO" = "[]" ]; then
+            echo "work=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing to do this hour."
+          else
+            echo "work=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.work == 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.work == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
-      - run: npm install --no-audit --no-fund
-      - run: npx tsx worker/index.ts
+      - if: steps.check.outputs.work == 'true'
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core)
+      - if: steps.check.outputs.work == 'true'
+        run: npm install --no-audit --no-fund
+      - if: steps.check.outputs.work == 'true'
+        run: npx tsx worker/index.ts
         env:
-          WORKER_RUN_MINUTES: "25"
+          WORKER_RUN_MINUTES: "50"
+          WORKER_IDLE_EXIT: "1"
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}

@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CATEGORIES, costFor } from "@/lib/credits";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
+import { wakeWorker } from "@/lib/wake-worker";
 
 const schema = z.object({
   prompt: z.string().trim().max(600).optional(),
@@ -61,5 +62,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Could not start the video. Try again." }, { status: 500 });
   }
 
+  await wakeWorker();
   return NextResponse.json({ id: data, cost: costFor(duration) });
 }

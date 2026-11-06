@@ -1,0 +1,32 @@
+import { getCurrentProfile } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getKeyStatus, missingKeys } from "@/lib/keys";
+import StoryForm from "@/components/StoryForm";
+
+export default async function StoryPage() {
+  const profile = (await getCurrentProfile())!;
+  const db = createAdminClient();
+  const [em, mu, status] = await Promise.all([
+    db.from("emotes").select("id,name,path").eq("user_id", profile.id).order("created_at"),
+    db.from("music_tracks").select("id,name").eq("user_id", profile.id).order("created_at"),
+    getKeyStatus(profile.id),
+  ]);
+  const emotes = (em.data ?? []).map((e) => ({
+    id: e.id as string,
+    name: e.name as string,
+    url: db.storage.from("characters").getPublicUrl(e.path as string).data.publicUrl,
+  }));
+  const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
+
+  return (
+    <div className="max-w-5xl">
+      <h1 className="font-display text-2xl font-bold tracking-tight">Character Story</h1>
+      <p className="mt-2 max-w-[62ch] text-sm text-mist">
+        Your character tells the story on a plain background, with photos or AI pictures, voice, music and sound effects. Shorts and long videos.
+      </p>
+      <div className="mt-6">
+        <StoryForm emotes={emotes} tracks={tracks} ready={missingKeys(status).length === 0} />
+      </div>
+    </div>
+  );
+}

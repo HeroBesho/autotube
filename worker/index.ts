@@ -3,25 +3,28 @@ import { createClient } from "@supabase/supabase-js";
 import { costFor } from "../src/lib/credits";
 import { missingSetup } from "../src/lib/slots";
 import { processVideo, type Db } from "./pipeline";
+import { processStory } from "./story";
 
 // Long-running process. Run it on a server that stays on (see README): `npm run worker`.
 // It does three things on a loop: start autopilot videos, pick up queued videos, clean up stuck ones.
 
 const POLL_MS = Number(process.env.WORKER_POLL_SECONDS || 10) * 1000;
 const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY || 2);
-const STUCK_MINUTES = 45;
+const STUCK_MINUTES = 90;
 
 const db: Db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
 let running = 0;
+let busyAt = Date.now(); // last time there was something to do
 
 async function claimNext(): Promise<Parameters<typeof processVideo>[1] | null> {
   const base = "id,user_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url";
   const query = (cols: string) => db.from("videos").select(cols).eq("status", "queued").order("created_at", { ascending: true }).limit(1);
   // The retry columns come from update-6-retry.sql. Until it is run, the worker still works without them.
-  let { data, error } = await query(`${base},plan,render_path`);
+  let { data, error } = await query(`${base},plan,render_path,mode,story`);
+  if (error) ({ data, error } = await query(`${base},plan,render_path`));
   if (error) ({ data, error } = await query(base));
   if (error) {
     console.error("Cannot read the videos table. Check NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:", error.message);
@@ -45,8 +48,10 @@ async function pickUpJobs() {
   while (running < CONCURRENCY) {
     const job = await claimNext();
     if (!job) return;
+    busyAt = Date.now();
     running++;
-    processVideo(db, job)
+    const story = (job as unknown as { mode?: string }).mode === "story";
+    (story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : processVideo(db, job))
       .catch((e) => console.error("processVideo crashed", e))
       .finally(() => {
         running--;
@@ -71,6 +76,7 @@ async function runAutopilot() {
     reserve = u.next_run_at ? reserve.eq("next_run_at", u.next_run_at) : reserve.is("next_run_at", null);
     const { data: reserved } = await reserve.select("id");
     if (!reserved?.length) continue;
+    busyAt = Date.now();
 
     const { data: keyRows } = await db.from("api_keys").select("provider").eq("user_id", u.id);
     const have = new Set((keyRows ?? []).map((k) => k.provider as string));
@@ -153,6 +159,8 @@ async function tick() {
 
 // Free hosting mode: when WORKER_RUN_MINUTES is set (GitHub Actions), work for that long, finish what is running, then exit.
 const RUN_MS = Number(process.env.WORKER_RUN_MINUTES || 0) * 60 * 1000;
+// With WORKER_IDLE_EXIT the worker also stops early once nothing has been waiting for a minute, to save free minutes.
+const IDLE_EXIT = process.env.WORKER_IDLE_EXIT === "1";
 const startedAt = Date.now();
 
 console.log(`Worker started. Checking every ${POLL_MS / 1000}s, up to ${CONCURRENCY} videos at once.`);
@@ -166,4 +174,9 @@ const timer = setInterval(async () => {
     process.exit(0);
   }
   await tick();
+  if (IDLE_EXIT && running === 0 && Date.now() - busyAt > 60 * 1000) {
+    clearInterval(timer);
+    console.log("Nothing is waiting, stopping early. The next run starts on the schedule.");
+    process.exit(0);
+  }
 }, POLL_MS);

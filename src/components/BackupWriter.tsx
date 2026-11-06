@@ -2,13 +2,19 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { getKind, kindsFor } from "@/lib/providers";
+import { getKind, kindsFor, type KeySlot } from "@/lib/providers";
+
+const TEXT: Record<KeySlot, { title: string; blurb: string; none: string }> = {
+  script: { title: "1b. Backup script writer (optional)", blurb: "If your main writer is busy or out of free requests, this one takes over automatically, so videos stop failing for that reason.", none: "Save your main script writer above first." },
+  voice: { title: "2b. Backup voice (optional)", blurb: "If your main voice fails or runs out of free characters, this one speaks instead. The free Edge voice is always the last fallback.", none: "" },
+  video: { title: "3b. Backup visuals (optional)", blurb: "If your main picture or clip provider fails or runs out, this one is used for that scene before falling back to text graphics.", none: "" },
+};
 
 // A second script writer. It takes over by itself whenever the main one fails or is overloaded.
-export default function BackupWriter({ backupKind, hasMain }: { backupKind: string | null; hasMain: boolean }) {
+export default function BackupWriter({ backupKind, hasMain, slot = "script" }: { backupKind: string | null; hasMain: boolean; slot?: KeySlot }) {
   const router = useRouter();
-  const options = kindsFor("script");
-  const [kind, setKind] = useState(backupKind && getKind(backupKind) ? backupKind : "groq");
+  const options = kindsFor(slot);
+  const [kind, setKind] = useState(backupKind && getKind(backupKind) ? backupKind : slot === "script" ? "groq" : slot === "voice" ? "elevenlabs" : "pexels");
   const info = getKind(kind)!;
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(info.defaults.baseUrl ?? "");
@@ -31,6 +37,7 @@ export default function BackupWriter({ backupKind, hasMain }: { backupKind: stri
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        slot,
         kind,
         key: key.trim(),
         baseUrl: info.fields.includes("baseUrl") ? baseUrl.trim() : undefined,
@@ -47,7 +54,7 @@ export default function BackupWriter({ backupKind, hasMain }: { backupKind: stri
 
   async function remove() {
     setBusy(true);
-    await fetch("/api/keys/backup", { method: "DELETE" });
+    await fetch(`/api/keys/backup?slot=${slot}`, { method: "DELETE" });
     setBusy(false);
     setMsg({ kind: "ok", text: "Backup removed." });
     router.refresh();
@@ -57,9 +64,9 @@ export default function BackupWriter({ backupKind, hasMain }: { backupKind: stri
     <li className="panel p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold tracking-tight">1b. Backup script writer (optional)</h2>
+          <h2 className="font-display text-lg font-bold tracking-tight">{TEXT[slot].title}</h2>
           <p className="mt-0.5 max-w-[60ch] text-sm text-mist">
-            If your main writer is busy or out of free requests, this one takes over automatically, so videos stop failing for that reason.
+            {TEXT[slot].blurb}
           </p>
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold ${backupKind ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
@@ -68,7 +75,7 @@ export default function BackupWriter({ backupKind, hasMain }: { backupKind: stri
       </div>
 
       {!hasMain ? (
-        <p className="mt-4 text-sm text-mist">Save your main script writer above first.</p>
+        <p className="mt-4 text-sm text-mist">{TEXT[slot].none}</p>
       ) : (
         <div className="mt-4 space-y-3">
           <div>

@@ -42,3 +42,12 @@ You need Node 20 or newer, `ffmpeg` on the machine that runs the worker, a free 
 - **Saved keys** are encrypted with AES-256-GCM, the browser can never read them back, and only the server and worker decrypt them.
 - **Models.** The video, voice and writing models are set in `.env.example` and can be swapped without code changes.
 - **Not test-compiled yet.** This code was written without being installed or built. Run `npm run typecheck` first and fix anything it reports.
+
+## Character Story (update 7)
+
+Run `supabase/update-7-character-story.sql` once in the Supabase SQL editor. Then:
+
+- **Character tab:** upload your emotes (a white background is removed in the browser) and your own music tracks.
+- **Story tab:** pick Short or Long, tick categories, choose the background colour, music, captions and effects.
+- The worker builds each scene (background colour, framed photo or AI picture, your emote, voice, highlighted caption), mixes music and sound effects, and uploads to YouTube. Long videos need roughly 15 to 30 minutes of worker time.
+- Backups can now be added for the voice and visuals slots on the API keys tab, not only the script writer.

@@ -1,0 +1,313 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { LONG_CATEGORIES, LONG_LENGTHS, SHORT_CATEGORIES, SHORT_LENGTHS, storyCost } from "@/lib/story";
+
+type Emote = { id: string; name: string; url: string };
+type Track = { id: string; name: string };
+
+const SWATCHES = ["#ffffff", "#f4f1ea", "#fff3b0", "#cfe8ff", "#1b1f3b", "#0b0b0b", "#ffd6e0", "#d4f5dd"];
+const lum = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+};
+
+const pill =
+  "block rounded-lg border border-ink-line px-3 py-2 text-center text-sm transition peer-checked:border-tally peer-checked:bg-tally/10 peer-checked:text-tally peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally";
+
+function Radio<T extends string | number>({ name, value, cur, set, children }: { name: string; value: T; cur: T; set: (v: T) => void; children: React.ReactNode }) {
+  return (
+    <label className="flex-1 cursor-pointer">
+      <input type="radio" name={name} className="peer sr-only" checked={cur === value} onChange={() => set(value)} />
+      <span className={pill}>{children}</span>
+    </label>
+  );
+}
+
+export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; tracks: Track[]; ready: boolean }) {
+  const router = useRouter();
+  const [format, setFormat] = useState<"short" | "long">("short");
+  const [durationSec, setDuration] = useState(30);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [topic, setTopic] = useState("");
+  const [bg, setBg] = useState("#ffffff");
+  const [music, setMusic] = useState("ai");
+  const [musicVolume, setMusicVolume] = useState<"low" | "medium" | "high">("low");
+  const [sfx, setSfx] = useState(true);
+  const [captions, setCaptions] = useState<"highlight" | "plain" | "none">("highlight");
+  const [transition, setTransition] = useState<"cut" | "fade">("cut");
+  const [zoom, setZoom] = useState(true);
+  const [moveCharacter, setMove] = useState(true);
+  const [side, setSide] = useState<"left" | "right">("right");
+  const [emoteId, setEmoteId] = useState(emotes[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("story-bg");
+      if (v && /^#[0-9a-f]{6}$/i.test(v)) setBg(v);
+    } catch {
+      /* optional */
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem("story-bg", bg);
+    } catch {
+      /* optional */
+    }
+  }, [bg]);
+
+  const list = format === "short" ? SHORT_CATEGORIES : LONG_CATEGORIES;
+  const lengths = format === "short" ? SHORT_LENGTHS : LONG_LENGTHS;
+  const cost = storyCost({ format, durationSec });
+
+  function chooseFormat(f: "short" | "long") {
+    setFormat(f);
+    setDuration(f === "short" ? 30 : 480);
+    setCategories([]);
+  }
+
+  // A picture of how a scene will look: your colour, a framed photo, your character and the caption.
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const g = c.getContext("2d");
+    if (!g) return;
+    const vertical = format === "short";
+    const W = vertical ? 360 : 640;
+    const H = vertical ? 640 : 360;
+    c.width = W;
+    c.height = H;
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+    const dark = lum(bg) < 0.5;
+    const ink = dark ? "#fff" : "#111";
+    const draw = (img?: HTMLImageElement) => {
+      g.fillStyle = bg;
+      g.fillRect(0, 0, W, H);
+      const pw = vertical ? W - 24 : 360;
+      const ph = vertical ? 300 : 230;
+      const px = vertical ? 12 : side === "right" ? 24 : W - 24 - pw;
+      const py = vertical ? 40 : 40;
+      g.fillStyle = "rgba(0,0,0,.18)";
+      g.fillRect(px + 4, py + 6, pw + 10, ph + 10);
+      g.fillStyle = "#fff";
+      g.fillRect(px, py, pw + 10, ph + 10);
+      const grad = g.createLinearGradient(px, py, px + pw, py + ph);
+      grad.addColorStop(0, "#6b8cff");
+      grad.addColorStop(1, "#b36bff");
+      g.fillStyle = grad;
+      g.fillRect(px + 5, py + 5, pw, ph);
+      g.fillStyle = "rgba(255,255,255,.85)";
+      g.font = "bold 14px system-ui";
+      g.textAlign = "center";
+      g.fillText("PHOTO OR AI IMAGE", px + 5 + pw / 2, py + 5 + ph / 2);
+      if (img) {
+        const maxH = vertical ? 250 : 270;
+        const maxW = vertical ? 150 : 200;
+        const k = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
+        const w = img.naturalWidth * k;
+        const h = img.naturalHeight * k;
+        const x = vertical ? (side === "right" ? W - 12 - w : 12) : side === "right" ? W - 24 - w : 24;
+        g.drawImage(img, x, (vertical ? 40 + ph + 12 + (250 - h) : H - 70 - h), w, h);
+      }
+      g.textAlign = "center";
+      g.font = `bold ${vertical ? 17 : 15}px system-ui`;
+      const hi = dark ? "#ffd400" : "#e53935";
+      const words = ["Games", "load", "in", "the", "background"];
+      const total = words.map((w) => g.measureText(w + " ").width).reduce((a, b) => a + b, 0);
+      let x = W / 2 - total / 2;
+      g.textAlign = "left";
+      words.forEach((w, i) => {
+        g.fillStyle = i === 2 && captions === "highlight" ? hi : ink;
+        g.fillText(w, x, H - 28);
+        x += g.measureText(w + " ").width;
+      });
+    };
+    draw();
+    const e = emotes.find((x) => x.id === emoteId);
+    if (e) {
+      const img = new Image();
+      img.onload = () => draw(img);
+      img.src = e.url;
+    }
+  }, [bg, side, emoteId, format, emotes, captions]);
+
+  function toggle(cat: string) {
+    setCategories((c) => (c.includes(cat) ? c.filter((x) => x !== cat) : [...c, cat]));
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await fetch("/api/story/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
+      setResult({ kind: "ok", text: `Queued for ${data.cost} credits.` });
+      router.refresh();
+    } catch (err) {
+      setResult({ kind: "error", text: err instanceof Error ? err.message : "Something went wrong." });
+    }
+    setBusy(false);
+  }
+
+  if (emotes.length === 0) {
+    return (
+      <div className="panel p-6 text-sm">
+        <p className="font-semibold text-tally">Add your character first</p>
+        <p className="mt-1 text-paper/85">
+          Character Story videos need your emotes.{" "}
+          <Link href="/studio/character" className="font-semibold text-tally underline underline-offset-2">
+            Upload them on the Character tab
+          </Link>
+          .
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_300px]">
+      <div className="panel space-y-5 p-6">
+        {!ready && <p className="rounded-lg border border-live/40 p-3 text-sm text-live">Finish the API keys tab first (script writer and YouTube), or the video will stop.</p>}
+
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Type</legend>
+          <div className="flex gap-2">
+            <Radio name="fmt" value="short" cur={format} set={chooseFormat}>Short (vertical)</Radio>
+            <Radio name="fmt" value="long" cur={format} set={chooseFormat}>Long video (wide)</Radio>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Length</legend>
+          <div className="flex gap-2">
+            {lengths.map((d) => (
+              <Radio key={d} name="len" value={d as number} cur={durationSec} set={setDuration}>
+                {format === "short" ? `${d}s` : `${d / 60} min`}
+              </Radio>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-mist">
+            {format === "short" ? "About 9 scenes for 30 seconds." : "Long videos take longer to make, often 15 to 30 minutes."}
+          </p>
+        </fieldset>
+
+        <fieldset>
+          <legend className="mb-1.5 flex items-center justify-between text-sm font-medium">
+            <span>Categories (the AI uses one of the ticked ones)</span>
+            <span className="space-x-3 text-xs font-normal">
+              <button type="button" onClick={() => setCategories([...list])} className="underline underline-offset-2">All</button>
+              <button type="button" onClick={() => setCategories([])} className="underline underline-offset-2">None</button>
+            </span>
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {list.map((c) => (
+              <label key={c} className="cursor-pointer">
+                <input type="checkbox" className="peer sr-only" checked={categories.includes(c)} onChange={() => toggle(c)} />
+                <span className="block rounded-full border border-ink-line px-3 py-1 text-xs transition peer-checked:border-tally peer-checked:bg-tally/10 peer-checked:text-tally peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally">
+                  {c}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-mist">{categories.length ? `${categories.length} ticked.` : "Nothing ticked: the AI chooses from all of them."}</p>
+        </fieldset>
+
+        <div>
+          <label htmlFor="topic" className="mb-1.5 block text-sm font-medium">Idea (optional)</label>
+          <textarea id="topic" rows={2} maxLength={600} value={topic} onChange={(e) => setTopic(e.target.value)} className="field resize-none" placeholder="Leave empty and the AI picks a topic from your categories" />
+        </div>
+
+        <div>
+          <label htmlFor="bg" className="mb-1.5 block text-sm font-medium">Background colour</label>
+          <div className="flex flex-wrap items-center gap-2">
+            {SWATCHES.map((s) => (
+              <button type="button" key={s} onClick={() => setBg(s)} aria-label={`Colour ${s}`} className={`h-8 w-8 rounded-full border-2 ${bg === s ? "border-tally" : "border-ink-line"}`} style={{ background: s }} />
+            ))}
+            <input id="bg" type="color" value={bg} onChange={(e) => setBg(e.target.value)} className="h-8 w-12 cursor-pointer rounded border border-ink-line bg-transparent" />
+          </div>
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <label htmlFor="music" className="mb-1.5 block text-sm font-medium">Music</label>
+            <select id="music" value={music} onChange={(e) => setMusic(e.target.value)} className="field">
+              <option value="ai">AI picks from my tracks</option>
+              <option value="builtin">Built-in soft sound</option>
+              <option value="none">No music</option>
+              {tracks.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">Music loudness</legend>
+            <div className="flex gap-2">
+              <Radio name="mv" value="low" cur={musicVolume} set={setMusicVolume}>Low</Radio>
+              <Radio name="mv" value="medium" cur={musicVolume} set={setMusicVolume}>Medium</Radio>
+              <Radio name="mv" value="high" cur={musicVolume} set={setMusicVolume}>High</Radio>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">Captions</legend>
+            <div className="flex gap-2">
+              <Radio name="cap" value="highlight" cur={captions} set={setCaptions}>Highlight word</Radio>
+              <Radio name="cap" value="plain" cur={captions} set={setCaptions}>Plain</Radio>
+              <Radio name="cap" value="none" cur={captions} set={setCaptions}>Off</Radio>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">Between scenes</legend>
+            <div className="flex gap-2">
+              <Radio name="tr" value="cut" cur={transition} set={setTransition}>Quick cut</Radio>
+              <Radio name="tr" value="fade" cur={transition} set={setTransition}>Soft fade</Radio>
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={sfx} onChange={(e) => setSfx(e.target.checked)} /> Sound effects</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={zoom} onChange={(e) => setZoom(e.target.checked)} /> Slow zoom on photos</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={moveCharacter} onChange={(e) => setMove(e.target.checked)} /> Character moves between sides</label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4">
+          <button type="submit" disabled={busy} className="btn-tally">{busy ? "Starting..." : `Make video (${cost} credits)`}</button>
+          {result && (
+            <p role="status" className={`text-sm ${result.kind === "ok" ? "text-tally" : "text-live"}`}>
+              {result.text}{" "}
+              {result.kind === "ok" && <Link href="/studio/library" className="underline underline-offset-2">Watch progress</Link>}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <aside className="panel h-fit space-y-3 p-4">
+        <p className="text-sm font-semibold">Look preview</p>
+        <canvas ref={canvas} className="w-full rounded-lg border border-ink-line" />
+        <div className="flex gap-2">
+          <Radio name="side" value="left" cur={side} set={setSide}>Left</Radio>
+          <Radio name="side" value="right" cur={side} set={setSide}>Right</Radio>
+        </div>
+        <select aria-label="Emote" value={emoteId} onChange={(e) => setEmoteId(e.target.value)} className="field">
+          {emotes.map((e) => (
+            <option key={e.id} value={e.id}>{e.name}</option>
+          ))}
+        </select>
+        <p className="text-xs text-mist">This shows the layout, colour and caption style. The real photos and emotes are chosen per scene.</p>
+      </aside>
+    </form>
+  );
+}

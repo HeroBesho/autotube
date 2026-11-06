@@ -3,24 +3,30 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decrypt, encrypt } from "@/lib/crypto";
-import { type SlotConfig } from "@/lib/providers";
+import { SLOT_INFO, isKeySlot, type KeySlot, type SlotConfig } from "@/lib/providers";
 import { buildConfig } from "@/lib/slot-config";
 import { validateKey } from "@/lib/validate-key";
 
 const schema = z.object({
+  slot: z.string().default("script"),
   kind: z.string().max(40),
   key: z.string().trim().max(400).optional(),
   baseUrl: z.string().trim().max(300).optional(),
   model: z.string().trim().max(120).optional(),
 });
 
-async function loadPrimary(userId: string): Promise<SlotConfig | null> {
+async function loadPrimary(userId: string, which: KeySlot): Promise<SlotConfig | null> {
   const db = createAdminClient();
-  const { data } = await db.from("api_keys").select("provider,ciphertext").eq("user_id", userId).in("provider", ["script", "openai"]);
+  const { data } = await db.from("api_keys").select("provider,ciphertext").eq("user_id", userId).in("provider", [which, "openai"]);
   const rows = data ?? [];
   try {
-    const slot = rows.find((r) => r.provider === "script");
+    const slot = rows.find((r) => r.provider === which);
     if (slot) return JSON.parse(decrypt(slot.ciphertext as string)) as SlotConfig;
+    // Voice and visuals have a free default, so a backup can be added even before a main one is saved.
+    if (which !== "script") {
+      const d = buildConfig(which, { kind: SLOT_INFO[which].defaultKind ?? "" });
+      return "cfg" in d ? d.cfg : null;
+    }
     const legacy = rows.find((r) => r.provider === "openai");
     if (legacy) {
       return { kind: "openai", key: decrypt(legacy.ciphertext as string), baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" };
@@ -31,13 +37,13 @@ async function loadPrimary(userId: string): Promise<SlotConfig | null> {
   return null;
 }
 
-async function store(userId: string, cfg: SlotConfig) {
+async function store(userId: string, which: KeySlot, cfg: SlotConfig) {
   return createAdminClient()
     .from("api_keys")
     .upsert(
       {
         user_id: userId,
-        provider: "script",
+        provider: which,
         ciphertext: encrypt(JSON.stringify(cfg)),
         last4: cfg.key ? cfg.key.slice(-4) : null,
         label: cfg.backup ? `${cfg.kind}+${cfg.backup.kind}` : cfg.kind,
@@ -54,29 +60,33 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the details and try again." }, { status: 400 });
 
-  const primary = await loadPrimary(auth.profile.id);
+  const which = parsed.data.slot;
+  if (!isKeySlot(which)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
+  const primary = await loadPrimary(auth.profile.id, which);
   if (!primary) return NextResponse.json({ error: "Save your main script writer first." }, { status: 400 });
 
-  const built = buildConfig("script", parsed.data);
+  const built = buildConfig(which, parsed.data);
   if ("error" in built) return NextResponse.json({ error: built.error }, { status: 400 });
   const problem = await validateKey(built.cfg);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
-  const { error } = await store(auth.profile.id, { ...primary, backup: built.cfg });
+  const { error } = await store(auth.profile.id, which, { ...primary, backup: built.cfg });
   if (error) return NextResponse.json({ error: "Could not save. Try again." }, { status: 500 });
 
   // An older OpenAI-only key was folded into the main writer above.
-  await createAdminClient().from("api_keys").delete().eq("user_id", auth.profile.id).eq("provider", "openai");
+  if (which === "script") await createAdminClient().from("api_keys").delete().eq("user_id", auth.profile.id).eq("provider", "openai");
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE() {
+export async function DELETE(req: Request) {
   const auth = await requireUser();
   if ("error" in auth) return auth.error;
-  const primary = await loadPrimary(auth.profile.id);
+  const which = new URL(req.url).searchParams.get("slot") ?? "script";
+  if (!isKeySlot(which)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
+  const primary = await loadPrimary(auth.profile.id, which);
   if (primary?.backup) {
     delete primary.backup;
-    await store(auth.profile.id, primary);
+    await store(auth.profile.id, which, primary);
   }
   return NextResponse.json({ ok: true });
 }

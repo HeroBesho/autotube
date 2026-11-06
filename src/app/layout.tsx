@@ -15,11 +15,13 @@ export const metadata: Metadata = {
     title,
     description: BRAND.description,
     url: "/",
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: `${BRAND.name}: ${BRAND.tagline}` }],
   },
   twitter: {
     card: "summary_large_image",
     title,
     description: BRAND.description,
+    images: ["/og.png"],
   },
   robots: { index: true, follow: true },
 };

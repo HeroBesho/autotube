@@ -14,6 +14,13 @@ import {
   type SlotStatus,
 } from "@/lib/providers";
 
+const EDGE_VOICES = [
+  "en-US-AriaNeural", "en-US-GuyNeural", "en-US-JennyNeural", "en-US-DavisNeural", "en-US-AndrewNeural", "en-US-BrianNeural",
+  "en-US-ChristopherNeural", "en-US-EricNeural", "en-US-AvaNeural", "en-US-EmmaNeural", "en-US-SteffanNeural",
+  "en-GB-RyanNeural", "en-GB-SoniaNeural", "en-GB-ThomasNeural", "en-AU-WilliamNeural", "en-AU-NatashaNeural", "en-IN-PrabhatNeural",
+  "ar-EG-ShakirNeural", "ar-EG-SalmaNeural", "ar-SA-HamedNeural", "fr-FR-HenriNeural", "es-ES-AlvaroNeural", "de-DE-ConradNeural",
+];
+
 type Form = { key: string; baseUrl: string; model: string; voice: string };
 type Msg = { kind: "ok" | "error"; text: string };
 
@@ -219,10 +226,18 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
                     autoComplete="off"
                     value={f[field]}
                     onChange={(e) => setField(slot, field, e.target.value)}
+                    list={field === "voice" && info.id === "edge" ? "edge-voices" : undefined}
                     className="field mt-1 w-full max-w-md"
                   />
                 </div>
               ))}
+              {info.id === "edge" && (
+                <datalist id="edge-voices">
+                  {EDGE_VOICES.map((v) => (
+                    <option key={v} value={v} />
+                  ))}
+                </datalist>
+              )}
               <div className="flex flex-wrap gap-3">
                 {info.needsKey && (
                   <>
@@ -254,7 +269,9 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
               </p>
             </div>
           </li>
-          {slot === "script" && <BackupWriter backupKind={status.script?.backup ?? null} hasMain={Boolean(status.script)} />}
+          {(slot === "script" || slot === "voice" || slot === "video") && (
+            <BackupWriter slot={slot} backupKind={status[slot]?.backup ?? null} hasMain={slot === "script" ? Boolean(status.script) : true} />
+          )}
           </Fragment>
         );
       })}

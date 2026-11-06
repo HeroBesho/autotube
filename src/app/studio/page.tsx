@@ -3,6 +3,7 @@ import { getCurrentProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
+import InlineAd from "@/components/InlineAd";
 import AutoRefresh from "@/components/AutoRefresh";
 import AutopilotCard from "@/components/AutopilotCard";
 import LibraryList from "@/components/LibraryList";
@@ -75,6 +76,8 @@ export default async function StudioPage() {
 
       <PipelineCard video={active} />
 
+      <InlineAd planId={profile.plan_id} offset={2} />
+
       <div className="grid items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <StudioForm userId={profile.id} />
         <div className="space-y-6">
@@ -103,6 +106,8 @@ export default async function StudioPage() {
           </section>
         </div>
       </div>
+
+      <InlineAd planId={profile.plan_id} offset={3} />
     </div>
   );
 }

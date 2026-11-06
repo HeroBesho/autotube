@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { costFor } from "@/lib/credits";
+import { wakeWorker } from "@/lib/wake-worker";
 
 // Puts a failed video back in the queue. The worker continues from the saved script or finished render.
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
@@ -31,5 +32,6 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
     if (m.includes("NOT_RETRYABLE")) return NextResponse.json({ error: "Only failed videos can be retried." }, { status: 400 });
     return NextResponse.json({ error: "Retry is not set up yet. Run update-6-retry.sql in Supabase." }, { status: 500 });
   }
+  await wakeWorker();
   return NextResponse.json({ ok: true });
 }

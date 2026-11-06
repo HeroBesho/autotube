@@ -11,6 +11,8 @@ export default function StudioNav({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
   const tabs: Tab[] = [
     { href: "/studio", label: "Studio" },
+    { href: "/studio/story", label: "Story" },
+    { href: "/studio/character", label: "Character" },
     { href: "/studio/library", label: "Library" },
     { href: "/studio/upload", label: "Upload" },
     { href: "/studio/keys", label: "API keys" },

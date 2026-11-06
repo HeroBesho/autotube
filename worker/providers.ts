@@ -168,13 +168,13 @@ export async function speechVoice(cfg: { baseUrl: string; model: string; voice: 
 }
 
 // ---------------------------------------------------------------- Free visuals
-export async function freeImage(prompt: string): Promise<Buffer> {
-  const q = encodeURIComponent(`${prompt}, cinematic, vertical, highly detailed, no text`.slice(0, 600));
+export async function freeImage(prompt: string, wide = false): Promise<Buffer> {
+  const q = encodeURIComponent(`${prompt}, cinematic, ${wide ? "wide" : "vertical"}, highly detailed, no text`.slice(0, 600));
   let last = "";
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const res = await fetch(
-        `https://image.pollinations.ai/prompt/${q}?width=1080&height=1920&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`,
+        `https://image.pollinations.ai/prompt/${q}?width=${wide ? 1280 : 1080}&height=${wide ? 720 : 1920}&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`,
         { signal: AbortSignal.timeout(90000) }
       );
       if (res.ok && (res.headers.get("content-type") ?? "").startsWith("image/")) return Buffer.from(await res.arrayBuffer());
@@ -190,7 +190,7 @@ export async function freeImage(prompt: string): Promise<Buffer> {
 }
 
 // Free AI pictures from the community-run Stable Horde. Slow, so every wait is bounded.
-export async function hordeImage(prompt: string): Promise<Buffer> {
+export async function hordeImage(prompt: string, wide = false): Promise<Buffer> {
   const base = "https://aihorde.net/api/v2";
   const headers = { apikey: "0000000000", "Content-Type": "application/json", "Client-Agent": "autotube:1.0:site" };
   const submit = await ok(
@@ -198,8 +198,8 @@ export async function hordeImage(prompt: string): Promise<Buffer> {
       method: "POST",
       headers,
       body: JSON.stringify({
-        prompt: `${prompt.slice(0, 700)}, vertical, cinematic ### text, watermark, blurry, deformed`,
-        params: { width: 576, height: 1024, steps: 20, n: 1, sampler_name: "k_euler", cfg_scale: 7 },
+        prompt: `${prompt.slice(0, 700)}, ${wide ? "wide" : "vertical"}, cinematic ### text, watermark, blurry, deformed`,
+        params: { width: wide ? 1024 : 576, height: wide ? 576 : 1024, steps: 20, n: 1, sampler_name: "k_euler", cfg_scale: 7 },
         nsfw: false,
         censor_nsfw: true,
         r2: true,
@@ -489,4 +489,40 @@ export async function youtubeThumbnailFile(token: string, videoId: string, fileP
     body,
   });
   // Custom thumbnails need a verified channel. A refusal never fails the video.
+}
+
+// ---------------------------------------------------------------- Stock photos (for Character Story)
+const queryWords = (q: string) => q.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length > 2);
+
+export async function pexelsPhotoUrl(key: string, query: string, wide: boolean): Promise<string> {
+  const w = queryWords(query);
+  for (const q of [w.slice(0, 4).join(" "), w.slice(0, 2).join(" ")].filter(Boolean)) {
+    const res = await ok(
+      await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&orientation=${wide ? "landscape" : "portrait"}&per_page=15`, { headers: { Authorization: key } }),
+      "Pexels"
+    );
+    const data = (await res.json()) as { photos?: { src: { large2x?: string; large?: string } }[] };
+    const hits = data.photos ?? [];
+    if (!hits.length) continue;
+    const pick = hits[Math.floor(Math.random() * Math.min(hits.length, 8))].src;
+    if (pick.large || pick.large2x) return (pick.large || pick.large2x)!;
+  }
+  throw new ProviderError("Pexels had no photo for a scene.");
+}
+
+export async function pixabayPhotoUrl(key: string, query: string, wide: boolean): Promise<string> {
+  const w = queryWords(query);
+  for (const q of [w.slice(0, 4).join(" "), w.slice(0, 2).join(" ")].filter(Boolean)) {
+    const res = await ok(
+      await fetch(`https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&image_type=photo&orientation=${wide ? "horizontal" : "vertical"}&per_page=20&safesearch=true`),
+      "Pixabay"
+    );
+    const data = (await res.json()) as { hits?: { largeImageURL?: string; webformatURL?: string }[] };
+    const hits = data.hits ?? [];
+    if (!hits.length) continue;
+    const pick = hits[Math.floor(Math.random() * Math.min(hits.length, 8))];
+    const u = pick.largeImageURL || pick.webformatURL;
+    if (u) return u;
+  }
+  throw new ProviderError("Pixabay had no photo for a scene.");
 }

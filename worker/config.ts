@@ -21,6 +21,8 @@ export type Resolved = {
   script?: LlmCfg;
   voice: VoiceCfg;
   video: VideoCfg;
+  voices: VoiceCfg[]; // main voice, then its backup
+  videos: VideoCfg[]; // main visuals, then their backup
   youtube?: string;
   google?: { clientId: string; clientSecret: string };
 };
@@ -67,26 +69,40 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
     script = { baseUrl: "https://api.openai.com/v1", model: process.env.OPENAI_MODEL || "gpt-4o-mini", key: raw.openai };
   }
 
-  let voice: VoiceCfg = { kind: "edge", voice: "en-US-AriaNeural" };
-  const vc = parse(raw.voice);
-  if (vc?.kind === "edge") voice = { kind: "edge", voice: vc.voice || "en-US-AriaNeural" };
-  else if (vc?.kind === "elevenlabs" && vc.key) voice = { kind: "elevenlabs", key: vc.key };
-  else if (vc?.kind === "openai-tts" && vc.key && vc.baseUrl)
-    voice = { kind: "openai-tts", baseUrl: vc.baseUrl, model: vc.model || "tts-1", voice: vc.voice || "alloy", key: vc.key };
-  else if (!vc && raw.elevenlabs) voice = { kind: "elevenlabs", key: raw.elevenlabs };
+  const toVoice = (vc: SlotConfig | null | undefined): VoiceCfg | null => {
+    if (!vc) return null;
+    if (vc.kind === "edge") return { kind: "edge", voice: vc.voice || "en-US-AriaNeural" };
+    if (vc.kind === "elevenlabs" && vc.key) return { kind: "elevenlabs", key: vc.key };
+    if (vc.kind === "openai-tts" && vc.key && vc.baseUrl) return { kind: "openai-tts", baseUrl: vc.baseUrl, model: vc.model || "tts-1", voice: vc.voice || "alloy", key: vc.key };
+    return null;
+  };
+  const toVideo = (dc: SlotConfig | null | undefined): VideoCfg | null => {
+    if (!dc) return null;
+    if (dc.kind === "motion") return { kind: "motion" };
+    if (dc.kind === "horde") return { kind: "horde" };
+    if (dc.kind === "images") return { kind: "images" };
+    if (dc.kind === "pixabay" && dc.key) return { kind: "pixabay", key: dc.key };
+    if (dc.kind === "images-api" && dc.key && dc.baseUrl && dc.model) return { kind: "imageapi", baseUrl: dc.baseUrl, model: dc.model, key: dc.key };
+    if (dc.kind === "pexels" && dc.key) return { kind: "pexels", key: dc.key };
+    if (dc.kind === "fal" && dc.key) return { kind: "fal", key: dc.key };
+    if (dc.kind === "replicate" && dc.key) return { kind: "replicate", key: dc.key };
+    return null;
+  };
 
-  let video: VideoCfg = { kind: "motion" };
+  const vc = parse(raw.voice);
+  let voice: VoiceCfg = toVoice(vc) ?? { kind: "edge", voice: "en-US-AriaNeural" };
+  if (!vc && raw.elevenlabs) voice = { kind: "elevenlabs", key: raw.elevenlabs };
+  const voices: VoiceCfg[] = [voice];
+  const vb = toVoice(vc?.backup);
+  if (vb) voices.push(vb);
+
   const dc = parse(raw.video);
-  if (dc?.kind === "horde") video = { kind: "horde" };
-  else if (dc?.kind === "images") video = { kind: "images" };
-  else if (dc?.kind === "pixabay" && dc.key) video = { kind: "pixabay", key: dc.key };
-  else if (dc?.kind === "images-api" && dc.key && dc.baseUrl && dc.model)
-    video = { kind: "imageapi", baseUrl: dc.baseUrl, model: dc.model, key: dc.key };
-  else if (dc?.kind === "pexels" && dc.key) video = { kind: "pexels", key: dc.key };
-  else if (dc?.kind === "fal" && dc.key) video = { kind: "fal", key: dc.key };
-  else if (dc?.kind === "replicate" && dc.key) video = { kind: "replicate", key: dc.key };
-  else if (!dc && raw.fal) video = { kind: "fal", key: raw.fal };
+  let video: VideoCfg = toVideo(dc) ?? { kind: "motion" };
+  if (!dc && raw.fal) video = { kind: "fal", key: raw.fal };
   else if (!dc && raw.replicate) video = { kind: "replicate", key: raw.replicate };
+  const videos: VideoCfg[] = [video];
+  const db2 = toVideo(dc?.backup);
+  if (db2) videos.push(db2);
 
   // The person's own Google app, or the site's shared one for connections made before that existed.
   let google: Resolved["google"];
@@ -100,5 +116,5 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
     google = { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET };
   }
 
-  return { script, voice, video, youtube: raw.youtube, google };
+  return { script, voice, video, voices, videos, youtube: raw.youtube, google };
 }
