@@ -1,0 +1,212 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { cutout } from "@/lib/cutout";
+
+type Emote = { id: string; name: string; url: string };
+type Track = { id: string; name: string };
+type Draft = { key: string; file: File; name: string; url: string; blob: Blob | null };
+
+const CHECKER = "repeating-conic-gradient(#d9d9d9 0% 25%, #f5f5f5 0% 50%) 50% / 16px 16px";
+
+export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; tracks: Track[] }) {
+  const router = useRouter();
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [tol, setTol] = useState(28);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [trackMsg, setTrackMsg] = useState("");
+  const [trackBusy, setTrackBusy] = useState(false);
+  const trackName = useRef<HTMLInputElement>(null);
+
+  async function build(files: File[], tolerance: number, keep?: Draft[]) {
+    const out: Draft[] = [];
+    for (const f of files) {
+      try {
+        const { canvas } = await cutout(f, tolerance);
+        const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/png"));
+        const old = keep?.find((d) => d.file === f);
+        out.push({
+          key: old?.key ?? crypto.randomUUID(),
+          file: f,
+          name: old?.name ?? f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9 _-]/g, " ").trim().slice(0, 30),
+          url: blob ? URL.createObjectURL(blob) : "",
+          blob,
+        });
+      } catch {
+        setMsg(`${f.name} could not be read.`);
+      }
+    }
+    return out;
+  }
+
+  async function pick(list: FileList | null) {
+    if (!list?.length) return;
+    setMsg("");
+    const next = await build(Array.from(list).filter((f) => f.type.startsWith("image/")), tol);
+    setDrafts((d) => [...d, ...next]);
+  }
+
+  async function retune(v: number) {
+    setTol(v);
+    setDrafts(await build(drafts.map((d) => d.file), v, drafts));
+  }
+
+  async function saveAll() {
+    setBusy(true);
+    setMsg("");
+    let saved = 0;
+    for (const d of drafts) {
+      if (!d.blob || !d.name.trim()) continue;
+      const form = new FormData();
+      form.append("name", d.name);
+      form.append("image", d.blob, "emote.png");
+      const res = await fetch("/api/emotes", { method: "POST", body: form });
+      if (res.ok) saved++;
+      else {
+        const data = await res.json().catch(() => ({}));
+        setMsg(data.error ?? "One emote could not be saved.");
+        break;
+      }
+    }
+    setBusy(false);
+    if (saved) {
+      setDrafts([]);
+      setMsg(`${saved} emote${saved > 1 ? "s" : ""} saved.`);
+      router.refresh();
+    }
+  }
+
+  async function removeEmote(id: string) {
+    await fetch(`/api/emotes/${id}`, { method: "DELETE" });
+    router.refresh();
+  }
+
+  async function addTrack(file: File | null) {
+    if (!file) return;
+    setTrackMsg("");
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (file.size > 25 * 1024 * 1024) return setTrackMsg("Keep the file under 25 MB.");
+    setTrackBusy(true);
+    try {
+      const start = await fetch("/api/music/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ext }) });
+      const s = await start.json();
+      if (!start.ok) throw new Error(s.error);
+      const up = await createClient().storage.from("music").uploadToSignedUrl(s.path, s.token, file);
+      if (up.error) throw new Error("The upload failed. Try again.");
+      const name = (trackName.current?.value || file.name.replace(/\.[^.]+$/, "")).slice(0, 40);
+      const reg = await fetch("/api/music", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: s.path, name }) });
+      if (!reg.ok) throw new Error((await reg.json()).error);
+      if (trackName.current) trackName.current.value = "";
+      setTrackMsg("Track added.");
+      router.refresh();
+    } catch (e) {
+      setTrackMsg(e instanceof Error ? e.message : "Could not add the track.");
+    }
+    setTrackBusy(false);
+  }
+
+  async function removeTrack(id: string) {
+    await fetch(`/api/music/${id}`, { method: "DELETE" });
+    router.refresh();
+  }
+
+  return (
+    <div className="space-y-6">
+      <section className="panel p-6">
+        <h2 className="font-display text-xl font-bold tracking-tight">Your emotes</h2>
+        <p className="mt-1 max-w-[62ch] text-sm text-mist">
+          One picture per feeling. Give each a simple name like <em>happy</em>, <em>shocked</em>, <em>thinking</em> or <em>angry</em>. The AI reads the names and picks the
+          right one for each scene. A white background is removed for you when you add a picture.
+        </p>
+
+        {emotes.length > 0 && (
+          <ul className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5">
+            {emotes.map((e) => (
+              <li key={e.id} className="rounded-xl border border-ink-line p-2 text-center">
+                <div className="flex h-24 items-center justify-center rounded-lg" style={{ background: CHECKER }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={e.url} alt={e.name} className="max-h-24 max-w-full object-contain" />
+                </div>
+                <p className="mt-1 truncate text-xs font-semibold">{e.name}</p>
+                <button onClick={() => removeEmote(e.id)} className="text-xs text-live underline underline-offset-2">
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="mt-5 rounded-xl border border-dashed border-ink-line p-4">
+          <label htmlFor="emote-files" className="text-sm font-semibold">
+            Add pictures (you can choose many at once)
+          </label>
+          <input id="emote-files" type="file" accept="image/*" multiple onChange={(e) => pick(e.target.files)} className="field mt-1 w-full" />
+
+          {drafts.length > 0 && (
+            <div className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="tol" className="text-xs font-semibold">
+                  White removal strength: {tol}
+                </label>
+                <input id="tol" type="range" min={4} max={80} value={tol} onChange={(e) => retune(Number(e.target.value))} className="w-full max-w-xs" />
+                <p className="text-xs text-mist">If a grey halo is left around the character, move it right. If parts of the character disappear, move it left.</p>
+              </div>
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {drafts.map((d) => (
+                  <li key={d.key} className="rounded-xl border border-ink-line p-2">
+                    <div className="flex h-28 items-center justify-center rounded-lg" style={{ background: CHECKER }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {d.url && <img src={d.url} alt="" className="max-h-28 max-w-full object-contain" />}
+                    </div>
+                    <input
+                      value={d.name}
+                      maxLength={30}
+                      onChange={(e) => setDrafts((all) => all.map((x) => (x.key === d.key ? { ...x, name: e.target.value } : x)))}
+                      placeholder="emote name"
+                      className="field mt-2 w-full"
+                    />
+                    <button onClick={() => setDrafts((all) => all.filter((x) => x.key !== d.key))} className="mt-1 text-xs text-mist underline underline-offset-2">
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button onClick={saveAll} disabled={busy} className="btn-tally">
+                {busy ? "Saving..." : `Save ${drafts.length} emote${drafts.length > 1 ? "s" : ""}`}
+              </button>
+            </div>
+          )}
+          {msg && <p role="status" className="mt-3 text-sm text-paper/85">{msg}</p>}
+        </div>
+      </section>
+
+      <section className="panel p-6">
+        <h2 className="font-display text-xl font-bold tracking-tight">Background music</h2>
+        <p className="mt-1 max-w-[62ch] text-sm text-mist">
+          Add tracks you are allowed to use, for example from the free YouTube Audio Library. When you make a video you can pick one, or let the AI choose. If you add none,
+          a soft built-in sound is used.
+        </p>
+        {tracks.length > 0 && (
+          <ul className="mt-3 divide-y divide-ink-line rounded-xl border border-ink-line">
+            {tracks.map((t) => (
+              <li key={t.id} className="flex items-center justify-between px-3 py-2 text-sm">
+                <span className="truncate">{t.name}</span>
+                <button onClick={() => removeTrack(t.id)} className="text-xs text-live underline underline-offset-2">
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <input ref={trackName} maxLength={40} placeholder="Track name (for example: calm piano)" className="field" />
+          <input type="file" accept="audio/*" disabled={trackBusy} onChange={(e) => addTrack(e.target.files?.[0] ?? null)} className="field" />
+        </div>
+        {trackMsg && <p role="status" className="mt-2 text-sm text-paper/85">{trackMsg}</p>}
+      </section>
+    </div>
+  );
+}

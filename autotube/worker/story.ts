@@ -1,0 +1,617 @@
+import { execFile } from "child_process";
+import { existsSync } from "fs";
+import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+import { promisify } from "util";
+import {
+  ProviderError, apiImage, chatJson, edgeVoice, freeImage, hordeImage, pexelsPhotoUrl, pixabayPhotoUrl, safetyCheck,
+  youtubeAccessToken, youtubeThumbnailFile, youtubeUpload,
+} from "./providers";
+import { loadConfig, type Resolved, type VoiceCfg } from "./config";
+import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, setStatus, type Db } from "./pipeline";
+import { TONES, languageFor } from "../src/lib/languages";
+import { LONG_CATEGORIES, SHORT_CATEGORIES, type StoryOptions } from "../src/lib/story";
+
+const run = promisify(execFile);
+
+export type StoryVideo = {
+  id: string;
+  user_id: string;
+  prompt: string | null;
+  duration_sec: number;
+  story?: unknown;
+  plan?: unknown;
+  render_path?: string | null;
+  thumbnail_url?: string | null;
+};
+
+type Sfx = "none" | "whoosh" | "pop" | "ding" | "hit";
+type Visual = "photo" | "ai" | "character" | "card";
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx };
+type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
+
+const isSavedStory = (p: unknown): p is StoryPlan => {
+  const o = p as StoryPlan | null;
+  return Boolean(o && typeof o === "object" && o.kind === "story" && typeof o.title === "string" && Array.isArray(o.scenes) && o.scenes.length > 0);
+};
+
+// ------------------------------------------------------------------ layout
+type Box = { w: number; h: number };
+type Geo = {
+  W: number; H: number;
+  photo: Box & { x: number; y: number }; // inner picture size and top-left of the frame
+  withPhoto: Box; bottom: number; margin: number; // character beside a photo
+  big: Box; bigBottom: number;
+  font: number; outline: number; capMarginV: number; capMarginH: number; wrapAt: number; pageWords: number;
+};
+
+export const GEO: Record<"short" | "long", Geo> = {
+  short: { W: 1080, H: 1920, photo: { w: 950, h: 840, x: 52, y: 100 }, withPhoto: { w: 470, h: 640 }, bottom: 1590, margin: 40, big: { w: 900, h: 1250 }, bigBottom: 1600, font: 64, outline: 6, capMarginV: 90, capMarginH: 70, wrapAt: 24, pageWords: 7 },
+  long: { W: 1920, H: 1080, photo: { w: 1100, h: 650, x: 0, y: 80 }, withPhoto: { w: 620, h: 800 }, bottom: 880, margin: 40, big: { w: 800, h: 840 }, bigBottom: 900, font: 52, outline: 5, capMarginV: 45, capMarginH: 160, wrapAt: 46, pageWords: 12 },
+};
+
+const lum = (hex: string) => {
+  const n = parseInt(hex.replace("#", ""), 16);
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+};
+const ffColor = (hex: string) => `0x${hex.replace("#", "")}`;
+const assColor = (hex: string) => {
+  const h = hex.replace("#", "");
+  return `&H00${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}&`.toUpperCase();
+};
+
+// ------------------------------------------------------------------ script
+const SFX_LIST: Sfx[] = ["none", "whoosh", "pop", "ding", "hit"];
+const SIDES = ["left", "right", "center"] as const;
+
+function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number): Scene | null {
+  const narration = clean(String(raw?.narration ?? ""), 280);
+  if (!narration) return null;
+  const want = String(raw?.emote ?? "").toLowerCase().trim();
+  const emote = emotes.find((e) => e === want) ?? emotes.find((e) => want && (e.includes(want) || want.includes(e))) ?? emotes[i % emotes.length];
+  const visual = (["photo", "ai", "character", "card"] as const).find((v) => v === raw?.visual) ?? "character";
+  const side = SIDES.find((s) => s === raw?.side) ?? (i % 2 ? "left" : "right");
+  const sfx = SFX_LIST.find((s) => s === raw?.sfx) ?? "none";
+  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 300), text: clean(String(raw?.text ?? ""), 60), sfx };
+}
+
+const SCENE_SHAPE =
+  '{"narration": string (spoken aloud, no stage directions), "emote": one of the emote names, "side": "left"|"right"|"center", ' +
+  '"visual": "photo"|"ai"|"character"|"card", "search": string (2 to 4 English words for a stock photo, when visual is photo), ' +
+  '"prompt": string (English description of a clean illustration, when visual is ai, no text, no real people), ' +
+  '"text": string (at most 6 words shown big, when visual is card), "sfx": "none"|"whoosh"|"pop"|"ding"|"hit"}';
+
+async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emoteNames: string[], trackNames: string[], langName: string, tone: string): Promise<StoryPlan> {
+  const script = cfg.script!;
+  const long = o.format === "long";
+  const allowed = o.categories.length ? o.categories : long ? LONG_CATEGORIES : SHORT_CATEGORIES;
+  const sceneCount = long ? Math.round(o.durationSec / 5) : Math.round(o.durationSec / 3.4);
+  const lang = `Write narration, title, description and tags in ${langName}. Everything else in English. Tone: ${tone}.`;
+  const rules =
+    "Never include hateful, sexual, violent or misleading content. Family friendly. " +
+    `Emote names you can use: ${emoteNames.join(", ")}. Match each emote to the feeling of the line. Vary the side so the character moves around. ` +
+    "Use visual photo or ai for about half of the scenes, card for a key fact, and character when the character just talks. " +
+    `Sound effect "whoosh" fits a new topic, "pop" a surprise, "ding" a fact, "hit" a shock; use sfx sparingly.`;
+  const idea = video.prompt
+    ? `Idea from the creator: ${video.prompt}`
+    : `Pick one topic yourself from the category you choose. Choose ONE category from: ${allowed.join("; ")}.`;
+  const music = `"musicTrack": string (one of: ${trackNames.length ? trackNames.join(", ") + ", " : ""}none)`;
+
+  if (!long) {
+    const words = Math.round(o.durationSec * 2.4);
+    const out = await chatJson<{ title?: string; description?: string; tags?: string[]; category?: string; musicTrack?: string; scenes?: Partial<Scene>[] }>(
+      script,
+      `You write a ${o.durationSec}-second vertical YouTube Short told by a cartoon character. Reply with JSON only: ` +
+        `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "scenes": [${SCENE_SHAPE}]}. ` +
+        `Exactly ${sceneCount} scenes, about ${words} words of narration in total, each scene one or two short sentences (max 22 words). ` +
+        `Scene 1 is a strong hook. The last scene ends with a short call to subscribe. ${rules} ${lang}`,
+      idea
+    );
+    const scenes = (out.scenes ?? []).map((s, i) => normScene(s, emoteNames, i)).filter((s): s is Scene => Boolean(s)).slice(0, sceneCount + 3);
+    if (!out.title || scenes.length < 3) throw new ProviderError("The writer did not return a usable story.");
+    return { kind: "story", title: clean(out.title, 100), description: clean(out.description ?? "", 1500), tags: (out.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 8), category: clean(out.category ?? allowed[0], 60), musicTrack: String(out.musicTrack ?? "none"), scenes };
+  }
+
+  // Long video: an outline first, then each chapter on its own, so a free writer never has to write 1,200 words at once.
+  const chapterCount = Math.max(5, Math.round(o.durationSec / 50));
+  const outline = await chatJson<{ title?: string; description?: string; tags?: string[]; category?: string; musicTrack?: string; chapters?: { title?: string; summary?: string }[] }>(
+    script,
+    `You plan a ${Math.round(o.durationSec / 60)}-minute YouTube video told by a cartoon character. Reply with JSON only: ` +
+      `{"title": string (max 80 chars, honest), "description": string (3-5 sentences), "tags": string[] (8-12), "category": string, ${music}, ` +
+      `"chapters": [{"title": string, "summary": string (2 sentences of what is told)}]}. Exactly ${chapterCount} chapters in a story order: hook, build-up, main parts, ending. ${lang}`,
+    idea
+  );
+  const chapters = (outline.chapters ?? []).slice(0, chapterCount);
+  if (!outline.title || chapters.length < 3) throw new ProviderError("The writer did not return a usable outline.");
+
+  const per = Math.max(4, Math.round(sceneCount / chapters.length));
+  const scenes: Scene[] = [];
+  let lastLine = "";
+  for (let c = 0; c < chapters.length; c++) {
+    const role = c === 0 ? "This is the opening: start with a strong hook." : c === chapters.length - 1 ? "This is the ending: wrap up and invite viewers to subscribe." : "This is a middle chapter.";
+    const part = await chatJson<{ scenes?: Partial<Scene>[] }>(
+      script,
+      `You write one chapter of a long YouTube video told by a cartoon character. Reply with JSON only: {"scenes": [${SCENE_SHAPE}]}. ` +
+        `Exactly ${per} scenes, each one to two sentences (max 28 words). Do not repeat earlier chapters. ${role} ${rules} ${lang}`,
+      [
+        `Video title: ${outline.title}`,
+        `Outline: ${chapters.map((x, i) => `${i + 1}. ${x.title}: ${x.summary}`).join(" | ")}`,
+        `Write chapter ${c + 1}: ${chapters[c].title}. ${chapters[c].summary}`,
+        lastLine ? `The previous chapter ended with: ${lastLine}` : "",
+      ].filter(Boolean).join("\n")
+    );
+    const made = (part.scenes ?? []).map((s, i) => normScene(s, emoteNames, scenes.length + i)).filter((s): s is Scene => Boolean(s));
+    if (made.length === 0) throw new ProviderError(`The writer returned nothing for chapter ${c + 1}.`);
+    scenes.push(...made);
+    lastLine = made[made.length - 1].narration;
+  }
+  return { kind: "story", title: clean(outline.title, 100), description: clean(outline.description ?? "", 3000), tags: (outline.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 10), category: clean(outline.category ?? allowed[0], 60), musicTrack: String(outline.musicTrack ?? "none"), scenes };
+}
+
+// ------------------------------------------------------------------ pictures
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }): Promise<Buffer | null> {
+  const stock = async (): Promise<Buffer | null> => {
+    for (const v of cfg.videos) {
+      try {
+        if (v.kind === "pexels" || v.kind === "pixabay") {
+          const q = scene.search || scene.prompt || scene.text;
+          const url = await (v.kind === "pexels" ? pexelsPhotoUrl(v.key, q, wide) : pixabayPhotoUrl(v.key, q, wide));
+          const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
+          if (res.ok) return Buffer.from(await res.arrayBuffer());
+        }
+      } catch (e) {
+        console.log(`Stock photo failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+      }
+    }
+    return null;
+  };
+  const ai = async (): Promise<Buffer | null> => {
+    if (state.ai <= 0) return null;
+    state.ai--;
+    const prompt = scene.prompt || scene.search || scene.text;
+    if (!prompt) return null;
+    const main = cfg.videos.find((v) => v.kind === "horde" || v.kind === "imageapi" || v.kind === "images");
+    try {
+      if (main?.kind === "horde") return await hordeImage(`${prompt}, flat illustration`, wide);
+      if (main?.kind === "imageapi") return await apiImage(main, `${prompt}, flat illustration`);
+      return await freeImage(`${prompt}, flat illustration`, wide);
+    } catch (e) {
+      console.log(`AI picture failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+      return null;
+    }
+  };
+  return scene.visual === "ai" ? (await ai()) ?? (await stock()) : (await stock()) ?? (await ai());
+}
+
+// ------------------------------------------------------------------ sound
+const SFX_SRC: Record<Exclude<Sfx, "none">, string> = {
+  whoosh: "aevalsrc='0.6*(2*random(0)-1)*pow(sin(PI*t/0.7),2)':d=0.7:s=44100,lowpass=f=3500,highpass=f=250",
+  pop: "aevalsrc='0.8*sin(2*PI*(900*exp(-15*t)+300)*t)*exp(-18*t)':d=0.25:s=44100",
+  ding: "aevalsrc='0.5*sin(2*PI*1568*t)*exp(-4*t)+0.25*sin(2*PI*3136*t)*exp(-6*t)':d=1:s=44100",
+  hit: "aevalsrc='0.9*sin(2*PI*(110*exp(-6*t)+50)*t)*exp(-5*t)':d=0.6:s=44100",
+};
+
+export async function makeSfx(kind: Exclude<Sfx, "none">, dir: string): Promise<string> {
+  const out = join(dir, `sfx-${kind}.wav`);
+  if (!existsSync(out)) await run("ffmpeg", ["-y", "-f", "lavfi", "-i", SFX_SRC[kind], "-ac", "2", out]);
+  return out;
+}
+
+// A soft, endless pad built from a few gentle notes. Used when no music track is chosen.
+export async function makePad(dir: string, minor: boolean): Promise<string> {
+  const out = join(dir, "pad.wav");
+  const notes = minor ? [110, 130.81, 164.81, 220] : [110, 138.59, 164.81, 220];
+  const args = ["-y"];
+  for (const f of notes) args.push("-f", "lavfi", "-i", `sine=f=${f}:d=40:r=44100`);
+  args.push("-filter_complex", `amix=inputs=${notes.length}:normalize=0,tremolo=f=0.15:d=0.4,lowpass=f=900,volume=1.6`, "-t", "40", "-ac", "2", out);
+  await run("ffmpeg", args);
+  return out;
+}
+
+async function sceneVoice(cfg: Resolved, text: string, langVoice: string, langCode: string): Promise<Buffer> {
+  for (const v of cfg.voices) {
+    try {
+      return await makeVoice(v, text, langVoice, langCode);
+    } catch (e) {
+      console.log(`Voice failed (${v.kind}): ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+    }
+  }
+  const free: VoiceCfg = { kind: "edge", voice: langCode === "en" ? "en-US-AriaNeural" : langVoice };
+  try {
+    return await makeVoice(free, text, langVoice, langCode);
+  } catch {
+    await new Promise((r) => setTimeout(r, 3000));
+    return edgeVoice(text, free.voice);
+  }
+}
+
+// ------------------------------------------------------------------ captions
+const assTime = (t: number) => {
+  const cs = Math.max(0, Math.round(t * 100));
+  return `${Math.floor(cs / 360000)}:${String(Math.floor((cs % 360000) / 6000)).padStart(2, "0")}:${String(Math.floor((cs % 6000) / 100)).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
+};
+
+// Full lines of text; the word being said is highlighted. Word times follow word length across the real voice length.
+function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo): string {
+  const dark = lum(o.bg) < 0.5;
+  const base = dark ? "#ffffff" : "#111111";
+  const edge = dark ? "#000000" : "#ffffff";
+  const hi = dark ? "#ffd400" : "#e53935";
+  const words = text.replace(/[{}\\]/g, "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const weight = words.map((w) => w.length + 2 + (/[.!?,;:؟،]$/.test(w) ? 4 : 0));
+  const sum = weight.reduce((a, b) => a + b, 0) || 1;
+  const start0 = 0.2;
+  const starts: number[] = [];
+  let t = start0;
+  for (const w of weight) {
+    starts.push(t);
+    t += (w / sum) * voiceSec;
+  }
+  const endAll = t;
+
+  const lines: string[] = [];
+  for (let i = 0; i < words.length; i += g.pageWords) {
+    const page = words.slice(i, i + g.pageWords);
+    const pageEnd = i + page.length < words.length ? starts[i + page.length] : endAll + 0.15;
+    if (o.captions === "plain") {
+      lines.push(`Dialogue: 0,${assTime(starts[i])},${assTime(pageEnd)},Cap,,0,0,0,,${page.join(" ")}`);
+      continue;
+    }
+    page.forEach((_, j) => {
+      const idx = i + j;
+      const end = idx + 1 < words.length ? starts[idx + 1] : endAll + 0.15;
+      const body = page.map((w, k) => (k === j ? `{\\c${assColor(hi)}}${w}{\\c${assColor(base)}}` : w)).join(" ");
+      lines.push(`Dialogue: 0,${assTime(starts[idx])},${assTime(Math.min(end, pageEnd))},Cap,,0,0,0,,${body}`);
+    });
+  }
+  return [
+    "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${g.W}`, `PlayResY: ${g.H}`, "WrapStyle: 0", "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H64000000&,1,0,0,0,100,100,0,0,1,${g.outline},0,2,${g.capMarginH},${g.capMarginH},${g.capMarginV},1`,
+    "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", ...lines, "",
+  ].join("\n");
+}
+
+function wrapText(text: string, max: number): string {
+  const lines: string[] = [];
+  let line = "";
+  for (const w of text.split(" ")) {
+    if ((line + " " + w).trim().length > max && line) {
+      lines.push(line);
+      line = w;
+    } else line = (line + " " + w).trim();
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 5).join("\n");
+}
+
+// ------------------------------------------------------------------ one scene
+export type Prepared = { scene: Scene; voice: string; voiceSec: number; picture: string | null; emotePath: string };
+
+export async function renderScene(i: number, p: Prepared, prev: Prepared | null, o: StoryOptions, g: Geo, dir: string): Promise<{ file: string; sec: number }> {
+  const { scene } = p;
+  const sec = p.voiceSec + 0.2 + 0.35;
+  const out = join(dir, `scene${i}.mp4`);
+  const long = o.format === "long";
+  const dark = lum(o.bg) < 0.5;
+  const ink = dark ? "0xffffff" : "0x111111";
+
+  let layout: Visual = scene.visual;
+  if (layout === "photo" || layout === "ai") layout = p.picture ? "photo" : "character";
+  if (layout === "card" && !scene.text) layout = "character";
+
+  // Which side the character stands on; with a photo the photo takes the other side (wide) or the top (vertical).
+  let side = o.moveCharacter ? scene.side : "right";
+  if (layout === "photo" && long && side === "center") side = i % 2 ? "left" : "right";
+  if (layout === "card" && side === "center") side = i % 2 ? "left" : "right";
+
+  const big = layout === "character" || layout === "card" ? (layout === "card" ? g.withPhoto : g.big) : g.withPhoto;
+  const bottom = layout === "character" ? g.bigBottom : g.bottom;
+
+  const inputs: string[] = ["-f", "lavfi", "-i", `color=c=${ffColor(o.bg)}:s=${g.W}x${g.H}:r=25:d=${sec.toFixed(2)}`];
+  const chain: string[] = [];
+  let cur = "[0:v]";
+  let idx = 1;
+
+  if (layout === "photo" && p.picture) {
+    const iw = g.photo.w;
+    const ih = g.photo.h;
+    const ow = iw + 28;
+    const oh = ih + 28;
+    const px = long ? (side === "left" ? g.W - 60 - ow : 60) : g.photo.x;
+    const py = g.photo.y;
+    inputs.push("-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", p.picture);
+    const prep = o.zoom
+      ? `scale=${iw * 2}:${ih * 2}:force_original_aspect_ratio=increase,crop=${iw * 2}:${ih * 2},zoompan=z='1+0.0005*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${iw}x${ih}:fps=25`
+      : `scale=${iw}:${ih}:force_original_aspect_ratio=increase,crop=${iw}:${ih}`;
+    chain.push(
+      `${cur}drawbox=x=${px + 10}:y=${py + 12}:w=${ow}:h=${oh}:color=black@0.20:t=fill,drawbox=x=${px + 5}:y=${py + 6}:w=${ow + 6}:h=${oh + 6}:color=black@0.12:t=fill[s${i}]`,
+      `[${idx}:v]${prep},pad=${ow}:${oh}:14:14:white[ph]`,
+      `[s${i}][ph]overlay=${px}:${py}[b${i}]`
+    );
+    cur = `[b${i}]`;
+    idx++;
+  } else if (layout === "card") {
+    const tf = join(dir, `card${i}.txt`);
+    await writeFile(tf, wrapText(scene.text.toUpperCase(), long ? 15 : 11));
+    const size = long ? 92 : 130;
+    chain.push(
+      `${cur}drawtext=textfile=${tf}${FONT ? `:fontfile=${FONT}` : ""}:fontcolor=${ink}:fontsize=${size}:line_spacing=24:` +
+        `x=${long ? (side === "left" ? "(w-text_w)/2+330" : "(w-text_w)/2-330") : "(w-text_w)/2"}:y=${long ? "(h-text_h)/2-110" : "(h-text_h)/2-400"}[b${i}]`
+    );
+    cur = `[b${i}]`;
+  }
+
+  inputs.push("-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", p.emotePath);
+  const emoteIdx = idx++;
+  const changed = !prev || prev.scene.emote !== scene.emote || prev.scene.side !== scene.side;
+  const slide = o.moveCharacter && changed ? `pow(max(0,1-t/0.35),2)` : "0";
+  let xe: string, ye: string;
+  if (side === "left") {
+    xe = `${g.margin}-420*${slide}`;
+    ye = `${bottom}-h`;
+  } else if (side === "right") {
+    xe = `W-w-${g.margin}+420*${slide}`;
+    ye = `${bottom}-h`;
+  } else {
+    xe = `(W-w)/2`;
+    ye = `${bottom}-h+260*${slide}`;
+  }
+  chain.push(
+    `[${emoteIdx}:v]format=rgba,scale=${big.w}:${big.h}:force_original_aspect_ratio=decrease[e${i}]`,
+    `${cur}[e${i}]overlay=x='${xe}':y='${ye}':eval=frame[c${i}]`
+  );
+  cur = `[c${i}]`;
+
+  const tail: string[] = [];
+  if (o.transition === "fade") tail.push(`fade=t=in:st=0:d=0.15`, `fade=t=out:st=${(sec - 0.15).toFixed(2)}:d=0.15`);
+  if (o.captions !== "none") {
+    const ass = join(dir, `cap${i}.ass`);
+    await writeFile(ass, sceneAss(scene.narration, p.voiceSec, o, g));
+    tail.push(`subtitles=${ass}${existsSync(FONTS_DIR) ? `:fontsdir=${FONTS_DIR}` : ""}`);
+  }
+  tail.push("format=yuv420p");
+  chain.push(`${cur}${tail.join(",")}[v]`);
+
+  inputs.push("-i", p.voice);
+  const audioIdx = idx++;
+  chain.push(`[${audioIdx}:a]adelay=200:all=1,apad=whole_dur=${sec.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo[a]`);
+
+  await run("ffmpeg", [
+    "-y", ...inputs, "-filter_complex", chain.join(";"), "-map", "[v]", "-map", "[a]", "-t", sec.toFixed(2), "-r", "25",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", long ? "26" : "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k", out,
+  ], { maxBuffer: 1 << 26 });
+  return { file: out, sec };
+}
+
+// ------------------------------------------------------------------ thumbnail
+export async function storyThumb(dir: string, title: string, emotePath: string, bg: string): Promise<string | null> {
+  try {
+    const tf = join(dir, "sthumb.txt");
+    const words = title.replace(/[<>"']/g, "").toUpperCase().split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let line = "";
+    for (const w of words) {
+      if ((line + " " + w).trim().length > 12 && line) {
+        lines.push(line);
+        line = w;
+      } else line = (line + " " + w).trim();
+      if (lines.length === 4) break;
+    }
+    if (line && lines.length < 4) lines.push(line);
+    await writeFile(tf, lines.join("\n"));
+    const out = join(dir, "sthumb.jpg");
+    await run("ffmpeg", [
+      "-y", "-f", "lavfi", "-i", `color=c=${ffColor(bg)}:s=1280x720`, "-i", emotePath,
+      "-filter_complex",
+      `[1:v]format=rgba,scale=620:680:force_original_aspect_ratio=decrease[e];[0:v][e]overlay=W-w-40:H-h-10,` +
+        `drawtext=textfile=${tf}${FONT ? `:fontfile=${FONT}` : ""}:fontsize=100:fontcolor=0xFFD400:borderw=10:bordercolor=black:line_spacing=14:x=60:y=(h-text_h)/2,format=yuv420p[v]`,
+      "-map", "[v]", "-frames:v", "1", "-q:v", "4", out,
+    ]);
+    return out;
+  } catch (e) {
+    console.log(`Thumbnail skipped: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+    return null;
+  }
+}
+
+// ------------------------------------------------------------------ whole video
+export async function processStory(db: Db, video: StoryVideo): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "autotube-story-"));
+  let step = "writing";
+  try {
+    const cfg = await loadConfig(db, video.user_id);
+    const o = video.story as StoryOptions | null;
+    const saved = isSavedStory(video.plan) ? video.plan : null;
+    if (!o || (o.format !== "short" && o.format !== "long")) throw new ProviderError("This video has no story settings.");
+    if ((!cfg.script && !saved) || !cfg.youtube || !cfg.google) {
+      return void (await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: "A script writer key, your Google app or your YouTube channel is missing. Add it on the API keys tab and try again." }));
+    }
+
+    const [{ data: profileRow }, { data: emoteRows }, { data: trackRows }] = await Promise.all([
+      db.from("profiles").select("preferences").eq("id", video.user_id).single(),
+      db.from("emotes").select("name,path").eq("user_id", video.user_id).order("created_at"),
+      db.from("music_tracks").select("id,name,path").eq("user_id", video.user_id).order("created_at"),
+    ]);
+    const prefs = (profileRow?.preferences ?? {}) as { language?: string; tone?: string; privacy?: string; footer?: string; autoThumbnail?: boolean };
+    const lang = languageFor(prefs.language);
+    const tone = TONES.find((t) => t.id === prefs.tone)?.name ?? TONES[0].name;
+    const emotes = (emoteRows ?? []) as { name: string; path: string }[];
+    if (emotes.length === 0) throw new ProviderError("You have no emotes. Upload some on the Character tab.");
+    const tracks = (trackRows ?? []) as { id: string; name: string; path: string }[];
+    const g = GEO[o.format];
+    const wide = o.format === "long";
+
+    // 1. Script (or the saved one on a retry).
+    let plan: StoryPlan;
+    if (saved) {
+      console.log(`[video ${video.id}] resuming with the saved story`);
+      plan = saved;
+    } else {
+      await setStatus(db, video.id, "writing");
+      if (video.prompt) {
+        const first = await safetyCheck(cfg.script!, video.prompt);
+        if (first.flagged) return void (await blocked(db, video.id, first.categories));
+      }
+      plan = await planStory(cfg, video, o, emotes.map((e) => e.name), tracks.map((t) => t.name), lang.name.split(" (")[0], tone);
+
+      step = "safety";
+      await setStatus(db, video.id, "safety", { title: plan.title });
+      const text = [plan.title, plan.description, ...plan.scenes.map((s) => `${s.narration} ${s.text} ${s.prompt}`)].join("\n");
+      for (let i = 0; i < text.length; i += 7000) {
+        const verdict = await safetyCheck(cfg.script!, text.slice(i, i + 7000));
+        if (verdict.flagged) return void (await blocked(db, video.id, verdict.categories));
+      }
+      await db.from("videos").update({ plan }).eq("id", video.id);
+    }
+
+    // 2. Render, unless an earlier attempt already saved the finished video.
+    const outPath = join(dir, "final.mp4");
+    if (video.render_path) {
+      const { data: file } = await db.storage.from("renders").download(video.render_path);
+      if (file) await writeFile(outPath, Buffer.from(await file.arrayBuffer()));
+    }
+    const emoteFile = new Map<string, string>();
+    const emoteFor = async (name: string) => {
+      if (emoteFile.has(name)) return emoteFile.get(name)!;
+      const row = emotes.find((e) => e.name === name) ?? emotes[0];
+      const p = join(dir, `emote-${emoteFile.size}.png`);
+      await download(db.storage.from("characters").getPublicUrl(row.path).data.publicUrl, p);
+      emoteFile.set(name, p);
+      return p;
+    };
+
+    if (!existsSync(outPath)) {
+      step = "rendering";
+      await setStatus(db, video.id, "rendering");
+      const scenes = plan.scenes;
+
+      // Pictures (a limited number of free AI pictures, so long videos finish).
+      const state = { ai: wide ? 24 : 14 };
+      const pictures = await mapLimit(scenes, 2, async (s, i) => {
+        if (s.visual !== "photo" && s.visual !== "ai") return null;
+        const buf = await fetchPicture(s, cfg, wide, state);
+        if (!buf) return null;
+        const f = join(dir, `pic${i}.img`);
+        await writeFile(f, buf);
+        return f;
+      });
+
+      step = "voicing";
+      await setStatus(db, video.id, "voicing");
+      const voices = await mapLimit(scenes, 3, async (s, i) => {
+        const f = join(dir, `voice${i}.mp3`);
+        await writeFile(f, await sceneVoice(cfg, s.narration, lang.voice, lang.code));
+        return { file: f, sec: (await probeSeconds(f)) || Math.max(1.5, s.narration.length / 14) };
+      });
+
+      step = "rendering";
+      await setStatus(db, video.id, "rendering");
+      const prepared: Prepared[] = [];
+      for (let i = 0; i < scenes.length; i++) {
+        prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], emotePath: await emoteFor(scenes[i].emote) });
+      }
+      const rendered: { file: string; sec: number }[] = [];
+      for (let i = 0; i < prepared.length; i++) {
+        rendered.push(await renderScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir));
+        if (i % 10 === 9) await setStatus(db, video.id, "rendering");
+      }
+
+      const listPath = join(dir, "list.txt");
+      await writeFile(listPath, rendered.map((r) => `file '${r.file}'`).join("\n"));
+      const joined = join(dir, "joined.mp4");
+      await run("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", joined], { maxBuffer: 1 << 26 });
+      const total = rendered.reduce((a, r) => a + r.sec, 0);
+
+      // Music and sound effects under the voice.
+      const mixArgs: string[] = ["-y", "-i", joined];
+      const filters: string[] = ["[0:a]volume=1.0[vo]"];
+      const labels = ["[vo]"];
+      let n = 1;
+      let musicPath: string | null = null;
+      if (o.music !== "none") {
+        const pick = tracks.find((t) => t.id === o.music) ?? (o.music === "ai" ? tracks.find((t) => t.name === plan.musicTrack) ?? tracks[0] : undefined);
+        if (pick) {
+          const ext = pick.path.split(".").pop() ?? "mp3";
+          const f = join(dir, `music.${ext}`);
+          const { data } = await db.storage.from("music").download(pick.path);
+          if (data) {
+            await writeFile(f, Buffer.from(await data.arrayBuffer()));
+            musicPath = f;
+          }
+        }
+        if (!musicPath) musicPath = await makePad(dir, /scary|dark|mystery|horror|secret/i.test(plan.category));
+      }
+      if (musicPath) {
+        const vol = { low: 0.1, medium: 0.2, high: 0.35 }[o.musicVolume];
+        mixArgs.push("-stream_loop", "-1", "-i", musicPath);
+        filters.push(`[${n}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${vol},afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 3).toFixed(2)}:d=3[mu]`);
+        labels.push("[mu]");
+        n++;
+      }
+      if (o.sfx) {
+        let at = 0;
+        const events: { kind: Exclude<Sfx, "none">; t: number }[] = [];
+        prepared.forEach((p, i) => {
+          if (p.scene.sfx !== "none") events.push({ kind: p.scene.sfx, t: at });
+          at += rendered[i].sec;
+        });
+        const cap = wide ? 40 : 12;
+        const stride = Math.max(1, Math.ceil(events.length / cap));
+        for (const ev of events.filter((_, i) => i % stride === 0)) {
+          mixArgs.push("-i", await makeSfx(ev.kind, dir));
+          filters.push(`[${n}:a]adelay=${Math.round(ev.t * 1000 + 50)}:all=1,volume=0.5[x${n}]`);
+          labels.push(`[x${n}]`);
+          n++;
+        }
+      }
+      if (labels.length > 1) {
+        filters.push(`${labels.join("")}amix=inputs=${labels.length}:duration=first:normalize=0:dropout_transition=0[aout]`);
+        mixArgs.push("-filter_complex", filters.join(";"), "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-t", total.toFixed(2), outPath);
+        await run("ffmpeg", mixArgs, { maxBuffer: 1 << 26 });
+      } else {
+        await run("ffmpeg", ["-y", "-i", joined, "-c", "copy", outPath]);
+      }
+
+      try {
+        const path = `${video.user_id}/${video.id}.mp4`;
+        const { error } = await db.storage.from("renders").upload(path, await readFile(outPath), { contentType: "video/mp4", upsert: true });
+        if (!error) await db.from("videos").update({ render_path: path }).eq("id", video.id);
+      } catch {
+        /* saving the render is a convenience only (free storage allows files up to 50 MB) */
+      }
+    }
+
+    // 3. Publish.
+    step = "uploading";
+    await setStatus(db, video.id, "uploading");
+    const token = await youtubeAccessToken(cfg.youtube, cfg.google);
+    const footer = clean(prefs.footer ?? "", 500);
+    const description = `${clean(plan.description, 4000)}${footer ? `\n\n${footer}` : ""}\n\nThis video was made with AI.${o.format === "short" ? "\n\n#Shorts" : ""}`;
+    const ytId = await youtubeUpload(token, outPath, {
+      title: clean(plan.title, 100),
+      description,
+      tags: plan.tags,
+      category: "Gaming",
+      privacy: ["private", "unlisted", "public"].includes(prefs.privacy ?? "") ? (prefs.privacy as string) : process.env.YOUTUBE_PRIVACY || "private",
+    });
+    if (wide && prefs.autoThumbnail !== false) {
+      // Long videos get a character thumbnail (YouTube ignores thumbnails on Shorts).
+      const emotePath = await emoteFor(plan.scenes.find((s) => /shock|surpris|wow|excit/.test(s.emote))?.emote ?? plan.scenes[0].emote);
+      const thumb = await storyThumb(dir, plan.title, emotePath, o.bg);
+      if (thumb) await youtubeThumbnailFile(token, ytId, thumb).catch(() => undefined);
+    }
+
+    await setStatus(db, video.id, "published", { title: clean(plan.title, 100), description, youtube_video_id: ytId, error: null, render_path: null });
+    if (video.render_path) await db.storage.from("renders").remove([video.render_path]).catch(() => undefined);
+  } catch (e) {
+    const base = e instanceof ProviderError ? e.message : e instanceof Error ? `Something went wrong: ${e.message}` : "Something went wrong.";
+    const message = `Stopped while ${STEP_LABEL[step] ?? step}. ${base}`;
+    console.error(`[video ${video.id}]`, message);
+    await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: message.slice(0, 300) });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
