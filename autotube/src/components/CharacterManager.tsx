@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { cutout } from "@/lib/cutout";
 
-type Emote = { id: string; name: string; url: string };
+type Emote = { id: string; name: string; url: string; description: string };
 type Track = { id: string; name: string };
-type Draft = { key: string; file: File; name: string; url: string; blob: Blob | null };
+type Draft = { key: string; file: File; name: string; description: string; url: string; blob: Blob | null };
 
 const CHECKER = "repeating-conic-gradient(#d9d9d9 0% 25%, #f5f5f5 0% 50%) 50% / 16px 16px";
 
@@ -32,6 +32,7 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
           key: old?.key ?? crypto.randomUUID(),
           file: f,
           name: old?.name ?? f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9 _-]/g, " ").trim().slice(0, 30),
+          description: old?.description ?? "",
           url: blob ? URL.createObjectURL(blob) : "",
           blob,
         });
@@ -62,6 +63,7 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
       if (!d.blob || !d.name.trim()) continue;
       const form = new FormData();
       form.append("name", d.name);
+      form.append("description", d.description);
       form.append("image", d.blob, "emote.png");
       const res = await fetch("/api/emotes", { method: "POST", body: form });
       if (res.ok) saved++;
@@ -77,6 +79,11 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
       setMsg(`${saved} emote${saved > 1 ? "s" : ""} saved.`);
       router.refresh();
     }
+  }
+
+  async function saveDescription(id: string, description: string) {
+    const res = await fetch(`/api/emotes/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description }) });
+    if (!res.ok) setMsg((await res.json().catch(() => ({}))).error ?? "Could not save the note.");
   }
 
   async function removeEmote(id: string) {
@@ -118,8 +125,8 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
       <section className="panel p-6">
         <h2 className="font-display text-xl font-bold tracking-tight">Your emotes</h2>
         <p className="mt-1 max-w-[62ch] text-sm text-mist">
-          One picture per feeling. Give each a simple name like <em>happy</em>, <em>shocked</em>, <em>thinking</em> or <em>angry</em>. The AI reads the names and picks the
-          right one for each scene. A white background is removed for you when you add a picture.
+          One picture per feeling. Give each a simple name like <em>happy</em>, <em>shocked</em>, <em>thinking</em> or <em>angry</em>, and write a short note on when to use it. The AI reads the names and
+          notes and picks the right emote for each line. A white background is removed for you when you add a picture.
         </p>
 
         {emotes.length > 0 && (
@@ -131,6 +138,15 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
                   <img src={e.url} alt={e.name} className="max-h-24 max-w-full object-contain" />
                 </div>
                 <p className="mt-1 truncate text-xs font-semibold">{e.name}</p>
+                <textarea
+                  defaultValue={e.description}
+                  rows={3}
+                  maxLength={160}
+                  aria-label={`When to use ${e.name}`}
+                  placeholder="When to use it"
+                  onBlur={(ev) => ev.target.value.trim() !== e.description && saveDescription(e.id, ev.target.value)}
+                  className="field mt-1 w-full resize-none text-xs"
+                />
                 <button onClick={() => removeEmote(e.id)} className="text-xs text-live underline underline-offset-2">
                   Delete
                 </button>
@@ -167,6 +183,14 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
                       onChange={(e) => setDrafts((all) => all.map((x) => (x.key === d.key ? { ...x, name: e.target.value } : x)))}
                       placeholder="emote name"
                       className="field mt-2 w-full"
+                    />
+                    <textarea
+                      value={d.description}
+                      rows={3}
+                      maxLength={160}
+                      onChange={(e) => setDrafts((all) => all.map((x) => (x.key === d.key ? { ...x, description: e.target.value } : x)))}
+                      placeholder="When to use it, for example: a surprising or scary fact"
+                      className="field mt-1 w-full resize-none text-xs"
                     />
                     <button onClick={() => setDrafts((all) => all.filter((x) => x.key !== d.key))} className="mt-1 text-xs text-mist underline underline-offset-2">
                       Remove

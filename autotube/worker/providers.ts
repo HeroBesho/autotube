@@ -15,14 +15,21 @@ async function ok(res: Response, who: string): Promise<Response> {
 // ---------------------------------------------------------------- Any OpenAI-style chat provider
 export type LlmCfg = { baseUrl: string; model: string; key: string; backup?: LlmCfg };
 
-function extractJson<T>(text: string): T {
+function extractJson<T>(raw: string): T {
+  // Some models add thinking blocks, code fences or trailing commas around the JSON.
+  const text = raw.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/```(?:json)?/gi, "");
   const a = text.indexOf("{");
   const b = text.lastIndexOf("}");
   if (a < 0 || b <= a) throw new ProviderError("The script writer returned an answer that could not be read.");
+  const body = text.slice(a, b + 1);
   try {
-    return JSON.parse(text.slice(a, b + 1)) as T;
+    return JSON.parse(body) as T;
   } catch {
-    throw new ProviderError("The script writer returned an answer that could not be read.");
+    try {
+      return JSON.parse(body.replace(/,\s*([}\]])/g, "$1")) as T;
+    } catch {
+      throw new ProviderError("The script writer returned an answer that could not be read.");
+    }
   }
 }
 
@@ -70,8 +77,9 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
     const body = JSON.stringify({
       model,
       temperature,
+      max_tokens: 8000,
       messages: [
-        { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
+        { role: "system", content: `${system}\nReply with one JSON object and nothing else. Do not use markdown.` },
         { role: "user", content: user },
       ],
     });
@@ -106,10 +114,21 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
     }
   }
   if (!res) throw new ProviderError("The script writer could not be reached. Try again later.");
-  await ok(res, "The script writer");
 
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return extractJson<T>(data.choices?.[0]?.message?.content ?? "");
+  // An answer that cannot be read (cut off, or wrapped in extra text) is asked for again a couple of times.
+  for (let attempt = 0; ; attempt++) {
+    await ok(res!, "The script writer");
+    const data = (await res!.json()) as { choices?: { message?: { content?: string } }[] };
+    const text = data.choices?.[0]?.message?.content ?? "";
+    try {
+      return extractJson<T>(text);
+    } catch (e) {
+      console.log(`Unreadable answer from the script writer: ${text.slice(0, 200).replace(/\s+/g, " ")}`);
+      if (attempt >= 2) throw e;
+      res = await send(resolvedModel.get(cacheKey) ?? model);
+      if (!res) throw new ProviderError("The script writer could not be reached. Try again later.");
+    }
+  }
 }
 
 // OpenAI has a dedicated safety endpoint. Any other provider is asked to review the text instead.
@@ -445,7 +464,7 @@ export async function youtubeUpload(
           title: meta.title,
           description: meta.description,
           tags: meta.tags,
-          categoryId: YT_CATEGORY[meta.category ?? ""] ?? "24",
+          categoryId: /^\d+$/.test(meta.category ?? "") ? (meta.category as string) : YT_CATEGORY[meta.category ?? ""] ?? "24",
         },
         status: {
           privacyStatus: meta.privacy,
