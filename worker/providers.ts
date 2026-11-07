@@ -464,7 +464,7 @@ export async function youtubeUpload(
           title: meta.title,
           description: meta.description,
           tags: meta.tags,
-          categoryId: YT_CATEGORY[meta.category ?? ""] ?? "24",
+          categoryId: /^\d+$/.test(meta.category ?? "") ? (meta.category as string) : YT_CATEGORY[meta.category ?? ""] ?? "24",
         },
         status: {
           privacyStatus: meta.privacy,

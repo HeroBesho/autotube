@@ -51,3 +51,6 @@ Run `supabase/update-7-character-story.sql` once in the Supabase SQL editor. The
 - **Story tab:** pick Short or Long, tick categories, choose the background colour, music, captions and effects.
 - The worker builds each scene (background colour, framed photo or AI picture, your emote, voice, highlighted caption), mixes music and sound effects, and uploads to YouTube. Long videos need roughly 15 to 30 minutes of worker time.
 - Backups can now be added for the voice and visuals slots on the API keys tab, not only the script writer.
+
+### Update 8
+Run `supabase/update-8-emote-descriptions.sql` once. Then write a short note under each emote on the Character tab (when to use it). Story videos now use AI-made pictures by default, draw facts and numbers as code graphics, check every emote against its line, offer many more categories, and can pick a trending topic.

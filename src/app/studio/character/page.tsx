@@ -5,14 +5,17 @@ import CharacterManager from "@/components/CharacterManager";
 export default async function CharacterPage() {
   const profile = (await getCurrentProfile())!;
   const db = createAdminClient();
-  const [em, mu] = await Promise.all([
-    db.from("emotes").select("id,name,path").eq("user_id", profile.id).order("created_at"),
+  const [em0, mu] = await Promise.all([
+    db.from("emotes").select("id,name,path,description").eq("user_id", profile.id).order("created_at"),
     db.from("music_tracks").select("id,name").eq("user_id", profile.id).order("created_at"),
   ]);
-  const emotes = (em.data ?? []).map((e) => ({
-    id: e.id as string,
-    name: e.name as string,
-    url: db.storage.from("characters").getPublicUrl(e.path as string).data.publicUrl,
+  // Works before update-8 has been run too (no notes yet).
+  const em = em0.error ? await db.from("emotes").select("id,name,path").eq("user_id", profile.id).order("created_at") : em0;
+  const emotes = ((em.data as { id: string; name: string; path: string; description?: string | null }[] | null) ?? []).map((e) => ({
+    id: e.id,
+    name: e.name,
+    description: e.description ?? "",
+    url: db.storage.from("characters").getPublicUrl(e.path).data.publicUrl,
   }));
   const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
 

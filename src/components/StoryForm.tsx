@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LONG_CATEGORIES, LONG_LENGTHS, SHORT_CATEGORIES, SHORT_LENGTHS, storyCost } from "@/lib/story";
+import { LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } from "@/lib/story";
 
-type Emote = { id: string; name: string; url: string };
+type Emote = { id: string; name: string; url: string; description?: string };
 type Track = { id: string; name: string };
 
 const SWATCHES = ["#ffffff", "#f4f1ea", "#fff3b0", "#cfe8ff", "#1b1f3b", "#0b0b0b", "#ffd6e0", "#d4f5dd"];
@@ -40,6 +40,11 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
   const [transition, setTransition] = useState<"cut" | "fade">("cut");
   const [zoom, setZoom] = useState(true);
   const [moveCharacter, setMove] = useState(true);
+  const [pictures, setPictures] = useState<"ai" | "stock" | "mix">("ai");
+  const [viral, setViral] = useState(true);
+  const [ideas, setIdeas] = useState<{ topic: string; angle: string; category: string }[]>([]);
+  const [ideaBusy, setIdeaBusy] = useState(false);
+  const [ideaNote, setIdeaNote] = useState("");
   const [side, setSide] = useState<"left" | "right">("right");
   const [emoteId, setEmoteId] = useState(emotes[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -62,7 +67,8 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
     }
   }, [bg]);
 
-  const list = format === "short" ? SHORT_CATEGORIES : LONG_CATEGORIES;
+  const groups = format === "short" ? SHORT_GROUPS : LONG_GROUPS;
+  const list = groups.flatMap((g) => g.items);
   const lengths = format === "short" ? SHORT_LENGTHS : LONG_LENGTHS;
   const cost = storyCost({ format, durationSec });
 
@@ -142,6 +148,21 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
     setCategories((c) => (c.includes(cat) ? c.filter((x) => x !== cat) : [...c, cat]));
   }
 
+  async function findIdeas() {
+    setIdeaBusy(true);
+    setIdeaNote("");
+    try {
+      const res = await fetch("/api/story/trends", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categories, format }) });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error);
+      setIdeas(d.ideas ?? []);
+    } catch (err) {
+      setIdeas([]);
+      setIdeaNote(err instanceof Error ? err.message : "Could not find topics.");
+    }
+    setIdeaBusy(false);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -150,7 +171,7 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
       const res = await fetch("/api/story/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter }),
+        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
@@ -212,14 +233,27 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
               <button type="button" onClick={() => setCategories([])} className="underline underline-offset-2">None</button>
             </span>
           </legend>
-          <div className="flex flex-wrap gap-2">
-            {list.map((c) => (
-              <label key={c} className="cursor-pointer">
-                <input type="checkbox" className="peer sr-only" checked={categories.includes(c)} onChange={() => toggle(c)} />
-                <span className="block rounded-full border border-ink-line px-3 py-1 text-xs transition peer-checked:border-tally peer-checked:bg-tally/10 peer-checked:text-tally peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally">
-                  {c}
-                </span>
-              </label>
+          <div className="space-y-3">
+            {groups.map((gr) => (
+              <div key={gr.name}>
+                <button
+                  type="button"
+                  onClick={() => setCategories((c) => (gr.items.every((i) => c.includes(i)) ? c.filter((x) => !gr.items.includes(x)) : Array.from(new Set([...c, ...gr.items]))))}
+                  className="mb-1 text-xs font-semibold uppercase tracking-wide text-mist underline-offset-2 hover:underline"
+                >
+                  {gr.name}
+                </button>
+                <div className="flex flex-wrap gap-2">
+                  {gr.items.map((c) => (
+                    <label key={c} className="cursor-pointer">
+                      <input type="checkbox" className="peer sr-only" checked={categories.includes(c)} onChange={() => toggle(c)} />
+                      <span className="block rounded-full border border-ink-line px-3 py-1 text-xs transition peer-checked:border-tally peer-checked:bg-tally/10 peer-checked:text-tally peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally">
+                        {c}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
           <p className="mt-1 text-xs text-mist">{categories.length ? `${categories.length} ticked.` : "Nothing ticked: the AI chooses from all of them."}</p>
@@ -228,6 +262,25 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
         <div>
           <label htmlFor="topic" className="mb-1.5 block text-sm font-medium">Idea (optional)</label>
           <textarea id="topic" rows={2} maxLength={600} value={topic} onChange={(e) => setTopic(e.target.value)} className="field resize-none" placeholder="Leave empty and the AI picks a topic from your categories" />
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={viral} onChange={(e) => setViral(e.target.checked)} /> When empty, let the AI pick a viral topic that is trending now
+          </label>
+          <button type="button" onClick={findIdeas} disabled={ideaBusy} className="btn-ghost mt-2">
+            {ideaBusy ? "Searching trends..." : "Find viral topics now"}
+          </button>
+          {ideaNote && <p className="mt-2 text-xs text-live">{ideaNote}</p>}
+          {ideas.length > 0 && (
+            <ul className="mt-2 space-y-1.5">
+              {ideas.map((i) => (
+                <li key={i.topic}>
+                  <button type="button" onClick={() => setTopic(i.topic)} className="w-full rounded-lg border border-ink-line px-3 py-2 text-left text-sm transition hover:border-tally">
+                    <span className="font-medium">{i.topic}</span>
+                    {i.angle && <span className="mt-0.5 block text-xs text-mist">{i.angle}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div>
@@ -239,6 +292,16 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
             <input id="bg" type="color" value={bg} onChange={(e) => setBg(e.target.value)} className="h-8 w-12 cursor-pointer rounded border border-ink-line bg-transparent" />
           </div>
         </div>
+
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Pictures</legend>
+          <div className="flex gap-2">
+            <Radio name="pic" value="ai" cur={pictures} set={setPictures}>AI-made pictures</Radio>
+            <Radio name="pic" value="mix" cur={pictures} set={setPictures}>AI + stock photos</Radio>
+            <Radio name="pic" value="stock" cur={pictures} set={setPictures}>Stock photos</Radio>
+          </div>
+          <p className="mt-1 text-xs text-mist">Facts, numbers and lists are drawn as clean graphics by the site itself.</p>
+        </fieldset>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>

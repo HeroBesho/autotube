@@ -11,7 +11,8 @@ import {
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, setStatus, type Db } from "./pipeline";
 import { TONES, languageFor } from "../src/lib/languages";
-import { LONG_CATEGORIES, SHORT_CATEGORIES, type StoryOptions } from "../src/lib/story";
+import { LONG_CATEGORIES, SHORT_CATEGORIES, ytCategoryFor, type StoryOptions } from "../src/lib/story";
+import { fetchTrends } from "../src/lib/trends";
 
 const run = promisify(execFile);
 
@@ -27,8 +28,11 @@ export type StoryVideo = {
 };
 
 type Sfx = "none" | "whoosh" | "pop" | "ding" | "hit";
-type Visual = "photo" | "ai" | "character" | "card";
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx };
+type Visual = "photo" | "ai" | "graphic" | "character" | "card";
+type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
+type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic };
+type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
 const isSavedStory = (p: unknown): p is StoryPlan => {
@@ -65,37 +69,73 @@ const assColor = (hex: string) => {
 const SFX_LIST: Sfx[] = ["none", "whoosh", "pop", "ding", "hit"];
 const SIDES = ["left", "right", "center"] as const;
 
+const GRAPHIC_KINDS: GraphicKind[] = ["stat", "bars", "timeline", "versus", "list"];
+
+function normGraphic(raw: unknown): Graphic | undefined {
+  const g = raw as { kind?: string; title?: string; items?: { label?: unknown; value?: unknown }[] } | null | undefined;
+  const kind = GRAPHIC_KINDS.find((k) => k === g?.kind);
+  if (!g || !kind || !Array.isArray(g.items)) return undefined;
+  const items = g.items
+    .map((i) => ({ label: clean(String(i?.label ?? ""), 28), value: clean(String(i?.value ?? ""), 90) }))
+    .filter((i) => i.label)
+    .slice(0, kind === "stat" ? 1 : kind === "versus" ? 2 : 5);
+  if (kind === "stat" && !items[0]?.value) return undefined;
+  if (kind === "bars") {
+    const nums = items.map((i) => parseFloat(i.value.replace(/[^0-9.]/g, "")));
+    if (items.length < 2 || nums.some((n) => !isFinite(n) || n <= 0)) return { kind: "list", title: clean(String(g.title ?? ""), 40), items: items.map((i) => ({ label: `${i.label}: ${i.value}`, value: "" })) };
+  }
+  if (kind === "versus" && items.length < 2) return undefined;
+  if ((kind === "timeline" || kind === "list") && items.length < 2) return undefined;
+  return { kind, title: clean(String(g.title ?? ""), 40), items };
+}
+
 function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number): Scene | null {
   const narration = clean(String(raw?.narration ?? ""), 280);
   if (!narration) return null;
   const want = String(raw?.emote ?? "").toLowerCase().trim();
   const emote = emotes.find((e) => e === want) ?? emotes.find((e) => want && (e.includes(want) || want.includes(e))) ?? emotes[i % emotes.length];
-  const visual = (["photo", "ai", "character", "card"] as const).find((v) => v === raw?.visual) ?? "character";
+  const graphic = normGraphic(raw?.graphic);
+  let visual = (["photo", "ai", "graphic", "character", "card"] as const).find((v) => v === raw?.visual) ?? "character";
+  if (visual === "graphic" && !graphic) visual = "character";
   const side = SIDES.find((s) => s === raw?.side) ?? (i % 2 ? "left" : "right");
   const sfx = SFX_LIST.find((s) => s === raw?.sfx) ?? "none";
-  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 300), text: clean(String(raw?.text ?? ""), 60), sfx };
+  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic };
 }
 
-const SCENE_SHAPE =
+const sceneShape = (mode: "ai" | "stock" | "mix") =>
   '{"narration": string (spoken aloud, no stage directions), "emote": one of the emote names, "side": "left"|"right"|"center", ' +
-  '"visual": "photo"|"ai"|"character"|"card", "search": string (2 to 4 English words for a stock photo, when visual is photo), ' +
-  '"prompt": string (English description of a clean illustration, when visual is ai, no text, no real people), ' +
+  `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : '"ai"'}|"graphic"|"character"|"card", ` +
+  (mode !== "ai" ? '"search": string (2 to 4 English words for a stock photo, when visual is photo), ' : "") +
+  '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' +
+  '"graphic": {"kind": "stat"|"bars"|"timeline"|"versus"|"list", "title": string (max 5 words), "items": [{"label": string, "value": string}]} (only when visual is graphic), ' +
   '"text": string (at most 6 words shown big, when visual is card), "sfx": "none"|"whoosh"|"pop"|"ding"|"hit"}';
 
-async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emoteNames: string[], trackNames: string[], langName: string, tone: string): Promise<StoryPlan> {
+const GRAPHIC_HELP =
+  "Graphic kinds: stat = one item, label says what the number is and value is the number text, like 40 million; bars = 3 to 5 items, each value a plain number in the same unit; " +
+  "timeline = 3 to 5 items, label is the year and value is what happened in at most 6 words; versus = exactly 2 items, label is the name and value is up to 3 short points separated by semicolons; " +
+  "list = 3 to 5 items with only a label.";
+
+export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[]): Promise<StoryPlan> {
   const script = cfg.script!;
   const long = o.format === "long";
+  const emoteNames = emotes.map((e) => e.name);
+  const mode = o.pictures ?? "ai";
+  const SCENE_SHAPE = sceneShape(mode);
   const allowed = o.categories.length ? o.categories : long ? LONG_CATEGORIES : SHORT_CATEGORIES;
   const sceneCount = long ? Math.round(o.durationSec / 5) : Math.round(o.durationSec / 3.4);
   const lang = `Write narration, title, description and tags in ${langName}. Everything else in English. Tone: ${tone}.`;
   const rules =
-    "Never include hateful, sexual, violent or misleading content. Family friendly. " +
-    `Emote names you can use: ${emoteNames.join(", ")}. Match each emote to the feeling of the line. Vary the side so the character moves around. ` +
-    "Use visual photo or ai for about half of the scenes, card for a key fact, and character when the character just talks. " +
-    `Sound effect "whoosh" fits a new topic, "pop" a surprise, "ding" a fact, "hit" a shock; use sfx sparingly.`;
+    "Never include hateful, sexual, graphically violent or misleading content. " +
+    `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
+    "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
+    `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. ` +
+    "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " +
+    `${GRAPHIC_HELP} Sound effect "whoosh" fits a new topic, "pop" a surprise, "ding" a fact, "hit" a shock; use sfx sparingly.`;
   const idea = video.prompt
     ? `Idea from the creator: ${video.prompt}`
-    : `Pick one topic yourself from the category you choose. Choose ONE category from: ${allowed.join("; ")}.`;
+    : trends.length
+      ? `Trending right now: ${trends.join(" | ")}. Pick ONE trending topic that fits one of these categories (or a clear evergreen angle on it) and make the video about it: ${allowed.join("; ")}. Skip politics, wars, tragedies, deaths, gossip and adult topics. If nothing fits, choose a popular topic yourself.`
+      : `Pick one topic yourself from the category you choose. Choose ONE category from: ${allowed.join("; ")}.`;
   const music = `"musicTrack": string (one of: ${trackNames.length ? trackNames.join(", ") + ", " : ""}none)`;
 
   if (!long) {
@@ -149,8 +189,33 @@ async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emot
   return { kind: "story", title: clean(outline.title, 100), description: clean(outline.description ?? "", 3000), tags: (outline.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 10), category: clean(outline.category ?? allowed[0], 60), musicTrack: String(outline.musicTrack ?? "none"), scenes };
 }
 
+// ------------------------------------------------------------------ emote director
+// A second pass: checks each line against the emotes and fixes picks that do not fit.
+export async function directEmotes(cfg: Resolved, scenes: Scene[], emotes: EmoteInfo[]): Promise<void> {
+  const names = emotes.map((e) => e.name);
+  const list = emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ");
+  const CH = 30;
+  for (let i = 0; i < scenes.length; i += CH) {
+    const chunk = scenes.slice(i, i + CH);
+    try {
+      const out = await chatJson<{ emotes?: unknown }>(
+        cfg.script!,
+        "You direct a cartoon character in an explainer video. For each numbered line choose the emote that best matches its exact feeling and meaning. " +
+          "Do not use the same emote more than twice in a row unless it clearly fits. " +
+          `Emotes (name: when to use it): ${list}. Reply with JSON only: {"emotes": [one emote name per line, in order]}. Exactly ${chunk.length} names, only from the list.`,
+        chunk.map((s, j) => `${j + 1}. (now: ${s.emote}) ${s.narration}`).join("\n"),
+        0.3
+      );
+      const picked = Array.isArray(out.emotes) ? out.emotes.map((x) => String(x).toLowerCase().trim()) : [];
+      if (picked.length === chunk.length) chunk.forEach((sc, j) => { if (names.includes(picked[j])) sc.emote = picked[j]; });
+    } catch (e) {
+      console.log(`Emote check skipped: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+    }
+  }
+}
+
 // ------------------------------------------------------------------ pictures
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix"): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     for (const v of cfg.videos) {
       try {
@@ -171,16 +236,19 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
     state.ai--;
     const prompt = scene.prompt || scene.search || scene.text;
     if (!prompt) return null;
+    const style = "colorful detailed illustration, clean composition, no text, no watermark";
     const main = cfg.videos.find((v) => v.kind === "horde" || v.kind === "imageapi" || v.kind === "images");
     try {
-      if (main?.kind === "horde") return await hordeImage(`${prompt}, flat illustration`, wide);
-      if (main?.kind === "imageapi") return await apiImage(main, `${prompt}, flat illustration`);
-      return await freeImage(`${prompt}, flat illustration`, wide);
+      if (main?.kind === "horde") return await hordeImage(`${prompt}, ${style}`, wide);
+      if (main?.kind === "imageapi") return await apiImage(main, `${prompt}, ${style}`);
+      return await freeImage(`${prompt}, ${style}`, wide);
     } catch (e) {
       console.log(`AI picture failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
       return null;
     }
   };
+  if (mode === "ai") return ai();
+  if (mode === "stock") return stock();
   return scene.visual === "ai" ? (await ai()) ?? (await stock()) : (await stock()) ?? (await ai());
 }
 
@@ -290,6 +358,96 @@ function wrapText(text: string, max: number): string {
 // ------------------------------------------------------------------ one scene
 export type Prepared = { scene: Scene; voice: string; voiceSec: number; picture: string | null; emotePath: string };
 
+// ------------------------------------------------------------------ graphics drawn by code (facts, numbers, lists)
+const PALETTE = ["0xe53935", "0x1e88e5", "0x43a047", "0xfb8c00", "0x8e24aa"];
+const DARK = "0x1a1a2e";
+
+async function graphicFilters(gr: Graphic, panel: { x: number; y: number; w: number; h: number }, dir: string, scene: number): Promise<string[]> {
+  const out: string[] = [];
+  let n = 0;
+  const font = FONT ? `:fontfile=${FONT}` : "";
+  const fit = (text: string, maxW: number, maxSize: number, k = 0.66) => Math.max(18, Math.min(maxSize, Math.floor(maxW / (Math.max(1, text.length) * k))));
+  // x and y are the left edge and the vertical centre of the text.
+  const text = async (t: string, x: number | string, cy: number, size: number, color: string) => {
+    const f = join(dir, `g${scene}_${n++}.txt`);
+    await writeFile(f, t);
+    out.push(`drawtext=textfile=${f}${font}:fontcolor=${color}:fontsize=${size}:x=${x}:y=${Math.round(cy)}-text_h/2`);
+  };
+  const box = (x: number, y: number, w: number, h: number, color: string) => out.push(`drawbox=x=${Math.round(x)}:y=${Math.round(y)}:w=${Math.max(1, Math.round(w))}:h=${Math.max(1, Math.round(h))}:color=${color}:t=fill`);
+
+  const aw = panel.w - 90;
+  const ax = panel.x + 45;
+  let ay = panel.y + 34;
+  let ah = panel.h - 68;
+  const centerX = (w: number) => `${panel.x}+(${panel.w}-${w})/2`;
+  if (gr.title) {
+    const size = fit(gr.title, aw, Math.round(ah * 0.1), 0.82);
+    await text(gr.title.toUpperCase(), `${panel.x}+(${panel.w}-text_w)/2`, ay + size / 2, size, PALETTE[1]);
+    ay += size + 26;
+    ah -= size + 26;
+  }
+  const items = gr.items;
+  const rowH = ah / Math.max(1, items.length);
+
+  if (gr.kind === "stat") {
+    const v = items[0].value;
+    const vs = fit(v, aw, Math.round(ah * 0.5));
+    await text(v, `${panel.x}+(${panel.w}-text_w)/2`, ay + ah * 0.42, vs, PALETTE[0]);
+    const ls = fit(items[0].label, aw, Math.round(ah * 0.12));
+    await text(items[0].label, `${panel.x}+(${panel.w}-text_w)/2`, ay + ah * 0.42 + vs * 0.75 + ls, ls, DARK);
+  } else if (gr.kind === "bars") {
+    const nums = items.map((it) => parseFloat(it.value.replace(/[^0-9.]/g, "")));
+    const max = Math.max(...nums);
+    const labW = aw * 0.3;
+    const barX = ax + labW + 16;
+    const barMax = aw - labW - 16 - aw * 0.16;
+    for (let k = 0; k < items.length; k++) {
+      const cy = ay + rowH * (k + 0.5);
+      const ls = fit(items[k].label, labW, Math.round(rowH * 0.34));
+      await text(items[k].label, ax, cy, ls, DARK);
+      const len = Math.max(8, (nums[k] / max) * barMax);
+      box(barX, cy - rowH * 0.27, len, rowH * 0.54, PALETTE[k % PALETTE.length]);
+      const vs = fit(items[k].value, aw * 0.16, Math.round(rowH * 0.34));
+      await text(items[k].value, Math.round(barX + len + 14), cy, vs, DARK);
+    }
+  } else if (gr.kind === "timeline") {
+    const dotX = ax + aw * 0.24;
+    box(dotX - 3, ay + rowH * 0.5, 6, rowH * (items.length - 1), "0xb0b0b0");
+    for (let k = 0; k < items.length; k++) {
+      const cy = ay + rowH * (k + 0.5);
+      const ys = fit(items[k].label, aw * 0.17, Math.round(rowH * 0.42), 0.7);
+      await text(items[k].label, ax, cy, ys, PALETTE[k % PALETTE.length]);
+      box(dotX - 13, cy - 13, 26, 26, PALETTE[k % PALETTE.length]);
+      const ts = fit(items[k].value, aw * 0.7, Math.round(rowH * 0.34));
+      await text(items[k].value, Math.round(dotX + 42), cy, ts, DARK);
+    }
+  } else if (gr.kind === "versus") {
+    const colW = aw / 2 - 30;
+    box(panel.x + panel.w / 2 - 3, ay, 6, ah, "0xd0d0d0");
+    for (let k = 0; k < 2; k++) {
+      const x0 = k === 0 ? ax : panel.x + panel.w / 2 + 30;
+      const hs = fit(items[k].label, colW, Math.round(ah * 0.14), 0.82);
+      await text(items[k].label.toUpperCase(), x0, ay + hs, hs, PALETTE[k === 0 ? 0 : 1]);
+      const pts = items[k].value.split(";").map((t) => t.trim()).filter(Boolean).slice(0, 3);
+      for (let q = 0; q < pts.length; q++) {
+        const size = fit(pts[q], colW, Math.round(ah * 0.1));
+        await text(pts[q], x0, ay + ah * 0.34 + q * ah * 0.2, size, DARK);
+      }
+    }
+  } else {
+    for (let k = 0; k < items.length; k++) {
+      const cy = ay + rowH * (k + 0.5);
+      const r = Math.min(26, rowH * 0.3);
+      box(ax, cy - r, r * 2, r * 2, PALETTE[k % PALETTE.length]);
+      await text(String(k + 1), ax + r - 0.0, cy, Math.round(r * 1.3), "0xffffff");
+      const size = fit(items[k].label, aw - r * 2 - 30, Math.round(rowH * 0.4));
+      await text(items[k].label, Math.round(ax + r * 2 + 24), cy, size, DARK);
+    }
+  }
+  void centerX;
+  return out;
+}
+
 export async function renderScene(i: number, p: Prepared, prev: Prepared | null, o: StoryOptions, g: Geo, dir: string): Promise<{ file: string; sec: number }> {
   const { scene } = p;
   const sec = p.voiceSec + 0.2 + 0.35;
@@ -299,12 +457,14 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
   const ink = dark ? "0xffffff" : "0x111111";
 
   let layout: Visual = scene.visual;
-  if (layout === "photo" || layout === "ai") layout = p.picture ? "photo" : "character";
+  // If a picture could not be made, fall back to a graphic or text card from the same scene instead of an empty one.
+  if (layout === "photo" || layout === "ai") layout = p.picture ? "photo" : scene.graphic ? "graphic" : scene.text ? "card" : "character";
+  if (layout === "graphic" && !scene.graphic) layout = "character";
   if (layout === "card" && !scene.text) layout = "character";
 
   // Which side the character stands on; with a photo the photo takes the other side (wide) or the top (vertical).
   let side = o.moveCharacter ? scene.side : "right";
-  if (layout === "photo" && long && side === "center") side = i % 2 ? "left" : "right";
+  if ((layout === "photo" || layout === "graphic") && long && side === "center") side = i % 2 ? "left" : "right";
   if (layout === "card" && side === "center") side = i % 2 ? "left" : "right";
 
   const big = layout === "character" || layout === "card" ? (layout === "card" ? g.withPhoto : g.big) : g.withPhoto;
@@ -333,6 +493,17 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
     );
     cur = `[b${i}]`;
     idx++;
+  } else if (layout === "graphic" && scene.graphic) {
+    const ow = g.photo.w + 28;
+    const oh = g.photo.h + 28;
+    const px = long ? (side === "left" ? g.W - 60 - ow : 60) : g.photo.x;
+    const py = g.photo.y;
+    const parts = await graphicFilters(scene.graphic, { x: px, y: py, w: ow, h: oh }, dir, i);
+    chain.push(
+      `${cur}drawbox=x=${px + 10}:y=${py + 12}:w=${ow}:h=${oh}:color=black@0.20:t=fill,drawbox=x=${px + 5}:y=${py + 6}:w=${ow + 6}:h=${oh + 6}:color=black@0.12:t=fill,` +
+        `drawbox=x=${px}:y=${py}:w=${ow}:h=${oh}:color=white:t=fill,${parts.join(",")}[b${i}]`
+    );
+    cur = `[b${i}]`;
   } else if (layout === "card") {
     const tf = join(dir, `card${i}.txt`);
     await writeFile(tf, wrapText(scene.text.toUpperCase(), long ? 15 : 11));
@@ -432,13 +603,15 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
 
     const [{ data: profileRow }, { data: emoteRows }, { data: trackRows }] = await Promise.all([
       db.from("profiles").select("preferences").eq("id", video.user_id).single(),
-      db.from("emotes").select("name,path").eq("user_id", video.user_id).order("created_at"),
+      db.from("emotes").select("name,path,description").eq("user_id", video.user_id).order("created_at"),
       db.from("music_tracks").select("id,name,path").eq("user_id", video.user_id).order("created_at"),
     ]);
     const prefs = (profileRow?.preferences ?? {}) as { language?: string; tone?: string; privacy?: string; footer?: string; autoThumbnail?: boolean };
     const lang = languageFor(prefs.language);
     const tone = TONES.find((t) => t.id === prefs.tone)?.name ?? TONES[0].name;
-    const emotes = (emoteRows ?? []) as { name: string; path: string }[];
+    let emoteQuery = emoteRows as { name: string; path: string; description?: string | null }[] | null;
+    if (!emoteQuery) emoteQuery = ((await db.from("emotes").select("name,path").eq("user_id", video.user_id).order("created_at")).data ?? []) as { name: string; path: string }[];
+    const emotes = emoteQuery;
     if (emotes.length === 0) throw new ProviderError("You have no emotes. Upload some on the Character tab.");
     const tracks = (trackRows ?? []) as { id: string; name: string; path: string }[];
     const g = GEO[o.format];
@@ -455,7 +628,11 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         const first = await safetyCheck(cfg.script!, video.prompt);
         if (first.flagged) return void (await blocked(db, video.id, first.categories));
       }
-      plan = await planStory(cfg, video, o, emotes.map((e) => e.name), tracks.map((t) => t.name), lang.name.split(" (")[0], tone);
+      const trends = !video.prompt && o.viral !== false ? await fetchTrends().catch(() => [] as string[]) : [];
+      if (trends.length) console.log(`[video ${video.id}] ${trends.length} trending topics found`);
+      const info: EmoteInfo[] = emotes.map((e) => ({ name: e.name, description: e.description ?? "" }));
+      plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends);
+      await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";
       await setStatus(db, video.id, "safety", { title: plan.title });
@@ -489,10 +666,10 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const scenes = plan.scenes;
 
       // Pictures (a limited number of free AI pictures, so long videos finish).
-      const state = { ai: wide ? 24 : 14 };
+      const state = { ai: wide ? 45 : 14 };
       const pictures = await mapLimit(scenes, 2, async (s, i) => {
         if (s.visual !== "photo" && s.visual !== "ai") return null;
-        const buf = await fetchPicture(s, cfg, wide, state);
+        const buf = await fetchPicture(s, cfg, wide, state, o.pictures ?? "ai");
         if (!buf) return null;
         const f = join(dir, `pic${i}.img`);
         await writeFile(f, buf);
@@ -594,7 +771,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       title: clean(plan.title, 100),
       description,
       tags: plan.tags,
-      category: "Gaming",
+      category: ytCategoryFor(plan.category),
       privacy: ["private", "unlisted", "public"].includes(prefs.privacy ?? "") ? (prefs.privacy as string) : process.env.YOUTUBE_PRIVACY || "private",
     });
     if (wide && prefs.autoThumbnail !== false) {

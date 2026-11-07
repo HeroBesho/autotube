@@ -14,6 +14,7 @@ export default async function StoryPage() {
   const emotes = (em.data ?? []).map((e) => ({
     id: e.id as string,
     name: e.name as string,
+    description: "",
     url: db.storage.from("characters").getPublicUrl(e.path as string).data.publicUrl,
   }));
   const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
