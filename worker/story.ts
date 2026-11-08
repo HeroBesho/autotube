@@ -1,6 +1,8 @@
+import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt } from "./codeart";
+import { SPRITE_NAMES } from "./sprites";
 import { execFile } from "child_process";
 import { existsSync } from "fs";
-import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { promisify } from "util";
@@ -13,6 +15,7 @@ import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLi
 import { TONES, languageFor } from "../src/lib/languages";
 import { LONG_CATEGORIES, SHORT_CATEGORIES, ytCategoryFor, type StoryOptions } from "../src/lib/story";
 import { fetchTrends } from "../src/lib/trends";
+import { fitBackgroundPhoto, makeBackground, type BgStyle } from "./background";
 
 const run = promisify(execFile);
 
@@ -28,10 +31,10 @@ export type StoryVideo = {
 };
 
 type Sfx = "none" | "whoosh" | "pop" | "ding" | "hit";
-type Visual = "photo" | "ai" | "graphic" | "character" | "card";
+type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "shapes";
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic };
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -44,15 +47,20 @@ const isSavedStory = (p: unknown): p is StoryPlan => {
 type Box = { w: number; h: number };
 type Geo = {
   W: number; H: number;
-  photo: Box & { x: number; y: number }; // inner picture size and top-left of the frame
-  withPhoto: Box; bottom: number; margin: number; // character beside a photo
-  big: Box; bigBottom: number;
-  font: number; outline: number; capMarginV: number; capMarginH: number; wrapAt: number; pageWords: number;
+  photo: Box & { x: number; y: number }; // inner picture size; x is used by vertical videos, y is the top of the frame
+  withPhoto: Box; // character box when a picture or graphic is shown (the lower part is hidden below the video edge)
+  big: Box; // character box when the character talks alone
+  margin: number;
+  capTopPhoto: number | null; capTopBig: number; // caption top edge (null = captions sit at the bottom)
+  font: number; outline: number; capMarginV: number; capMarginH: number; pageWords: number;
 };
 
+// The character always sits on the bottom edge of the video: this much of its height is cut off by the frame.
+const HIDE = 0.14;
+
 export const GEO: Record<"short" | "long", Geo> = {
-  short: { W: 1080, H: 1920, photo: { w: 950, h: 840, x: 52, y: 100 }, withPhoto: { w: 470, h: 640 }, bottom: 1590, margin: 40, big: { w: 900, h: 1250 }, bigBottom: 1600, font: 64, outline: 6, capMarginV: 90, capMarginH: 70, wrapAt: 24, pageWords: 7 },
-  long: { W: 1920, H: 1080, photo: { w: 1100, h: 650, x: 0, y: 80 }, withPhoto: { w: 620, h: 800 }, bottom: 880, margin: 40, big: { w: 800, h: 840 }, bigBottom: 900, font: 52, outline: 5, capMarginV: 45, capMarginH: 160, wrapAt: 46, pageWords: 12 },
+  short: { W: 1080, H: 1920, photo: { w: 950, h: 760, x: 52, y: 80 }, withPhoto: { w: 840, h: 920 }, big: { w: 1000, h: 1300 }, margin: 20, capTopPhoto: 905, capTopBig: 130, font: 64, outline: 6, capMarginV: 90, capMarginH: 70, pageWords: 7 },
+  long: { W: 1920, H: 1080, photo: { w: 1080, h: 620, x: 0, y: 60 }, withPhoto: { w: 740, h: 900 }, big: { w: 900, h: 1000 }, margin: 20, capTopPhoto: null, capTopBig: 60, font: 52, outline: 5, capMarginV: 45, capMarginH: 160, pageWords: 12 },
 };
 
 const lum = (hex: string) => {
@@ -95,18 +103,29 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   const want = String(raw?.emote ?? "").toLowerCase().trim();
   const emote = emotes.find((e) => e === want) ?? emotes.find((e) => want && (e.includes(want) || want.includes(e))) ?? emotes[i % emotes.length];
   const graphic = normGraphic(raw?.graphic);
-  let visual = (["photo", "ai", "graphic", "character", "card"] as const).find((v) => v === raw?.visual) ?? "character";
+  let visual = (["photo", "ai", "graphic", "character", "card", "pixel", "shapes"] as const).find((v) => v === raw?.visual) ?? "character";
   if (visual === "graphic" && !graphic) visual = "character";
+  const art = visual === "pixel" || visual === "shapes" ? normCodeArt((raw as { art?: unknown })?.art, visual, narration) : undefined;
+  if ((visual === "pixel" || visual === "shapes") && !art) visual = graphic ? "graphic" : "character";
   const side = SIDES.find((s) => s === raw?.side) ?? (i % 2 ? "left" : "right");
   const sfx = SFX_LIST.find((s) => s === raw?.sfx) ?? "none";
-  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic };
+  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art };
 }
 
-const sceneShape = (mode: "ai" | "stock" | "mix") =>
-  '{"narration": string (spoken aloud, no stage directions), "emote": one of the emote names, "side": "left"|"right"|"center", ' +
-  `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : '"ai"'}|"graphic"|"character"|"card", ` +
-  (mode !== "ai" ? '"search": string (2 to 4 English words for a stock photo, when visual is photo), ' : "") +
-  '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' +
+const CODE_HELP =
+  "Pictures are drawn by code, in two styles. visual pixel = a retro pixel-art scene like an old Mario game: " +
+  `"art": {"sky": one of ${SKIES.join("|")}, "ground": one of ${GROUNDS.join("|")}, "items": [{"sprite": one of ${SPRITE_NAMES.join(", ")}, "x": 0-100 across (centre), "y": optional 0-100 from the top for the bottom of the sprite (leave out to stand on the ground, or float for coins, stars, clouds), "scale": 1 or 2, "flip": true|false}]} with 2 to 8 items. ` +
+  'You may add up to 3 "custom" sprites in the art: {"name": lowercase word, "rows": up to 16 strings of up to 16 characters, one per pixel row, "." is empty, letters are k black, w white, r red, d dark red, o orange, s skin, b brown, B dark brown, y yellow, Y dark yellow, g green, G dark green, u blue, U light blue, p pink, P purple, e gray, E dark gray, c cream, n tan, t cyan, m silver}, then use its name as a sprite. ' +
+  "visual shapes = a flat picture made only of circles, rectangles, triangles and ellipses: " +
+  '"art": {"bg": colour, "shapes": [{"type": "circle"|"rect"|"tri"|"ellipse", "x": centre, "y": centre, "w": width, "h": height, "color": colour name or #rrggbb, "rotate": degrees}]} with 6 to 25 shapes drawn back to front, on a canvas 100 wide and 80 tall in a Short or 57 tall in a long video; a tri has its point on top. ' +
+  "Use pixel for game, retro, adventure, space and nature scenes (pick the sprites that really match the subject, such as the plumber, mushroom, pipe or enemy for Mario) and shapes for simple objects, logos, diagrams and symbols. Never put text in the picture.";
+
+const sceneShape = (mode: "ai" | "stock" | "mix" | "code") =>
+  '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
+  `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", ` +
+  (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
+  (mode === "stock" || mode === "mix" ? '"search": string (2 to 4 English words for a stock photo, when visual is photo), ' : "") +
+  (mode !== "code" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
   '"graphic": {"kind": "stat"|"bars"|"timeline"|"versus"|"list", "title": string (max 5 words), "items": [{"label": string, "value": string}]} (only when visual is graphic), ' +
   '"text": string (at most 6 words shown big, when visual is card), "sfx": "none"|"whoosh"|"pop"|"ding"|"hit"}';
 
@@ -115,7 +134,7 @@ const GRAPHIC_HELP =
   "timeline = 3 to 5 items, label is the year and value is what happened in at most 6 words; versus = exactly 2 items, label is the name and value is up to 3 short points separated by semicolons; " +
   "list = 3 to 5 items with only a label.";
 
-export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[]): Promise<StoryPlan> {
+export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
   const script = cfg.script!;
   const long = o.format === "long";
   const emoteNames = emotes.map((e) => e.name);
@@ -128,14 +147,19 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     "Never include hateful, sexual, graphically violent or misleading content. " +
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
-    `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. ` +
+    (mode === "code"
+      ? `Show a drawn picture (visual pixel or shapes) for about half of the scenes: it must clearly show the subject of the line. ${CODE_HELP} `
+      : `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. `) +
     "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " +
     `${GRAPHIC_HELP} Sound effect "whoosh" fits a new topic, "pop" a surprise, "ding" a fact, "hit" a shock; use sfx sparingly.`;
+  const avoid = history.length
+    ? ` Videos this channel already made (never repeat these topics, characters, facts or close variations; choose something clearly different): ${history.slice(0, 70).join(" | ")}.`
+    : "";
   const idea = video.prompt
-    ? `Idea from the creator: ${video.prompt}`
+    ? `Idea from the creator: ${video.prompt}${avoid}${retryNote}`
     : trends.length
-      ? `Trending right now: ${trends.join(" | ")}. Pick ONE trending topic that fits one of these categories (or a clear evergreen angle on it) and make the video about it: ${allowed.join("; ")}. Skip politics, wars, tragedies, deaths, gossip and adult topics. If nothing fits, choose a popular topic yourself.`
-      : `Pick one topic yourself from the category you choose. Choose ONE category from: ${allowed.join("; ")}.`;
+      ? `Trending right now: ${trends.join(" | ")}. Pick ONE trending topic that fits one of these categories (or a clear evergreen angle on it) and make the video about it: ${allowed.join("; ")}. Skip politics, wars, tragedies, deaths, gossip and adult topics. If nothing fits, choose a popular topic yourself.${avoid}${retryNote}`
+      : `Pick one topic yourself from the category you choose. Choose ONE category from: ${allowed.join("; ")}.${avoid}${retryNote}`;
   const music = `"musicTrack": string (one of: ${trackNames.length ? trackNames.join(", ") + ", " : ""}none)`;
 
   if (!long) {
@@ -189,33 +213,80 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
   return { kind: "story", title: clean(outline.title, 100), description: clean(outline.description ?? "", 3000), tags: (outline.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 10), category: clean(outline.category ?? allowed[0], 60), musicTrack: String(outline.musicTrack ?? "none"), scenes };
 }
 
+// Two titles that share most of their meaningful words are the same idea.
+export function tooSimilar(a: string, b: string): boolean {
+  const words = (t: string) => new Set(t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length > 3));
+  const A = words(a);
+  const B = words(b);
+  if (A.size === 0 || B.size === 0) return false;
+  let same = 0;
+  A.forEach((w) => B.has(w) && same++);
+  return same / Math.min(A.size, B.size) >= 0.6 && same >= 2;
+}
+
 // ------------------------------------------------------------------ emote director
-// A second pass: checks each line against the emotes and fixes picks that do not fit.
+// Two careful passes: first every line gets the feeling it expresses and the emote that matches it, then a reviewer
+// reads the result again and fixes any pick that does not fit.
 export async function directEmotes(cfg: Resolved, scenes: Scene[], emotes: EmoteInfo[]): Promise<void> {
   const names = emotes.map((e) => e.name);
-  const list = emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ");
-  const CH = 30;
+  if (names.length < 2) return;
+  const list = emotes.map((e) => (e.description ? `${e.name} = ${e.description}` : e.name)).join("\n");
+  const CH = 24;
+  const line = (sc: Scene, k: number, withEmote: boolean) => `${k + 1}. ${withEmote ? `[${sc.emote}] ` : ""}${sc.narration}`;
   for (let i = 0; i < scenes.length; i += CH) {
     const chunk = scenes.slice(i, i + CH);
+    const before = i > 0 ? `Context, the line just before: ${scenes[i - 1].narration}\n` : "";
     try {
-      const out = await chatJson<{ emotes?: unknown }>(
+      const out = await chatJson<{ emotes?: { n?: number; emote?: unknown }[] }>(
         cfg.script!,
-        "You direct a cartoon character in an explainer video. For each numbered line choose the emote that best matches its exact feeling and meaning. " +
-          "Do not use the same emote more than twice in a row unless it clearly fits. " +
-          `Emotes (name: when to use it): ${list}. Reply with JSON only: {"emotes": [one emote name per line, in order]}. Exactly ${chunk.length} names, only from the list.`,
-        chunk.map((s, j) => `${j + 1}. (now: ${s.emote}) ${s.narration}`).join("\n"),
-        0.3
+        "You direct a cartoon character in an explainer video. For each numbered line decide the feeling the character should show (surprised, proud, worried, curious, laughing, angry, calm and so on), then pick the single emote from the list that matches that feeling and the meaning of the line best. " +
+          "Read the notes after each emote name carefully and obey them. A calm factual line gets a calm emote. Use a strong emote only for a strong moment. Do not use the same emote more than twice in a row unless it clearly fits. " +
+          `Emotes:\n${list}\nReply with JSON only: {"emotes":[{"n": line number, "feeling": string, "emote": one name from the list}]} with exactly ${chunk.length} entries in order.`,
+        before + chunk.map((sc, k) => line(sc, k, false)).join("\n"),
+        0.2
       );
-      const picked = Array.isArray(out.emotes) ? out.emotes.map((x) => String(x).toLowerCase().trim()) : [];
-      if (picked.length === chunk.length) chunk.forEach((sc, j) => { if (names.includes(picked[j])) sc.emote = picked[j]; });
+      const rows = Array.isArray(out.emotes) ? out.emotes : [];
+      for (const r of rows) {
+        const k = Number(r.n) - 1;
+        const name = String(r.emote ?? "").toLowerCase().trim();
+        if (k >= 0 && k < chunk.length && names.includes(name)) chunk[k].emote = name;
+      }
     } catch (e) {
-      console.log(`Emote check skipped: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+      console.log(`Emote pass 1 skipped: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+    }
+    try {
+      const rev = await chatJson<{ fixes?: { n?: number; emote?: unknown }[] }>(
+        cfg.script!,
+        "You are a strict reviewer of a cartoon character's emotes. Each numbered line shows the emote in [brackets] that was chosen for it. Read each line and decide whether that emote really fits the feeling and meaning of the line, using the notes after each emote name. " +
+          `List only the lines where the emote is wrong or clearly weaker than another one, with the better emote. If a line is fine, leave it out. Also fix any emote used three or more times in a row. Emotes:\n${list}\n` +
+          'Reply with JSON only: {"fixes":[{"n": line number, "emote": one name from the list}]} (an empty list when everything fits).',
+        before + chunk.map((sc, k) => line(sc, k, true)).join("\n"),
+        0.1
+      );
+      for (const r of Array.isArray(rev.fixes) ? rev.fixes : []) {
+        const k = Number(r.n) - 1;
+        const name = String(r.emote ?? "").toLowerCase().trim();
+        if (k >= 0 && k < chunk.length && names.includes(name)) chunk[k].emote = name;
+      }
+    } catch (e) {
+      console.log(`Emote review skipped: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
     }
   }
 }
 
+// Turns whatever the picture source returned into a clean PNG of the exact size needed. A broken, blank or tiny picture is rejected.
+async function normalizePicture(raw: string, dest: string, w: number, h: number): Promise<string | null> {
+  try {
+    await run("ffmpeg", ["-y", "-i", raw, "-vf", `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},format=rgb24`, "-frames:v", "1", dest]);
+    const { size } = await stat(dest);
+    return size > 8000 ? dest : null; // a flat or empty picture compresses to almost nothing
+  } catch {
+    return null;
+  }
+}
+
 // ------------------------------------------------------------------ pictures
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix"): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code"): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     for (const v of cfg.videos) {
       try {
@@ -301,8 +372,7 @@ const assTime = (t: number) => {
 };
 
 // Full lines of text; the word being said is highlighted. Word times follow word length across the real voice length.
-function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo): string {
-  const dark = lum(o.bg) < 0.5;
+function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark: boolean, place: { top: number | null; left: number; right: number }): string {
   const base = dark ? "#ffffff" : "#111111";
   const edge = dark ? "#000000" : "#ffffff";
   const hi = dark ? "#ffd400" : "#e53935";
@@ -337,7 +407,7 @@ function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo): stri
     "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${g.W}`, `PlayResY: ${g.H}`, "WrapStyle: 0", "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H64000000&,1,0,0,0,100,100,0,0,1,${g.outline},0,2,${g.capMarginH},${g.capMarginH},${g.capMarginV},1`,
+    `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H64000000&,1,0,0,0,100,100,0,0,1,${g.outline},0,${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
     "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", ...lines, "",
   ].join("\n");
 }
@@ -356,7 +426,8 @@ function wrapText(text: string, max: number): string {
 }
 
 // ------------------------------------------------------------------ one scene
-export type Prepared = { scene: Scene; voice: string; voiceSec: number; picture: string | null; emotePath: string };
+export type Prepared = { scene: Scene; voice: string; voiceSec: number; picture: string | null; still?: boolean; emotePath: string };
+export type Look = { dark: boolean; bgPath: string | null };
 
 // ------------------------------------------------------------------ graphics drawn by code (facts, numbers, lists)
 const PALETTE = ["0xe53935", "0x1e88e5", "0x43a047", "0xfb8c00", "0x8e24aa"];
@@ -448,17 +519,17 @@ async function graphicFilters(gr: Graphic, panel: { x: number; y: number; w: num
   return out;
 }
 
-export async function renderScene(i: number, p: Prepared, prev: Prepared | null, o: StoryOptions, g: Geo, dir: string): Promise<{ file: string; sec: number }> {
+export async function renderScene(i: number, p: Prepared, prev: Prepared | null, o: StoryOptions, g: Geo, dir: string, look: Look): Promise<{ file: string; sec: number }> {
   const { scene } = p;
   const sec = p.voiceSec + 0.2 + 0.35;
   const out = join(dir, `scene${i}.mp4`);
   const long = o.format === "long";
-  const dark = lum(o.bg) < 0.5;
+  const dark = look.dark;
   const ink = dark ? "0xffffff" : "0x111111";
 
   let layout: Visual = scene.visual;
   // If a picture could not be made, fall back to a graphic or text card from the same scene instead of an empty one.
-  if (layout === "photo" || layout === "ai") layout = p.picture ? "photo" : scene.graphic ? "graphic" : scene.text ? "card" : "character";
+  if (layout === "photo" || layout === "ai" || layout === "pixel" || layout === "shapes") layout = p.picture ? "photo" : scene.graphic ? "graphic" : scene.text ? "card" : "character";
   if (layout === "graphic" && !scene.graphic) layout = "character";
   if (layout === "card" && !scene.text) layout = "character";
 
@@ -467,10 +538,11 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
   if ((layout === "photo" || layout === "graphic") && long && side === "center") side = i % 2 ? "left" : "right";
   if (layout === "card" && side === "center") side = i % 2 ? "left" : "right";
 
-  const big = layout === "character" || layout === "card" ? (layout === "card" ? g.withPhoto : g.big) : g.withPhoto;
-  const bottom = layout === "character" ? g.bigBottom : g.bottom;
+  const big = layout === "character" ? g.big : g.withPhoto;
 
-  const inputs: string[] = ["-f", "lavfi", "-i", `color=c=${ffColor(o.bg)}:s=${g.W}x${g.H}:r=25:d=${sec.toFixed(2)}`];
+  const inputs: string[] = look.bgPath
+    ? ["-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", look.bgPath]
+    : ["-f", "lavfi", "-i", `color=c=${ffColor(o.bg)}:s=${g.W}x${g.H}:r=25:d=${sec.toFixed(2)}`];
   const chain: string[] = [];
   let cur = "[0:v]";
   let idx = 1;
@@ -483,9 +555,11 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
     const px = long ? (side === "left" ? g.W - 60 - ow : 60) : g.photo.x;
     const py = g.photo.y;
     inputs.push("-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", p.picture);
-    const prep = o.zoom
-      ? `scale=${iw * 2}:${ih * 2}:force_original_aspect_ratio=increase,crop=${iw * 2}:${ih * 2},zoompan=z='1+0.0005*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${iw}x${ih}:fps=25`
-      : `scale=${iw}:${ih}:force_original_aspect_ratio=increase,crop=${iw}:${ih}`;
+    // The picture is already a clean PNG of exactly the right size. The slow zoom is a gentle scale that is cropped back to the frame.
+    const prep =
+      o.zoom && !p.still
+        ? `scale=w='trunc(${iw}*(1+0.05*t/${sec.toFixed(2)})/2)*2':h='trunc(${ih}*(1+0.05*t/${sec.toFixed(2)})/2)*2':eval=frame,crop=${iw}:${ih}`
+        : `scale=${iw}:${ih}`;
     chain.push(
       `${cur}drawbox=x=${px + 10}:y=${py + 12}:w=${ow}:h=${oh}:color=black@0.20:t=fill,drawbox=x=${px + 5}:y=${py + 6}:w=${ow + 6}:h=${oh + 6}:color=black@0.12:t=fill[s${i}]`,
       `[${idx}:v]${prep},pad=${ow}:${oh}:14:14:white[ph]`,
@@ -508,10 +582,9 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
     const tf = join(dir, `card${i}.txt`);
     await writeFile(tf, wrapText(scene.text.toUpperCase(), long ? 15 : 11));
     const size = long ? 92 : 130;
-    chain.push(
-      `${cur}drawtext=textfile=${tf}${FONT ? `:fontfile=${FONT}` : ""}:fontcolor=${ink}:fontsize=${size}:line_spacing=24:` +
-        `x=${long ? (side === "left" ? "(w-text_w)/2+330" : "(w-text_w)/2-330") : "(w-text_w)/2"}:y=${long ? "(h-text_h)/2-110" : "(h-text_h)/2-400"}[b${i}]`
-    );
+    const cx = long ? (side === "left" ? 1260 : 660) : g.W / 2;
+    const cy = long ? 440 : 480;
+    chain.push(`${cur}drawtext=textfile=${tf}${FONT ? `:fontfile=${FONT}` : ""}:fontcolor=${ink}:fontsize=${size}:line_spacing=24:x=${cx}-text_w/2:y=${cy}-text_h/2[b${i}]`);
     cur = `[b${i}]`;
   }
 
@@ -522,13 +595,13 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
   let xe: string, ye: string;
   if (side === "left") {
     xe = `${g.margin}-420*${slide}`;
-    ye = `${bottom}-h`;
+    ye = `H-h*${(1 - HIDE).toFixed(2)}`;
   } else if (side === "right") {
     xe = `W-w-${g.margin}+420*${slide}`;
-    ye = `${bottom}-h`;
+    ye = `H-h*${(1 - HIDE).toFixed(2)}`;
   } else {
     xe = `(W-w)/2`;
-    ye = `${bottom}-h+260*${slide}`;
+    ye = `H-h*${(1 - HIDE).toFixed(2)}+260*${slide}`;
   }
   chain.push(
     `[${emoteIdx}:v]format=rgba,scale=${big.w}:${big.h}:force_original_aspect_ratio=decrease[e${i}]`,
@@ -540,7 +613,11 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
   if (o.transition === "fade") tail.push(`fade=t=in:st=0:d=0.15`, `fade=t=out:st=${(sec - 0.15).toFixed(2)}:d=0.15`);
   if (o.captions !== "none") {
     const ass = join(dir, `cap${i}.ass`);
-    await writeFile(ass, sceneAss(scene.narration, p.voiceSec, o, g));
+    const alone = layout === "character";
+    const place = long
+      ? { top: alone ? g.capTopBig : null, left: !alone && side === "left" ? 780 : g.capMarginH, right: !alone && side === "right" ? 780 : g.capMarginH }
+      : { top: alone ? g.capTopBig : g.capTopPhoto, left: g.capMarginH, right: g.capMarginH };
+    await writeFile(ass, sceneAss(scene.narration, p.voiceSec, o, g, dark, place));
     tail.push(`subtitles=${ass}${existsSync(FONTS_DIR) ? `:fontsdir=${FONTS_DIR}` : ""}`);
   }
   tail.push("format=yuv420p");
@@ -558,7 +635,7 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
 }
 
 // ------------------------------------------------------------------ thumbnail
-export async function storyThumb(dir: string, title: string, emotePath: string, bg: string): Promise<string | null> {
+export async function storyThumb(dir: string, title: string, emotePath: string, bg: string, bgPath: string | null = null): Promise<string | null> {
   try {
     const tf = join(dir, "sthumb.txt");
     const words = title.replace(/[<>"']/g, "").toUpperCase().split(/\s+/).filter(Boolean);
@@ -575,9 +652,10 @@ export async function storyThumb(dir: string, title: string, emotePath: string, 
     await writeFile(tf, lines.join("\n"));
     const out = join(dir, "sthumb.jpg");
     await run("ffmpeg", [
-      "-y", "-f", "lavfi", "-i", `color=c=${ffColor(bg)}:s=1280x720`, "-i", emotePath,
+      "-y", ...(bgPath ? ["-i", bgPath] : ["-f", "lavfi", "-i", `color=c=${ffColor(bg)}:s=1280x720`]), "-i", emotePath,
       "-filter_complex",
-      `[1:v]format=rgba,scale=620:680:force_original_aspect_ratio=decrease[e];[0:v][e]overlay=W-w-40:H-h-10,` +
+      `${bgPath ? "[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720[bg];" : "[0:v]null[bg];"}` +
+        `[1:v]format=rgba,scale=620:760:force_original_aspect_ratio=decrease[e];[bg][e]overlay=W-w-40:H-h*0.88,` +
         `drawtext=textfile=${tf}${FONT ? `:fontfile=${FONT}` : ""}:fontsize=100:fontcolor=0xFFD400:borderw=10:bordercolor=black:line_spacing=14:x=60:y=(h-text_h)/2,format=yuv420p[v]`,
       "-map", "[v]", "-frames:v", "1", "-q:v", "4", out,
     ]);
@@ -586,6 +664,29 @@ export async function storyThumb(dir: string, title: string, emotePath: string, 
     console.log(`Thumbnail skipped: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
     return null;
   }
+}
+
+// The background: the person's own photo, or a decorated one drawn in code.
+async function prepareLook(db: Db, video: StoryVideo, o: StoryOptions, g: Geo, dir: string): Promise<Look> {
+  try {
+    if (o.bgImage) {
+      const { data: row } = await db.from("backgrounds").select("path").eq("id", o.bgImage).eq("user_id", video.user_id).maybeSingle();
+      if (row) {
+        const src = join(dir, "bg-src");
+        await download(db.storage.from("characters").getPublicUrl(row.path as string).data.publicUrl, src);
+        const r = await fitBackgroundPhoto(dir, src, g.W, g.H);
+        return { dark: r.dark, bgPath: r.path };
+      }
+    }
+    const style = (o.bgStyle ?? "shapes") as BgStyle;
+    if (style !== "plain") {
+      const r = await makeBackground(dir, o.bg, style, g.W, g.H, video.id);
+      return { dark: r.dark, bgPath: r.path };
+    }
+  } catch (e) {
+    console.log(`Background skipped: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+  }
+  return { dark: lum(o.bg) < 0.5, bgPath: null };
 }
 
 // ------------------------------------------------------------------ whole video
@@ -631,7 +732,17 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const trends = !video.prompt && o.viral !== false ? await fetchTrends().catch(() => [] as string[]) : [];
       if (trends.length) console.log(`[video ${video.id}] ${trends.length} trending topics found`);
       const info: EmoteInfo[] = emotes.map((e) => ({ name: e.name, description: e.description ?? "" }));
-      plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends);
+      const { data: pastRows } = await db.from("videos").select("title").eq("user_id", video.user_id).neq("id", video.id).not("title", "is", null).order("created_at", { ascending: false }).limit(80);
+      const history = ((pastRows ?? []) as { title: string | null }[]).map((r) => r.title ?? "").filter(Boolean);
+      let note = "";
+      plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
+      for (let again = 0; again < 2; again++) {
+        const twin = history.find((h) => tooSimilar(plan.title, h));
+        if (!twin) break;
+        console.log(`[video ${video.id}] "${plan.title}" is too close to "${twin}", writing another`);
+        note = ` Your last attempt, "${plan.title}", was too close to the existing video "${twin}". Pick a completely different topic.`;
+        plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
+      }
       await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";
@@ -668,12 +779,22 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       // Pictures (a limited number of free AI pictures, so long videos finish).
       const state = { ai: wide ? 45 : 14 };
       const pictures = await mapLimit(scenes, 2, async (s, i) => {
-        if (s.visual !== "photo" && s.visual !== "ai") return null;
+        if (s.art && (s.visual === "pixel" || s.visual === "shapes")) {
+          try {
+            const f = join(dir, `code${i}.png`);
+            await renderCodeArt(s.art, g.photo.w, g.photo.h, f);
+            return f;
+          } catch (e) {
+            console.log(`Code picture failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+            return null;
+          }
+        }
+        if ((s.visual !== "photo" && s.visual !== "ai") || o.pictures === "code") return null;
         const buf = await fetchPicture(s, cfg, wide, state, o.pictures ?? "ai");
         if (!buf) return null;
-        const f = join(dir, `pic${i}.img`);
-        await writeFile(f, buf);
-        return f;
+        const raw = join(dir, `pic${i}.img`);
+        await writeFile(raw, buf);
+        return normalizePicture(raw, join(dir, `pic${i}.png`), g.photo.w, g.photo.h);
       });
 
       step = "voicing";
@@ -688,11 +809,12 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       await setStatus(db, video.id, "rendering");
       const prepared: Prepared[] = [];
       for (let i = 0; i < scenes.length; i++) {
-        prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], emotePath: await emoteFor(scenes[i].emote) });
+        prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
       }
+      const look = await prepareLook(db, video, o, g, dir);
       const rendered: { file: string; sec: number }[] = [];
       for (let i = 0; i < prepared.length; i++) {
-        rendered.push(await renderScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir));
+        rendered.push(await renderScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir, look));
         if (i % 10 === 9) await setStatus(db, video.id, "rendering");
       }
 
@@ -777,7 +899,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     if (wide && prefs.autoThumbnail !== false) {
       // Long videos get a character thumbnail (YouTube ignores thumbnails on Shorts).
       const emotePath = await emoteFor(plan.scenes.find((s) => /shock|surpris|wow|excit/.test(s.emote))?.emote ?? plan.scenes[0].emote);
-      const thumb = await storyThumb(dir, plan.title, emotePath, o.bg);
+      const thumb = await storyThumb(dir, plan.title, emotePath, o.bg, existsSync(join(dir, "bg.png")) ? join(dir, "bg.png") : null);
       if (thumb) await youtubeThumbnailFile(token, ytId, thumb).catch(() => undefined);
     }
 

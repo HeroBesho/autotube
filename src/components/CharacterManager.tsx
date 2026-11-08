@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { cutout } from "@/lib/cutout";
+import { cleanCanvas, cutout } from "@/lib/cutout";
 
 type Emote = { id: string; name: string; url: string; description: string };
 type Track = { id: string; name: string };
@@ -11,7 +11,9 @@ type Draft = { key: string; file: File; name: string; description: string; url: 
 
 const CHECKER = "repeating-conic-gradient(#d9d9d9 0% 25%, #f5f5f5 0% 50%) 50% / 16px 16px";
 
-export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; tracks: Track[] }) {
+type Background = { id: string; name: string; url: string };
+
+export default function CharacterManager({ emotes, tracks, backgrounds }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[] }) {
   const router = useRouter();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [tol, setTol] = useState(28);
@@ -20,6 +22,8 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
   const [trackMsg, setTrackMsg] = useState("");
   const [trackBusy, setTrackBusy] = useState(false);
   const trackName = useRef<HTMLInputElement>(null);
+  const [bgMsg, setBgMsg] = useState("");
+  const [bgBusy, setBgBusy] = useState(false);
 
   async function build(files: File[], tolerance: number, keep?: Draft[]) {
     const out: Draft[] = [];
@@ -86,6 +90,40 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
     if (!res.ok) setMsg((await res.json().catch(() => ({}))).error ?? "Could not save the note.");
   }
 
+  // Cleans stray lines and specks out of emotes saved earlier, and replaces the picture.
+  async function cleanEmotes(list: Emote[]) {
+    setBusy(true);
+    setMsg("");
+    let done = 0;
+    for (const e of list) {
+      try {
+        const img = await new Promise<HTMLImageElement>((ok, bad) => {
+          const i = new Image();
+          i.crossOrigin = "anonymous";
+          i.onload = () => ok(i);
+          i.onerror = () => bad(new Error("load"));
+          i.src = `${e.url}?v=${Date.now()}`;
+        });
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        c.getContext("2d")!.drawImage(img, 0, 0);
+        const cleaned = cleanCanvas(c);
+        const blob: Blob | null = await new Promise((r) => cleaned.toBlob(r, "image/png"));
+        if (!blob) continue;
+        const form = new FormData();
+        form.append("image", blob, "emote.png");
+        const res = await fetch(`/api/emotes/${e.id}`, { method: "PUT", body: form });
+        if (res.ok) done++;
+      } catch {
+        /* skipped: this one could not be read */
+      }
+    }
+    setBusy(false);
+    setMsg(done ? `Cleaned ${done} emote${done > 1 ? "s" : ""}.` : "Nothing could be cleaned.");
+    router.refresh();
+  }
+
   async function removeEmote(id: string) {
     await fetch(`/api/emotes/${id}`, { method: "DELETE" });
     router.refresh();
@@ -113,6 +151,45 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
       setTrackMsg(e instanceof Error ? e.message : "Could not add the track.");
     }
     setTrackBusy(false);
+  }
+
+  // Shrinks a background photo to a JPEG that fits the video, then saves it.
+  async function addBackground(file: File | null) {
+    if (!file) return;
+    setBgMsg("");
+    setBgBusy(true);
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((ok, bad) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = () => bad(new Error("That image could not be read."));
+        i.src = url;
+      });
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k);
+      c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      const blob: Blob | null = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+      if (!blob) throw new Error("That image could not be saved.");
+      const form = new FormData();
+      form.append("name", file.name.replace(/\.[^.]+$/, ""));
+      form.append("image", blob, "background.jpg");
+      const res = await fetch("/api/backgrounds", { method: "POST", body: form });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Could not save the background.");
+      setBgMsg("Background added.");
+      router.refresh();
+    } catch (e) {
+      setBgMsg(e instanceof Error ? e.message : "Could not add the background.");
+    }
+    setBgBusy(false);
+  }
+
+  async function removeBackground(id: string) {
+    await fetch(`/api/backgrounds/${id}`, { method: "DELETE" });
+    router.refresh();
   }
 
   async function removeTrack(id: string) {
@@ -147,12 +224,20 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
                   onBlur={(ev) => ev.target.value.trim() !== e.description && saveDescription(e.id, ev.target.value)}
                   className="field mt-1 w-full resize-none text-xs"
                 />
+                <button onClick={() => cleanEmotes([e])} disabled={busy} className="mr-3 text-xs underline underline-offset-2">
+                  Clean up
+                </button>
                 <button onClick={() => removeEmote(e.id)} className="text-xs text-live underline underline-offset-2">
                   Delete
                 </button>
               </li>
             ))}
           </ul>
+        )}
+        {emotes.length > 1 && (
+          <button onClick={() => cleanEmotes(emotes)} disabled={busy} className="btn-ghost mt-3">
+            Clean up all emotes (removes stray lines and specks)
+          </button>
         )}
 
         <div className="mt-5 rounded-xl border border-dashed border-ink-line p-4">
@@ -205,6 +290,27 @@ export default function CharacterManager({ emotes, tracks }: { emotes: Emote[]; 
           )}
           {msg && <p role="status" className="mt-3 text-sm text-paper/85">{msg}</p>}
         </div>
+      </section>
+
+      <section className="panel p-6">
+        <h2 className="font-display text-xl font-bold tracking-tight">Your backgrounds</h2>
+        <p className="mt-1 max-w-[62ch] text-sm text-mist">Upload a photo or picture to use as the background of your videos. Pick it on the Story tab.</p>
+        {backgrounds.length > 0 && (
+          <ul className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4">
+            {backgrounds.map((b) => (
+              <li key={b.id} className="rounded-xl border border-ink-line p-2 text-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={b.url} alt={b.name} className="h-24 w-full rounded-lg object-cover" />
+                <p className="mt-1 truncate text-xs font-semibold">{b.name}</p>
+                <button onClick={() => removeBackground(b.id)} className="text-xs text-live underline underline-offset-2">
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <input type="file" accept="image/*" disabled={bgBusy} onChange={(e) => addBackground(e.target.files?.[0] ?? null)} className="field mt-4 w-full max-w-md" />
+        {bgMsg && <p role="status" className="mt-2 text-sm text-paper/85">{bgMsg}</p>}
       </section>
 
       <section className="panel p-6">

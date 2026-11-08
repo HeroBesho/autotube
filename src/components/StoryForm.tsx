@@ -7,6 +7,16 @@ import { LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } fro
 
 type Emote = { id: string; name: string; url: string; description?: string };
 type Track = { id: string; name: string };
+type Background = { id: string; name: string; url: string };
+type BgStyle = "plain" | "gradient" | "dots" | "shapes" | "rays" | "grid";
+const BG_STYLES: { id: BgStyle; label: string }[] = [
+  { id: "shapes", label: "Soft shapes" },
+  { id: "gradient", label: "Gradient" },
+  { id: "dots", label: "Dots" },
+  { id: "rays", label: "Rays" },
+  { id: "grid", label: "Grid paper" },
+  { id: "plain", label: "Plain colour" },
+];
 
 const SWATCHES = ["#ffffff", "#f4f1ea", "#fff3b0", "#cfe8ff", "#1b1f3b", "#0b0b0b", "#ffd6e0", "#d4f5dd"];
 const lum = (hex: string) => {
@@ -26,7 +36,7 @@ function Radio<T extends string | number>({ name, value, cur, set, children }: {
   );
 }
 
-export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; tracks: Track[]; ready: boolean }) {
+export default function StoryForm({ emotes, tracks, backgrounds, ready }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean }) {
   const router = useRouter();
   const [format, setFormat] = useState<"short" | "long">("short");
   const [durationSec, setDuration] = useState(30);
@@ -40,7 +50,9 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
   const [transition, setTransition] = useState<"cut" | "fade">("cut");
   const [zoom, setZoom] = useState(true);
   const [moveCharacter, setMove] = useState(true);
-  const [pictures, setPictures] = useState<"ai" | "stock" | "mix">("ai");
+  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code">("ai");
+  const [bgStyle, setBgStyle] = useState<BgStyle>("shapes");
+  const [bgImage, setBgImage] = useState<string>("");
   const [viral, setViral] = useState(true);
   const [ideas, setIdeas] = useState<{ topic: string; angle: string; category: string }[]>([]);
   const [ideaBusy, setIdeaBusy] = useState(false);
@@ -93,13 +105,27 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
     g.fillRect(0, 0, W, H);
     const dark = lum(bg) < 0.5;
     const ink = dark ? "#fff" : "#111";
-    const draw = (img?: HTMLImageElement) => {
+    const bgPhoto = backgrounds.find((x) => x.id === bgImage);
+    const draw = (img?: HTMLImageElement, back?: HTMLImageElement) => {
       g.fillStyle = bg;
       g.fillRect(0, 0, W, H);
+      if (back) {
+        const k = Math.max(W / back.naturalWidth, H / back.naturalHeight);
+        g.drawImage(back, (W - back.naturalWidth * k) / 2, (H - back.naturalHeight * k) / 2, back.naturalWidth * k, back.naturalHeight * k);
+      } else if (bgStyle !== "plain") {
+        const lg = g.createLinearGradient(0, 0, 0, H);
+        lg.addColorStop(0, dark ? "#ffffff22" : "#ffffff99");
+        lg.addColorStop(1, dark ? "#00000066" : "#00000014");
+        g.fillStyle = lg;
+        g.fillRect(0, 0, W, H);
+        g.fillStyle = dark ? "#ffffff14" : "#00000010";
+        if (bgStyle === "dots" || bgStyle === "grid") for (let y = 10; y < H; y += 26) for (let x = 10; x < W; x += 26) g.fillRect(x, y, 3, 3);
+        else for (const [cx, cy, r] of [[W * 0.15, H * 0.2, 40], [W * 0.85, H * 0.45, 55], [W * 0.3, H * 0.7, 35], [W * 0.75, H * 0.85, 45]]) { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); }
+      }
       const pw = vertical ? W - 24 : 360;
-      const ph = vertical ? 300 : 230;
+      const ph = vertical ? 250 : 230;
       const px = vertical ? 12 : side === "right" ? 24 : W - 24 - pw;
-      const py = vertical ? 40 : 40;
+      const py = 30;
       g.fillStyle = "rgba(0,0,0,.18)";
       g.fillRect(px + 4, py + 6, pw + 10, ph + 10);
       g.fillStyle = "#fff";
@@ -112,17 +138,17 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
       g.fillStyle = "rgba(255,255,255,.85)";
       g.font = "bold 14px system-ui";
       g.textAlign = "center";
-      g.fillText("PHOTO OR AI IMAGE", px + 5 + pw / 2, py + 5 + ph / 2);
+      g.fillText("PICTURE", px + 5 + pw / 2, py + 5 + ph / 2);
       if (img) {
-        const maxH = vertical ? 250 : 270;
-        const maxW = vertical ? 150 : 200;
+        // The character stands on the bottom edge of the video; its lower part is cut off.
+        const maxW = vertical ? 200 : 190;
+        const maxH = vertical ? 260 : 300;
         const k = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
         const w = img.naturalWidth * k;
         const h = img.naturalHeight * k;
-        const x = vertical ? (side === "right" ? W - 12 - w : 12) : side === "right" ? W - 24 - w : 24;
-        g.drawImage(img, x, (vertical ? 40 + ph + 12 + (250 - h) : H - 70 - h), w, h);
+        const x = vertical ? (side === "right" ? W - 14 - w : 14) : side === "right" ? W - 20 - w : 20;
+        g.drawImage(img, x, H - h * 0.86, w, h);
       }
-      g.textAlign = "center";
       g.font = `bold ${vertical ? 17 : 15}px system-ui`;
       const hi = dark ? "#ffd400" : "#e53935";
       const words = ["Games", "load", "in", "the", "background"];
@@ -131,18 +157,21 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
       g.textAlign = "left";
       words.forEach((w, i) => {
         g.fillStyle = i === 2 && captions === "highlight" ? hi : ink;
-        g.fillText(w, x, H - 28);
+        g.fillText(w, x, vertical ? py + ph + 44 : H - 28);
         x += g.measureText(w + " ").width;
       });
     };
     draw();
+    const load = (url: string) =>
+      new Promise<HTMLImageElement | undefined>((ok) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = () => ok(undefined);
+        i.src = url;
+      });
     const e = emotes.find((x) => x.id === emoteId);
-    if (e) {
-      const img = new Image();
-      img.onload = () => draw(img);
-      img.src = e.url;
-    }
-  }, [bg, side, emoteId, format, emotes, captions]);
+    Promise.all([e ? load(e.url) : Promise.resolve(undefined), bgPhoto ? load(bgPhoto.url) : Promise.resolve(undefined)]).then(([img, back]) => draw(img, back));
+  }, [bg, side, emoteId, format, emotes, captions, bgStyle, bgImage, backgrounds]);
 
   function toggle(cat: string) {
     setCategories((c) => (c.includes(cat) ? c.filter((x) => x !== cat) : [...c, cat]));
@@ -171,7 +200,7 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
       const res = await fetch("/api/story/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral }),
+        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral, bgStyle, bgImage: bgImage || null }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
@@ -291,16 +320,45 @@ export default function StoryForm({ emotes, tracks, ready }: { emotes: Emote[]; 
             ))}
             <input id="bg" type="color" value={bg} onChange={(e) => setBg(e.target.value)} className="h-8 w-12 cursor-pointer rounded border border-ink-line bg-transparent" />
           </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="bgstyle" className="mb-1 block text-xs font-medium">Background style</label>
+              <select id="bgstyle" value={bgStyle} disabled={Boolean(bgImage)} onChange={(e) => setBgStyle(e.target.value as BgStyle)} className="field">
+                {BG_STYLES.map((b) => (
+                  <option key={b.id} value={b.id}>{b.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="bgimg" className="mb-1 block text-xs font-medium">Or use my own photo</label>
+              <select id="bgimg" value={bgImage} onChange={(e) => setBgImage(e.target.value)} className="field">
+                <option value="">No, use the colour and style</option>
+                {backgrounds.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+              {backgrounds.length === 0 && (
+                <p className="mt-1 text-xs text-mist">
+                  Add photos on the <Link href="/studio/character" className="underline underline-offset-2">Character tab</Link>.
+                </p>
+              )}
+            </div>
+          </div>
         </div>
 
         <fieldset>
           <legend className="mb-1.5 text-sm font-medium">Pictures</legend>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Radio name="pic" value="ai" cur={pictures} set={setPictures}>AI-made pictures</Radio>
             <Radio name="pic" value="mix" cur={pictures} set={setPictures}>AI + stock photos</Radio>
+            <Radio name="pic" value="code" cur={pictures} set={setPictures}>Pixel art + shapes</Radio>
             <Radio name="pic" value="stock" cur={pictures} set={setPictures}>Stock photos</Radio>
           </div>
-          <p className="mt-1 text-xs text-mist">Facts, numbers and lists are drawn as clean graphics by the site itself.</p>
+          <p className="mt-1 text-xs text-mist">
+            {pictures === "code"
+              ? "Every picture is drawn by the site itself in code: retro pixel scenes and simple shapes. Free, instant and never fails."
+              : "Facts, numbers and lists are drawn as clean graphics by the site itself."}
+          </p>
         </fieldset>
 
         <div className="grid gap-5 sm:grid-cols-2">

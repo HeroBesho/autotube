@@ -5,9 +5,10 @@ import CharacterManager from "@/components/CharacterManager";
 export default async function CharacterPage() {
   const profile = (await getCurrentProfile())!;
   const db = createAdminClient();
-  const [em0, mu] = await Promise.all([
+  const [em0, mu, bgRows] = await Promise.all([
     db.from("emotes").select("id,name,path,description").eq("user_id", profile.id).order("created_at"),
     db.from("music_tracks").select("id,name").eq("user_id", profile.id).order("created_at"),
+    db.from("backgrounds").select("id,name,path").eq("user_id", profile.id).order("created_at"),
   ]);
   // Works before update-8 has been run too (no notes yet).
   const em = em0.error ? await db.from("emotes").select("id,name,path").eq("user_id", profile.id).order("created_at") : em0;
@@ -17,6 +18,7 @@ export default async function CharacterPage() {
     description: e.description ?? "",
     url: db.storage.from("characters").getPublicUrl(e.path).data.publicUrl,
   }));
+  const backgrounds = ((bgRows.data ?? []) as { id: string; name: string; path: string }[]).map((b) => ({ id: b.id, name: b.name, url: db.storage.from("characters").getPublicUrl(b.path).data.publicUrl }));
   const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
 
   return (
@@ -24,7 +26,7 @@ export default async function CharacterPage() {
       <h1 className="font-display text-2xl font-bold tracking-tight">Your character</h1>
       <p className="mt-2 max-w-[62ch] text-sm text-mist">Upload your emotes and music once. Character Story videos use them every time.</p>
       <div className="mt-6">
-        <CharacterManager emotes={emotes} tracks={tracks} />
+        <CharacterManager emotes={emotes} tracks={tracks} backgrounds={backgrounds} />
       </div>
     </div>
   );

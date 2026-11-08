@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { askJson, writersFor } from "@/lib/script-llm";
 import { fetchTrends } from "@/lib/trends";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 40;
 
@@ -21,11 +22,14 @@ export async function POST(req: Request) {
   const writers = await writersFor(auth.profile.id);
   if (writers.length === 0) return NextResponse.json({ error: "Add a script writer key on the API keys tab first." }, { status: 400 });
 
+  const { data: past } = await createAdminClient().from("videos").select("title").eq("user_id", auth.profile.id).not("title", "is", null).order("created_at", { ascending: false }).limit(60);
+  const made = ((past ?? []) as { title: string | null }[]).map((r) => r.title ?? "").filter(Boolean);
   const cats = parsed.data.categories;
   const out = await askJson<{ ideas?: { topic?: string; angle?: string; category?: string }[] }>(
     writers,
     `You find viral video topics for a YouTube channel. From the trending list, choose up to 8 that would make a great ${parsed.data.format === "long" ? "long documentary-style" : "short"} video. ` +
       `${cats.length ? `Prefer topics that fit these categories: ${cats.join("; ")}.` : "Any family-friendly category is fine."} ` +
+      (made.length ? `Videos already made, so do not suggest these again: ${made.join(" | ")}. ` : "") +
       "You may connect a trend to a broader evergreen angle (for example a trending car to the history of that car). Skip politics, wars, tragedies, deaths, celebrity gossip and adult topics. " +
       'Return JSON: {"ideas":[{"topic": string (a clear video idea, max 120 chars), "angle": string (one sentence hook), "category": string}]}.',
     `Trending now: ${trends.join(" | ")}`
