@@ -23,3 +23,18 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (error) return NextResponse.json({ error: "Run supabase/update-8-emote-descriptions.sql in Supabase first." }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
+
+// Replaces the picture of an emote (used by the "Clean up" button).
+export async function PUT(req: Request, { params }: { params: { id: string } }) {
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const form = await req.formData().catch(() => null);
+  const file = form?.get("image");
+  if (!(file instanceof File) || file.type !== "image/png" || file.size > 2 * 1024 * 1024) return NextResponse.json({ error: "The emote must be a PNG under 2 MB." }, { status: 400 });
+  const db = createAdminClient();
+  const { data } = await db.from("emotes").select("path").eq("id", params.id).eq("user_id", auth.profile.id).maybeSingle();
+  if (!data) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  const up = await db.storage.from("characters").upload(data.path as string, Buffer.from(await file.arrayBuffer()), { contentType: "image/png", upsert: true, cacheControl: "0" });
+  if (up.error) return NextResponse.json({ error: "Could not save the image." }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}

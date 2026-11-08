@@ -6,10 +6,11 @@ import StoryForm from "@/components/StoryForm";
 export default async function StoryPage() {
   const profile = (await getCurrentProfile())!;
   const db = createAdminClient();
-  const [em, mu, status] = await Promise.all([
+  const [em, mu, status, bgRows] = await Promise.all([
     db.from("emotes").select("id,name,path").eq("user_id", profile.id).order("created_at"),
     db.from("music_tracks").select("id,name").eq("user_id", profile.id).order("created_at"),
     getKeyStatus(profile.id),
+    db.from("backgrounds").select("id,name,path").eq("user_id", profile.id).order("created_at"),
   ]);
   const emotes = (em.data ?? []).map((e) => ({
     id: e.id as string,
@@ -17,6 +18,7 @@ export default async function StoryPage() {
     description: "",
     url: db.storage.from("characters").getPublicUrl(e.path as string).data.publicUrl,
   }));
+  const backgrounds = ((bgRows.data ?? []) as { id: string; name: string; path: string }[]).map((b) => ({ id: b.id, name: b.name, url: db.storage.from("characters").getPublicUrl(b.path).data.publicUrl }));
   const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
 
   return (
@@ -26,7 +28,7 @@ export default async function StoryPage() {
         Your character tells the story on a plain background, with photos or AI pictures, voice, music and sound effects. Shorts and long videos.
       </p>
       <div className="mt-6">
-        <StoryForm emotes={emotes} tracks={tracks} ready={missingKeys(status).length === 0} />
+        <StoryForm emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} />
       </div>
     </div>
   );

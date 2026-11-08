@@ -54,3 +54,12 @@ Run `supabase/update-7-character-story.sql` once in the Supabase SQL editor. The
 
 ### Update 8
 Run `supabase/update-8-emote-descriptions.sql` once. Then write a short note under each emote on the Character tab (when to use it). Story videos now use AI-made pictures by default, draw facts and numbers as code graphics, check every emote against its line, offer many more categories, and can pick a trending topic.
+
+### Update 9
+Run `supabase/update-9-backgrounds.sql` once (in the Supabase SQL editor), then copy the whole project over and push.
+- The AI no longer repeats ideas: it reads the titles of your earlier videos and re-plans if a new one is too close.
+- The character always stands on the bottom edge of the video, with the lower part cut off by the frame (no floating).
+- The emote for each line is picked in two careful passes (feeling first, then a review).
+- Backgrounds: shapes, pixels or plain, with scenery, or upload your own photo on the Character tab and choose it on the Story tab.
+- Press **Clean up all emotes** on the Character tab once: it removes stray lines left over from white-background removal (the cause of the black line).
+- New picture style **Pixel art + shapes**: pictures are drawn by the worker in code (retro sprites such as a plumber, mushroom, pipe, coin, rocket, castle, plus circles, rectangles and triangles). No AI needed, free and never fails.
