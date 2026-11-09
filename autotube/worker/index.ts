@@ -1,0 +1,209 @@
+import { randomUUID } from "crypto";
+import { createClient } from "@supabase/supabase-js";
+import { costFor } from "../src/lib/credits";
+import { storyCost, storyOptionsSchema } from "../src/lib/story";
+import { missingSetup } from "../src/lib/slots";
+import { processVideo, type Db } from "./pipeline";
+import { processStory } from "./story";
+
+// Long-running process. Run it on a server that stays on (see README): `npm run worker`.
+// It does three things on a loop: start autopilot videos, pick up queued videos, clean up stuck ones.
+
+const POLL_MS = Number(process.env.WORKER_POLL_SECONDS || 10) * 1000;
+const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY || 2);
+const STUCK_MINUTES = 90;
+
+const db: Db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+let running = 0;
+let busyAt = Date.now(); // last time there was something to do
+
+async function claimNext(): Promise<Parameters<typeof processVideo>[1] | null> {
+  const base = "id,user_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url";
+  const query = (cols: string) => db.from("videos").select(cols).eq("status", "queued").order("created_at", { ascending: true }).limit(1);
+  // The retry columns come from update-6-retry.sql. Until it is run, the worker still works without them.
+  let { data, error } = await query(`${base},plan,render_path,mode,story`);
+  if (error) ({ data, error } = await query(`${base},plan,render_path`));
+  if (error) ({ data, error } = await query(base));
+  if (error) {
+    console.error("Cannot read the videos table. Check NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:", error.message);
+    return null;
+  }
+  const next = (data as unknown as Parameters<typeof processVideo>[1][] | null)?.[0];
+  if (!next) return null;
+  console.log("Picked up video", next.id);
+
+  // Only one worker wins this update, so a video is never processed twice.
+  const { data: claimed } = await db
+    .from("videos")
+    .update({ status: "writing", updated_at: new Date().toISOString() })
+    .eq("id", next.id)
+    .eq("status", "queued")
+    .select("id");
+  return claimed && claimed.length ? next : null;
+}
+
+async function pickUpJobs() {
+  while (running < CONCURRENCY) {
+    const job = await claimNext();
+    if (!job) return;
+    busyAt = Date.now();
+    running++;
+    const story = (job as unknown as { mode?: string }).mode === "story";
+    (story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : processVideo(db, job))
+      .catch((e) => console.error("processVideo crashed", e))
+      .finally(() => {
+        running--;
+      });
+  }
+}
+
+async function runAutopilot() {
+  const nowIso = new Date().toISOString();
+  const { data: due } = await db
+    .from("profiles")
+    .select("id,autopilot_every_hours,next_run_at,preferences")
+    .eq("autopilot_enabled", true)
+    .or(`next_run_at.is.null,next_run_at.lte.${nowIso}`)
+    .limit(50);
+
+  for (const u of due ?? []) {
+    const nextRun = new Date(Date.now() + u.autopilot_every_hours * 3600 * 1000).toISOString();
+    const prefs = (u.preferences ?? {}) as { topic?: string; category?: string | null; duration?: number; series?: boolean; autopilotMode?: string; lastStory?: unknown };
+
+    // Tells the person (on the Studio tab) what autopilot did last, so it never fails silently.
+    const note = async (text: string, extra: Record<string, unknown> = {}) => {
+      await db.from("profiles").update({ preferences: { ...prefs, autopilotNote: { text, at: new Date().toISOString() } }, ...extra }).eq("id", u.id);
+    };
+
+    // Reserve this run first so two workers can't both start a video for the same person.
+    let reserve = db.from("profiles").update({ next_run_at: nextRun }).eq("id", u.id);
+    reserve = u.next_run_at ? reserve.eq("next_run_at", u.next_run_at) : reserve.is("next_run_at", null);
+    const { data: reserved } = await reserve.select("id");
+    if (!reserved?.length) continue;
+    busyAt = Date.now();
+
+    const { data: keyRows } = await db.from("api_keys").select("provider").eq("user_id", u.id);
+    const have = new Set((keyRows ?? []).map((k) => k.provider as string));
+    const missing = missingSetup(have);
+    if (missing.length) {
+      await note(`Skipped: add these on the API keys tab first: ${missing.join(", ")}.`);
+      continue;
+    }
+
+    let error: { message: string } | null = null;
+    if (prefs.autopilotMode === "story") {
+      const parsed = storyOptionsSchema.safeParse(prefs.lastStory);
+      if (!parsed.success) {
+        await note("Skipped: make one Character Story video first so autopilot knows your settings.");
+        continue;
+      }
+      const o = { ...parsed.data, topic: prefs.topic || parsed.data.topic };
+      ({ error } = await db.rpc("create_story_job", {
+        p_user: u.id,
+        p_prompt: o.topic,
+        p_category: o.categories.length === 1 ? o.categories[0] : null,
+        p_duration: o.durationSec,
+        p_cost: storyCost(o),
+        p_story: o,
+      }));
+    } else {
+      const duration = [15, 30, 60].includes(Number(prefs.duration)) ? Number(prefs.duration) : 30;
+      let seriesId: string | null = null;
+      if (prefs.series) {
+        const { data: last } = await db
+          .from("videos")
+          .select("series_id")
+          .eq("user_id", u.id)
+          .eq("is_series", true)
+          .not("series_id", "is", null)
+          .order("created_at", { ascending: false })
+          .limit(1);
+        seriesId = (last?.[0]?.series_id as string | undefined) ?? randomUUID();
+      }
+      ({ error } = await db.rpc("create_video_job", {
+        p_user: u.id,
+        p_source: "auto",
+        p_prompt: prefs.topic ?? "",
+        p_category: prefs.category ?? null,
+        p_duration: duration,
+        p_is_series: Boolean(prefs.series),
+        p_series_id: seriesId,
+        p_thumbnail: null,
+        p_cost: costFor(duration),
+      }));
+    }
+
+    if (!error) {
+      await note("Started a new video.");
+    } else if (error.message.includes("NO_CREDITS") || error.message.includes("DAILY_LIMIT")) {
+      // Autopilot stays ON. It tries again after the credits or the daily limit come back.
+      const tomorrow = new Date();
+      tomorrow.setUTCHours(24, 5, 0, 0);
+      await note(error.message.includes("NO_CREDITS") ? "Waiting: not enough credits right now. It tries again when they come back." : "Waiting: today's video limit is reached. It continues tomorrow.", {
+        next_run_at: tomorrow.toISOString(),
+      });
+    } else {
+      console.error("autopilot job failed for", u.id, error.message);
+      await note(`Could not start a video: ${error.message.slice(0, 120)}`);
+    }
+  }
+}
+
+async function failStuck() {
+  const cutoff = new Date(Date.now() - STUCK_MINUTES * 60 * 1000).toISOString();
+  const { data } = await db
+    .from("videos")
+    .select("id")
+    .in("status", ["writing", "safety", "rendering", "voicing", "uploading"])
+    .lt("updated_at", cutoff)
+    .limit(20);
+  for (const v of data ?? []) {
+    await db.rpc("fail_video", {
+      p_video: v.id,
+      p_status: "failed",
+      p_error: "This video took too long and was stopped. Your credits were returned.",
+    });
+  }
+}
+
+let lastCleanup = 0;
+
+async function tick() {
+  try {
+    await runAutopilot();
+    await pickUpJobs();
+    if (Date.now() - lastCleanup > 5 * 60 * 1000) {
+      lastCleanup = Date.now();
+      await failStuck();
+    }
+  } catch (e) {
+    console.error("worker tick failed", e);
+  }
+}
+
+// Free hosting mode: when WORKER_RUN_MINUTES is set (GitHub Actions), work for that long, finish what is running, then exit.
+const RUN_MS = Number(process.env.WORKER_RUN_MINUTES || 0) * 60 * 1000;
+// With WORKER_IDLE_EXIT the worker also stops early once nothing has been waiting for a minute, to save free minutes.
+const IDLE_EXIT = process.env.WORKER_IDLE_EXIT === "1";
+const startedAt = Date.now();
+
+console.log(`Worker started. Checking every ${POLL_MS / 1000}s, up to ${CONCURRENCY} videos at once.`);
+void tick();
+const timer = setInterval(async () => {
+  if (RUN_MS && Date.now() - startedAt > RUN_MS) {
+    clearInterval(timer);
+    console.log("Time is up, waiting for running videos to finish...");
+    while (running > 0) await new Promise((r) => setTimeout(r, 3000));
+    console.log("Done.");
+    process.exit(0);
+  }
+  await tick();
+  if (IDLE_EXIT && running === 0 && Date.now() - busyAt > 60 * 1000) {
+    clearInterval(timer);
+    console.log("Nothing is waiting, stopping early. The next run starts on the schedule.");
+    process.exit(0);
+  }
+}, POLL_MS);
