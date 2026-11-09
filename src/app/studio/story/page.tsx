@@ -12,7 +12,8 @@ export default async function StoryPage() {
     getKeyStatus(profile.id),
     db.from("backgrounds").select("id,name,path").eq("user_id", profile.id).order("created_at"),
   ]);
-  const emotes = (em.data ?? []).map((e) => ({
+  const hasModel = (em.data ?? []).some((e) => e.name === "__model");
+  const emotes = (em.data ?? []).filter((e) => e.name !== "__model").map((e) => ({
     id: e.id as string,
     name: e.name as string,
     description: "",
@@ -28,7 +29,7 @@ export default async function StoryPage() {
         Your character tells the story on a plain background, with photos or AI pictures, voice, music and sound effects. Shorts and long videos.
       </p>
       <div className="mt-6">
-        <StoryForm emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} />
+        <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} />
       </div>
     </div>
   );

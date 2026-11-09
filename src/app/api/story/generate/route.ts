@@ -21,8 +21,13 @@ export async function POST(req: Request) {
   const o = parsed.data;
   const db = createAdminClient();
 
-  const { count } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id);
-  if (!count) return NextResponse.json({ error: "Upload at least one emote on the Character tab first." }, { status: 400 });
+  const { count: modelCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("name", "__model");
+  const { count: allCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id);
+  if (o.pictures === "animated") {
+    if (!modelCount) return NextResponse.json({ error: "Upload your full-body model on the Character tab first." }, { status: 400 });
+  } else if (!allCount || allCount - (modelCount ?? 0) <= 0) {
+    return NextResponse.json({ error: "Upload at least one emote on the Character tab first." }, { status: 400 });
+  }
 
   const missing = missingKeys(await getKeyStatus(auth.profile.id));
   if (missing.length) return NextResponse.json({ error: `Add these first on the API keys tab: ${missing.join(", ")}.`, missing }, { status: 400 });

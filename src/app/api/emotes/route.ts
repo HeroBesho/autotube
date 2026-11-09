@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 const MAX_EMOTES = 60;
 const MAX_BYTES = 2 * 1024 * 1024;
+const MODEL_BYTES = 5 * 1024 * 1024; // the full-body model is bigger than an emote
 
 // Saves one emote (a PNG with the white already removed in the browser) to the person's character.
 export async function POST(req: Request) {
@@ -15,9 +16,18 @@ export async function POST(req: Request) {
   const description = String(form?.get("description") ?? "").replace(/[<>]/g, "").trim().slice(0, 160);
   const file = form?.get("image");
   if (!name || !(file instanceof File)) return NextResponse.json({ error: "Give the emote a name and an image." }, { status: 400 });
-  if (file.type !== "image/png" || file.size > MAX_BYTES) return NextResponse.json({ error: "The emote must be a PNG under 2 MB." }, { status: 400 });
+  const isModel = name === "__model";
+  if (file.type !== "image/png" || file.size > (isModel ? MODEL_BYTES : MAX_BYTES)) return NextResponse.json({ error: `The ${isModel ? "model" : "emote"} must be a PNG under ${isModel ? 5 : 2} MB.` }, { status: 400 });
 
   const db = createAdminClient();
+  if (isModel) {
+    // only one model: the new one replaces the old
+    const { data: old } = await db.from("emotes").select("id,path").eq("user_id", auth.profile.id).eq("name", "__model");
+    for (const o of (old ?? []) as { id: string; path: string }[]) {
+      await db.storage.from("characters").remove([o.path]).catch(() => undefined);
+      await db.from("emotes").delete().eq("id", o.id);
+    }
+  }
   const { count } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id);
   if ((count ?? 0) >= MAX_EMOTES) return NextResponse.json({ error: `You can keep up to ${MAX_EMOTES} emotes.` }, { status: 400 });
 

@@ -7,7 +7,8 @@ import { SPRITES, PALETTE, SPRITE_NAMES } from "./sprites";
 
 const run = promisify(execFile);
 
-export type PixelItem = { sprite: string; x: number; y: number; scale: number; flip: boolean };
+export const MOVES = ["none", "walk", "jump", "bob", "fly", "slide"] as const;
+export type PixelItem = { sprite: string; x: number; y: number; scale: number; flip: boolean; move: (typeof MOVES)[number]; to: number; delay: number };
 export type PixelArt = { kind: "pixel"; sky: string; ground: string; items: PixelItem[]; custom: { name: string; rows: string[] }[]; seed: number };
 export type ShapeItem = { type: "circle" | "rect" | "tri" | "ellipse" | "line"; x: number; y: number; w: number; h: number; color: string; rotate: number };
 export type ShapeArt = { kind: "shapes"; bg: string; shapes: ShapeItem[] };
@@ -71,7 +72,9 @@ export function normCodeArt(raw: unknown, kind: "pixel" | "shapes", seedText: st
       name = ALIAS[name] ?? name;
       if (!known.has(name)) name = [...known].find((k) => name && (k.includes(name) || name.includes(k))) ?? "";
       if (!name) continue;
-      items.push({ sprite: name, x: num(o.x, 0, 100, 50), y: num(o.y, 0, 100, -1), scale: num(o.scale, 1, 2, 1) >= 1.5 ? 2 : 1, flip: o.flip === true });
+      const x = num(o.x, 0, 100, 50);
+      const move = MOVES.find((m) => m === String(o.move ?? "").toLowerCase()) ?? "none";
+      items.push({ sprite: name, x, y: num(o.y, 0, 100, -1), scale: num(o.scale, 1, 2, 1) >= 1.5 ? 2 : 1, flip: o.flip === true, move, to: num(o.to, 0, 100, x), delay: num(o.delay, 0, 20, 0) });
     }
     if (items.length === 0) return undefined;
     return { kind: "pixel", sky, ground, items, custom, seed: hash(seedText) };
@@ -97,6 +100,7 @@ function sprite(rows: string[]): Sprite {
   return { w: x1 - x0 + 1, h: y1 - y0 + 1, px: grid.slice(y0, y1 + 1).map((r) => r.slice(x0, x1 + 1)) };
 }
 
+export const GROUND_AT = 0.76;
 const SKY: Record<string, string[]> = {
   day: ["#5c94fc", "#6a9efc", "#78a8fc", "#86b2fd", "#94bcfd"],
   sunset: ["#4b2a6b", "#7b3a7e", "#b84a7a", "#f0705a", "#ffa550"],
@@ -114,7 +118,8 @@ const GROUND: Record<string, { top: string; top2: string; a: string; b: string }
   water: { top: "#6fd0ff", top2: "#2394d8", a: "#1a82c9", b: "#1470b7" },
 };
 
-export function pixelPixels(art: PixelArt, gw: number, gh: number): Uint8Array {
+// t = seconds into the scene, dur = length of the scene (both 0 for a still picture). Returns the grid and where the ground is.
+export function pixelPixels(art: PixelArt, gw: number, gh: number, t = 0, dur = 1, scroll = false): Uint8Array {
   const buf = new Uint8Array(gw * gh * 3);
   const set = (x: number, y: number, hex: string) => {
     if (x < 0 || y < 0 || x >= gw || y >= gh) return;
@@ -129,7 +134,10 @@ export function pixelPixels(art: PixelArt, gw: number, gh: number): Uint8Array {
   const bands = SKY[art.sky] ?? SKY.day;
   for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) set(x, y, bands[Math.min(4, Math.floor((y / gh) * 5))]);
   if (art.sky === "night" || art.sky === "space") {
-    for (let i = 0; i < Math.round(gw * gh * 0.012); i++) set(Math.floor(rnd() * gw), Math.floor(rnd() * gh * 0.8), rnd() < 0.2 ? "#ffd600" : "#ffffff");
+    for (let i = 0; i < Math.round(gw * gh * 0.012); i++) {
+      const sx = Math.floor(rnd() * gw), sy = Math.floor(rnd() * gh * 0.8), yel = rnd() < 0.2, ph = rnd() * 6;
+      if (Math.sin(t * 2.2 + ph) > -0.6) set(sx, sy, yel ? "#ffd600" : "#ffffff");
+    }
   }
   if (art.sky === "night") {
     const mx = Math.floor(gw * 0.8), my = Math.floor(gh * 0.2);
@@ -138,18 +146,23 @@ export function pixelPixels(art: PixelArt, gw: number, gh: number): Uint8Array {
 
   // ground
   const gd = GROUND[art.ground];
-  const groundTop = gd ? Math.floor(gh * 0.76) : gh;
+  const groundTop = gd ? Math.floor(gh * GROUND_AT) : gh;
   if (gd) {
     for (let y = groundTop; y < gh; y++) for (let x = 0; x < gw; x++) {
       const d = y - groundTop;
-      set(x, y, d === 0 ? gd.top : d === 1 ? gd.top2 : ((x >> 1) + (d >> 1)) % 2 === 0 ? gd.a : gd.b);
+      const xs = scroll ? x + Math.floor(t * 14) : x;
+      set(x, y, d === 0 ? gd.top : d === 1 ? gd.top2 : ((xs >> 1) + (d >> 1)) % 2 === 0 ? gd.a : gd.b);
     }
   }
 
   // a few clouds in a day or sunset sky when the writer did not place any
   if ((art.sky === "day" || art.sky === "sunset") && !art.items.some((i) => i.sprite === "cloud")) {
     const c = sprite(SPRITES.cloud);
-    for (let k = 0; k < 3; k++) put(c, Math.floor(gw * (0.15 + 0.3 * k + rnd() * 0.1)), Math.floor(gh * (0.1 + rnd() * 0.15)), false, art.sky === "sunset" ? "#ffd9b0" : undefined);
+    for (let k = 0; k < 3; k++) {
+      const bx = gw * (0.15 + 0.3 * k + rnd() * 0.1) - t * 2.2 * (1 + k * 0.4);
+      const wrapped = ((bx % (gw + 30)) + gw + 30) % (gw + 30) - 15;
+      put(c, Math.floor(wrapped), Math.floor(gh * (0.1 + rnd() * 0.15)), false, art.sky === "sunset" ? "#ffd9b0" : undefined);
+    }
   }
 
   function put(sp: Sprite, cx: number, bottom: number, flip: boolean, tint?: string, scale = 1) {
@@ -168,8 +181,21 @@ export function pixelPixels(art: PixelArt, gw: number, gh: number): Uint8Array {
   for (const it of ordered) {
     const sp = sprite(customMap.get(it.sprite) ?? SPRITES[it.sprite]);
     const sc = it.scale;
-    const bottom = it.y < 0 ? (["cloud", "star", "sun", "coin", "heart", "rocket", "gem", "key", "crown", "ghost", "qblock"].includes(it.sprite) ? Math.floor(gh * 0.35) : groundTop + 1) : Math.floor((it.y / 100) * gh);
-    put(sp, Math.floor((it.x / 100) * gw), bottom, it.flip, undefined, sc);
+    const prog = Math.min(1, Math.max(0, (t - it.delay) / Math.max(0.5, dur - it.delay - 0.3)));
+    if (it.delay > 0 && t < it.delay) continue;
+    const ease = prog * prog * (3 - 2 * prog);
+    let ix = it.x, bob = 0, flip = it.flip;
+    if ((it.move === "walk" || it.move === "fly" || it.move === "slide") && it.to !== it.x) {
+      ix = it.x + (it.to - it.x) * (it.move === "slide" ? ease : prog);
+      if (it.to < it.x) flip = !it.flip;
+    }
+    if (it.move === "walk") bob = Math.floor(t * 8) % 2 === 0 ? 0 : 1;
+    if (it.move === "fly") bob = Math.round(Math.sin(t * 5) * 1.5);
+    if (it.move === "bob") bob = Math.round(Math.sin(t * 3.2) * 1.5);
+    if (it.move === "jump") bob = Math.round(Math.abs(Math.sin((Math.PI * t) / 0.9)) * gh * 0.16);
+    const bottom0 = it.y < 0 ? (["cloud", "star", "sun", "coin", "heart", "rocket", "gem", "key", "crown", "ghost", "qblock"].includes(it.sprite) ? Math.floor(gh * 0.35) : groundTop + 1) : Math.floor((it.y / 100) * gh);
+    const bottom = it.move === "jump" ? bottom0 - bob : bottom0 - (it.move === "walk" ? bob : 0) + (it.move === "fly" || it.move === "bob" ? bob : 0);
+    put(sp, Math.floor((ix / 100) * gw), bottom, flip, undefined, sc);
   }
   return buf;
 }

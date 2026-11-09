@@ -13,7 +13,9 @@ const CHECKER = "repeating-conic-gradient(#d9d9d9 0% 25%, #f5f5f5 0% 50%) 50% / 
 
 type Background = { id: string; name: string; url: string };
 
-export default function CharacterManager({ emotes, tracks, backgrounds }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[] }) {
+type Model = { id: string; url: string };
+
+export default function CharacterManager({ emotes, tracks, backgrounds, model }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; model: Model | null }) {
   const router = useRouter();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [tol, setTol] = useState(28);
@@ -24,6 +26,8 @@ export default function CharacterManager({ emotes, tracks, backgrounds }: { emot
   const trackName = useRef<HTMLInputElement>(null);
   const [bgMsg, setBgMsg] = useState("");
   const [bgBusy, setBgBusy] = useState(false);
+  const [modelMsg, setModelMsg] = useState("");
+  const [modelBusy, setModelBusy] = useState(false);
 
   async function build(files: File[], tolerance: number, keep?: Draft[]) {
     const out: Draft[] = [];
@@ -124,6 +128,29 @@ export default function CharacterManager({ emotes, tracks, backgrounds }: { emot
     router.refresh();
   }
 
+  // The full-body model used by animated videos: the white is removed, then it is saved under a special name.
+  async function addModel(file: File | null) {
+    if (!file) return;
+    setModelMsg("");
+    setModelBusy(true);
+    try {
+      const { canvas } = await cutout(file, tol, 1300);
+      const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/png"));
+      if (!blob) throw new Error("That image could not be read.");
+      const form = new FormData();
+      form.append("name", "__model");
+      form.append("description", "full body model");
+      form.append("image", blob, "model.png");
+      const res = await fetch("/api/emotes", { method: "POST", body: form });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Could not save the model.");
+      setModelMsg("Model saved.");
+      router.refresh();
+    } catch (e) {
+      setModelMsg(e instanceof Error ? e.message : "Could not save the model.");
+    }
+    setModelBusy(false);
+  }
+
   async function removeEmote(id: string) {
     await fetch(`/api/emotes/${id}`, { method: "DELETE" });
     router.refresh();
@@ -199,6 +226,28 @@ export default function CharacterManager({ emotes, tracks, backgrounds }: { emot
 
   return (
     <div className="space-y-6">
+      <section className="panel p-6">
+        <h2 className="font-display text-xl font-bold tracking-tight">Full-body model (for animated videos)</h2>
+        <p className="mt-1 max-w-[62ch] text-sm text-mist">
+          Upload one picture of your whole character on a white background. In animated videos the site makes all the emotions from it by itself: bouncing, shaking, tilting and squashing, plus little drawn marks like hearts, sweat and question marks. Your character is never redrawn, so it always looks like you made it.
+        </p>
+        {model && (
+          <div className="mt-4 flex items-end gap-4">
+            <div className="h-48 rounded-xl border border-ink-line p-2" style={{ background: CHECKER }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={model.url} alt="Your full-body model" className="h-full w-auto object-contain" />
+            </div>
+            <button onClick={() => removeEmote(model.id)} className="btn-ghost">Remove</button>
+          </div>
+        )}
+        <div className="mt-4 rounded-xl border border-dashed border-ink-line p-4">
+          <label htmlFor="model-file" className="text-sm font-semibold">{model ? "Replace the model" : "Upload the model"}</label>
+          <input id="model-file" type="file" accept="image/*" disabled={modelBusy} onChange={(e) => addModel(e.target.files?.[0] ?? null)} className="field mt-1 w-full" />
+          <p className="mt-1 text-xs text-mist">Feet at the bottom of the picture, head at the top, facing forward. Use the white removal strength slider in the emotes box below if a halo is left.</p>
+          {modelMsg && <p className="mt-2 text-sm text-paper/85">{modelMsg}</p>}
+        </div>
+      </section>
+
       <section className="panel p-6">
         <h2 className="font-display text-xl font-bold tracking-tight">Your emotes</h2>
         <p className="mt-1 max-w-[62ch] text-sm text-mist">

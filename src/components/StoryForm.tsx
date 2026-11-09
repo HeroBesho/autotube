@@ -36,7 +36,7 @@ function Radio<T extends string | number>({ name, value, cur, set, children }: {
   );
 }
 
-export default function StoryForm({ emotes, tracks, backgrounds, ready }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean }) {
+export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean }) {
   const router = useRouter();
   const [format, setFormat] = useState<"short" | "long">("short");
   const [durationSec, setDuration] = useState(30);
@@ -50,7 +50,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready }: { emot
   const [transition, setTransition] = useState<"cut" | "fade">("cut");
   const [zoom, setZoom] = useState(true);
   const [moveCharacter, setMove] = useState(true);
-  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code">("ai");
+  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated">("ai");
   const [bgStyle, setBgStyle] = useState<BgStyle>("shapes");
   const [bgImage, setBgImage] = useState<string>("");
   const [viral, setViral] = useState(true);
@@ -212,12 +212,12 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready }: { emot
     setBusy(false);
   }
 
-  if (emotes.length === 0) {
+  if (emotes.length === 0 && !hasModel) {
     return (
       <div className="panel p-6 text-sm">
         <p className="font-semibold text-tally">Add your character first</p>
         <p className="mt-1 text-paper/85">
-          Character Story videos need your emotes.{" "}
+          Character Story videos need your emotes or your full-body model.{" "}
           <Link href="/studio/character" className="font-semibold text-tally underline underline-offset-2">
             Upload them on the Character tab
           </Link>
@@ -353,9 +353,14 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready }: { emot
             <Radio name="pic" value="mix" cur={pictures} set={setPictures}>AI + stock photos</Radio>
             <Radio name="pic" value="code" cur={pictures} set={setPictures}>Pixel art + shapes</Radio>
             <Radio name="pic" value="stock" cur={pictures} set={setPictures}>Stock photos</Radio>
+            <Radio name="pic" value="animated" cur={pictures} set={setPictures}>Animated pixel cartoon (full body)</Radio>
           </div>
           <p className="mt-1 text-xs text-mist">
-            {pictures === "code"
+            {pictures === "animated"
+              ? hasModel
+                ? "A fully animated pixel cartoon made by code: moving scenes, and your full-body character acts every emotion by itself. Free and never fails. Your background choice is not used in this mode."
+                : "Upload your full-body model on the Character tab first."
+              : pictures === "code"
               ? "Every picture is drawn by the site itself in code: retro pixel scenes and simple shapes. Free, instant and never fails."
               : "Facts, numbers and lists are drawn as clean graphics by the site itself."}
           </p>

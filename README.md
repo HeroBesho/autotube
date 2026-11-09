@@ -63,3 +63,10 @@ Run `supabase/update-9-backgrounds.sql` once (in the Supabase SQL editor), then 
 - Backgrounds: shapes, pixels or plain, with scenery, or upload your own photo on the Character tab and choose it on the Story tab.
 - Press **Clean up all emotes** on the Character tab once: it removes stray lines left over from white-background removal (the cause of the black line).
 - New picture style **Pixel art + shapes**: pictures are drawn by the worker in code (retro sprites such as a plumber, mushroom, pipe, coin, rocket, castle, plus circles, rectangles and triangles). No AI needed, free and never fails.
+
+### Update 10: animated videos and the full-body model
+No SQL to run. Copy the whole project, push, and the worker picks it up.
+- Character tab, **Full-body model**: upload one picture of your whole character (white background is removed). Only one model is kept; a new upload replaces it.
+- Story tab, Pictures, **Animated pixel cartoon (full body)**: every scene is a moving pixel scene drawn by code (creatures walk, coins bob, rockets fly, clouds drift, the ground scrolls) and your full-body character stands in it.
+- The emotes are made by code from the model: 15 emotions (neutral, happy, excited, laughing, sad, angry, shocked, scared, confused, thinking, love, proud, sleepy, cool, nervous). Each has its own motion (bounce, shake, tilt, squash and stretch) and little pixel marks that follow the head (hearts, sweat, tears, "!", "?", sparkles, zzz). The model itself is never redrawn.
+- The AI writer chooses the emotion for every line with the same careful two-pass check as before.
