@@ -296,7 +296,7 @@ async function normalizePicture(raw: string, dest: string, w: number, h: number)
 }
 
 // ------------------------------------------------------------------ pictures
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code"): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated"): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     for (const v of cfg.videos) {
       try {
