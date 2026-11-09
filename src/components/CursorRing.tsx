@@ -15,24 +15,29 @@ export default function CursorRing() {
 
     let tx = -100, ty = -100, cx = -100, cy = -100, raf = 0;
 
+    let big = false;
+    const loop = () => {
+      cx += (tx - cx) * 0.25;
+      cy += (ty - cy) * 0.25;
+      el.style.transform = `translate3d(${cx}px,${cy}px,0)`;
+      // stop the loop once the ring has caught up, so an idle page does no work
+      raf = Math.abs(tx - cx) + Math.abs(ty - cy) > 0.5 ? requestAnimationFrame(loop) : 0;
+    };
     const move = (e: MouseEvent) => {
       tx = e.clientX;
       ty = e.clientY;
       el.classList.add("on");
-      const target = e.target as Element | null;
-      el.classList.toggle("big", Boolean(target?.closest?.("a,button,input,select,textarea,label,summary")));
+      const hot = Boolean((e.target as Element | null)?.closest?.("a,button,input,select,textarea,label,summary"));
+      if (hot !== big) {
+        big = hot;
+        el.classList.toggle("big", hot);
+      }
+      if (!raf) raf = requestAnimationFrame(loop);
     };
     const leave = () => el.classList.remove("on");
-    const loop = () => {
-      cx += (tx - cx) * 0.2;
-      cy += (ty - cy) * 0.2;
-      el.style.transform = `translate3d(${cx}px,${cy}px,0)`;
-      raf = requestAnimationFrame(loop);
-    };
 
-    window.addEventListener("mousemove", move);
+    window.addEventListener("mousemove", move, { passive: true });
     document.addEventListener("mouseleave", leave);
-    raf = requestAnimationFrame(loop);
     return () => {
       window.removeEventListener("mousemove", move);
       document.removeEventListener("mouseleave", leave);

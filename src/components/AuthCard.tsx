@@ -262,7 +262,7 @@ export default function AuthCard() {
               type="checkbox"
               checked={accepted}
               onChange={(e) => setAccepted(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[#2038FF]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#d91e2b]"
             />
             <span>
               I agree to the{" "}

@@ -1,5 +1,6 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getCurrentProfile } from "@/lib/auth";
+import { getCurrentProfile, tabAllowed } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
 import AutoRefresh from "@/components/AutoRefresh";
@@ -8,6 +9,7 @@ import LibraryList from "@/components/LibraryList";
 
 export default async function LibraryPage() {
   const profile = (await getCurrentProfile())!;
+  if (!tabAllowed(profile, "library")) redirect("/studio");
   const db = createAdminClient();
   const base = "id,status,source,title,prompt,category,duration_sec,is_series,youtube_video_id,error,created_at";
   const list = (cols: string) =>

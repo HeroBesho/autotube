@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 
 type Tab = { href: string; label: string };
 
-export default function StudioNav({ isAdmin }: { isAdmin: boolean }) {
+export default function StudioNav({ isAdmin, hidden = [] }: { isAdmin: boolean; hidden?: string[] }) {
   const pathname = usePathname();
   const tabs: Tab[] = [
     { href: "/studio", label: "Studio" },
@@ -19,7 +19,7 @@ export default function StudioNav({ isAdmin }: { isAdmin: boolean }) {
     { href: "/studio/plan", label: "Plan" },
     { href: "/studio/settings", label: "Settings" },
     ...(isAdmin ? [{ href: "/studio/admin", label: "Admin" }] : []),
-  ];
+  ].filter((t) => !hidden.includes(t.href.split("/")[2] ?? ""));
 
   const isActive = (href: string) => (href === "/studio" ? pathname === href : pathname.startsWith(href));
 

@@ -29,7 +29,7 @@ export default function AcceptTermsForm() {
   return (
     <div className="mt-5 space-y-4">
       <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink/80">
-        <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#2038FF]" />
+        <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#d91e2b]" />
         <span>
           I agree to the{" "}
           <Link href="/terms" target="_blank" className="font-semibold text-cobalt underline underline-offset-2">

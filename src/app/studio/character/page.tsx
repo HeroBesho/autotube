@@ -1,9 +1,12 @@
-import { getCurrentProfile } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import CharacterManager from "@/components/CharacterManager";
 
 export default async function CharacterPage() {
   const profile = (await getCurrentProfile())!;
+  if (!tabAllowed(profile, "character")) redirect("/studio");
   const db = createAdminClient();
   const [em0, mu, bgRows] = await Promise.all([
     db.from("emotes").select("id,name,path,description").eq("user_id", profile.id).order("created_at"),
@@ -30,6 +33,9 @@ export default async function CharacterPage() {
       <p className="mt-2 max-w-[62ch] text-sm text-mist">Upload your emotes and music once. Character Story videos use them every time.</p>
       <div className="mt-6">
         <CharacterManager emotes={emotes} tracks={tracks} backgrounds={backgrounds} model={model} />
+      </div>
+      <div className="mt-8">
+        <InlineAd planId={profile.plan_id} offset={6} />
       </div>
     </div>
   );

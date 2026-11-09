@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { costFor } from "../src/lib/credits";
+import { storyCost, storyOptionsSchema } from "../src/lib/story";
 import { missingSetup } from "../src/lib/slots";
 import { processVideo, type Db } from "./pipeline";
 import { processStory } from "./story";
@@ -70,6 +71,12 @@ async function runAutopilot() {
 
   for (const u of due ?? []) {
     const nextRun = new Date(Date.now() + u.autopilot_every_hours * 3600 * 1000).toISOString();
+    const prefs = (u.preferences ?? {}) as { topic?: string; category?: string | null; duration?: number; series?: boolean; autopilotMode?: string; lastStory?: unknown };
+
+    // Tells the person (on the Studio tab) what autopilot did last, so it never fails silently.
+    const note = async (text: string, extra: Record<string, unknown> = {}) => {
+      await db.from("profiles").update({ preferences: { ...prefs, autopilotNote: { text, at: new Date().toISOString() } }, ...extra }).eq("id", u.id);
+    };
 
     // Reserve this run first so two workers can't both start a video for the same person.
     let reserve = db.from("profiles").update({ next_run_at: nextRun }).eq("id", u.id);
@@ -80,47 +87,67 @@ async function runAutopilot() {
 
     const { data: keyRows } = await db.from("api_keys").select("provider").eq("user_id", u.id);
     const have = new Set((keyRows ?? []).map((k) => k.provider as string));
-    if (missingSetup(have).length) {
-      continue; // Missing keys: try again at the next interval.
+    const missing = missingSetup(have);
+    if (missing.length) {
+      await note(`Skipped: add these on the API keys tab first: ${missing.join(", ")}.`);
+      continue;
     }
 
-    const prefs = (u.preferences ?? {}) as { topic?: string; category?: string | null; duration?: number; series?: boolean };
-    const duration = [15, 30, 60].includes(Number(prefs.duration)) ? Number(prefs.duration) : 30;
-
-    let seriesId: string | null = null;
-    if (prefs.series) {
-      const { data: last } = await db
-        .from("videos")
-        .select("series_id")
-        .eq("user_id", u.id)
-        .eq("is_series", true)
-        .not("series_id", "is", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      seriesId = (last?.[0]?.series_id as string | undefined) ?? randomUUID();
+    let error: { message: string } | null = null;
+    if (prefs.autopilotMode === "story") {
+      const parsed = storyOptionsSchema.safeParse(prefs.lastStory);
+      if (!parsed.success) {
+        await note("Skipped: make one Character Story video first so autopilot knows your settings.");
+        continue;
+      }
+      const o = { ...parsed.data, topic: prefs.topic || parsed.data.topic };
+      ({ error } = await db.rpc("create_story_job", {
+        p_user: u.id,
+        p_prompt: o.topic,
+        p_category: o.categories.length === 1 ? o.categories[0] : null,
+        p_duration: o.durationSec,
+        p_cost: storyCost(o),
+        p_story: o,
+      }));
+    } else {
+      const duration = [15, 30, 60].includes(Number(prefs.duration)) ? Number(prefs.duration) : 30;
+      let seriesId: string | null = null;
+      if (prefs.series) {
+        const { data: last } = await db
+          .from("videos")
+          .select("series_id")
+          .eq("user_id", u.id)
+          .eq("is_series", true)
+          .not("series_id", "is", null)
+          .order("created_at", { ascending: false })
+          .limit(1);
+        seriesId = (last?.[0]?.series_id as string | undefined) ?? randomUUID();
+      }
+      ({ error } = await db.rpc("create_video_job", {
+        p_user: u.id,
+        p_source: "auto",
+        p_prompt: prefs.topic ?? "",
+        p_category: prefs.category ?? null,
+        p_duration: duration,
+        p_is_series: Boolean(prefs.series),
+        p_series_id: seriesId,
+        p_thumbnail: null,
+        p_cost: costFor(duration),
+      }));
     }
 
-    const { error } = await db.rpc("create_video_job", {
-      p_user: u.id,
-      p_source: "auto",
-      p_prompt: prefs.topic ?? "",
-      p_category: prefs.category ?? null,
-      p_duration: duration,
-      p_is_series: Boolean(prefs.series),
-      p_series_id: seriesId,
-      p_thumbnail: null,
-      p_cost: costFor(duration),
-    });
-
-    if (error?.message.includes("NO_CREDITS")) {
-      // Out of credits: switch autopilot off so it does not keep trying.
-      await db.from("profiles").update({ autopilot_enabled: false, next_run_at: null }).eq("id", u.id);
-    } else if (error?.message.includes("DAILY_LIMIT")) {
+    if (!error) {
+      await note("Started a new video.");
+    } else if (error.message.includes("NO_CREDITS") || error.message.includes("DAILY_LIMIT")) {
+      // Autopilot stays ON. It tries again after the credits or the daily limit come back.
       const tomorrow = new Date();
       tomorrow.setUTCHours(24, 5, 0, 0);
-      await db.from("profiles").update({ next_run_at: tomorrow.toISOString() }).eq("id", u.id);
-    } else if (error) {
+      await note(error.message.includes("NO_CREDITS") ? "Waiting: not enough credits right now. It tries again when they come back." : "Waiting: today's video limit is reached. It continues tomorrow.", {
+        next_run_at: tomorrow.toISOString(),
+      });
+    } else {
       console.error("autopilot job failed for", u.id, error.message);
+      await note(`Could not start a video: ${error.message.slice(0, 120)}`);
     }
   }
 }

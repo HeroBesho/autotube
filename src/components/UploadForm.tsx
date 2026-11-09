@@ -43,7 +43,7 @@ export default function UploadForm({ connected }: { connected: boolean }) {
     if (!g) return;
     c.width = 1280;
     c.height = 720;
-    g.fillStyle = "#0b1030";
+    g.fillStyle = "#120808";
     g.fillRect(0, 0, 1280, 720);
     const src: CanvasImageSource | null = customImg ?? (videoEl.current && videoEl.current.readyState >= 2 ? videoEl.current : null);
     if (src) {

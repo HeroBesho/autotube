@@ -47,6 +47,8 @@ export async function POST(req: Request) {
     if (/create_story_job/.test(error.message)) return NextResponse.json({ error: "Run supabase/update-7-character-story.sql in Supabase first." }, { status: 500 });
     return NextResponse.json({ error: "Could not start the video. Try again." }, { status: 500 });
   }
+  // Remember these settings so autopilot can make more videos the same way.
+  await db.from("profiles").update({ preferences: { ...auth.profile.preferences, lastStory: o } }).eq("id", auth.profile.id);
   await wakeWorker();
   return NextResponse.json({ id: data, cost });
 }

@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CATEGORIES } from "@/lib/credits";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
+import { wakeWorker } from "@/lib/wake-worker";
 
 const schema = z.object({
   enabled: z.boolean(),
@@ -12,6 +13,7 @@ const schema = z.object({
   category: z.enum(CATEGORIES).optional(),
   duration: z.union([z.literal(15), z.literal(30), z.literal(60)]).optional(),
   series: z.boolean().optional(),
+  mode: z.enum(["classic", "story"]).optional(),
 });
 
 // Turns the "runs by itself" mode on or off and stores its preferences.
@@ -34,8 +36,14 @@ export async function POST(req: Request) {
     }
   }
 
+  if (s.enabled && s.mode === "story" && !profile.preferences.lastStory) {
+    return NextResponse.json({ error: "Make one Character Story video first. Autopilot then repeats the same settings." }, { status: 400 });
+  }
+
   const prefs = {
     ...profile.preferences,
+    autopilotMode: s.mode ?? "classic",
+    autopilotNote: null,
     topic: s.topic ?? "",
     category: s.category ?? null,
     duration: s.duration ?? 30,
@@ -53,5 +61,7 @@ export async function POST(req: Request) {
     .eq("id", profile.id);
 
   if (error) return NextResponse.json({ error: "Could not save the settings." }, { status: 500 });
-  return NextResponse.json({ ok: true });
+  // Start the worker now, so the first video does not wait for the next hourly run.
+  const woke = s.enabled ? await wakeWorker() : false;
+  return NextResponse.json({ ok: true, woke });
 }

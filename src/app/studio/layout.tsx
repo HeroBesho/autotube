@@ -6,6 +6,7 @@ import StudioShell from "@/components/StudioShell";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import Script from "next/script";
 import AdBanner from "@/components/AdBanner";
+import StickyAd from "@/components/StickyAd";
 import AdSenseUnit from "@/components/AdSenseUnit";
 import SettingsMenu from "@/components/SettingsMenu";
 import { LegalLinks } from "@/components/LegalPage";
@@ -49,14 +50,20 @@ export default async function StudioLayout({ children }: { children: React.React
               </div>
               <div className="flex items-center gap-5">
                 <span className="text-sm text-mist">
-                  <AnimatedNumber value={profile.credits} className="font-semibold tabular-nums text-tally" /> credits
+                  {profile.unlimited ? (
+                    <span className="font-semibold text-tally">Unlimited</span>
+                  ) : (
+                    <>
+                      <AnimatedNumber value={profile.credits} className="font-semibold tabular-nums text-tally" /> credits
+                    </>
+                  )}
                 </span>
                 <span className="hidden sm:block">
                   <SignOutButton />
                 </span>
               </div>
             </div>
-            <StudioNav isAdmin={profile.isAdmin} />
+            <StudioNav isAdmin={profile.isAdmin} hidden={profile.hiddenTabs} />
           </div>
         </header>
         {(topSlot || bottomSlot) && client && (
@@ -78,6 +85,7 @@ export default async function StudioLayout({ children }: { children: React.React
             {bottomSlot && client ? <AdSenseUnit client={client} slot={bottomSlot} /> : <AdBanner ads={own} offset={1} />}
           </div>
         )}
+        {own.length > 0 && <StickyAd ads={own} />}
         <footer className="border-t border-ink-line">
           <div className="mx-auto max-w-6xl px-5 py-6 text-xs text-mist sm:px-8">
             <LegalLinks />

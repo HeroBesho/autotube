@@ -1,13 +1,17 @@
-import { getCurrentProfile } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import SettingsForm from "@/components/SettingsForm";
 
 export default async function SettingsPage() {
   const profile = (await getCurrentProfile())!;
+  if (!tabAllowed(profile, "settings")) redirect("/studio");
   const { data: plan } = await createAdminClient().from("plans").select("name").eq("id", profile.plan_id).single();
   const p = profile.preferences as Record<string, unknown>;
 
   return (
+    <>
     <SettingsForm
       email={profile.email}
       planName={plan?.name ?? "Free"}
@@ -24,5 +28,9 @@ export default async function SettingsPage() {
         autoThumbnail: p.autoThumbnail !== false,
       }}
     />
+    <div className="mt-8 max-w-4xl">
+      <InlineAd planId={profile.plan_id} offset={9} />
+    </div>
+    </>
   );
 }

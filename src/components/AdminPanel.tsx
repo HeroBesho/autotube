@@ -21,7 +21,19 @@ export type AdminPlan = {
   daily_video_limit: number | null;
   active: boolean;
   show_ads?: boolean;
+  unlimited_credits?: boolean;
+  credit_refresh?: "daily" | "monthly" | "never";
+  hidden_tabs?: string[] | null;
 };
+const TAB_CHOICES = [
+  ["story", "Story"],
+  ["character", "Character"],
+  ["library", "Library"],
+  ["upload", "Upload"],
+  ["keys", "API keys"],
+  ["plan", "Plan"],
+  ["settings", "Settings"],
+] as const;
 export type AdminAd = {
   id: string;
   title: string;
@@ -326,6 +338,9 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
     daily: plan.daily_video_limit == null ? "" : String(plan.daily_video_limit),
     active: plan.active,
     showAds: Boolean(plan.show_ads),
+    unlimited: Boolean(plan.unlimited_credits),
+    refresh: plan.credit_refresh ?? "daily",
+    hidden: plan.hidden_tabs ?? [],
   });
   const [msg, setMsg] = useState<Msg>(null);
 
@@ -339,10 +354,13 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
       dailyVideoLimit: p.daily === "" ? null : Number(p.daily),
       active: p.active,
       showAds: p.showAds,
+      unlimitedCredits: p.unlimited,
+      creditRefresh: p.refresh,
+      hiddenTabs: p.hidden,
     });
     setMsg(ok ? { kind: "ok", text: "Saved." } : { kind: "error", text: String(data.error ?? "Could not save.") });
     if (ok) {
-      if (isNew) setP({ id: "", name: "", price: "0", credits: "0", daily: "", active: true, showAds: false });
+      if (isNew) setP({ id: "", name: "", price: "0", credits: "0", daily: "", active: true, showAds: false, unlimited: false, refresh: "daily", hidden: [] });
       router.refresh();
     }
   }
@@ -370,14 +388,44 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
           <input className={input} type="number" min="0" step="0.01" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} />
         </label>
         <label className="text-sm">
-          <span className="mb-1 block text-mist">Credits</span>
-          <input className={input} type="number" min="0" value={p.credits} onChange={(e) => setP({ ...p, credits: e.target.value })} />
+          <span className="mb-1 block text-mist">Credits (per refresh)</span>
+          <input className={input} type="number" min="0" value={p.unlimited ? "" : p.credits} disabled={p.unlimited} placeholder={p.unlimited ? "Unlimited" : undefined} onChange={(e) => setP({ ...p, credits: e.target.value })} />
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-mist">Videos per day</span>
           <input className={input} type="number" min="1" value={p.daily} onChange={(e) => setP({ ...p, daily: e.target.value })} placeholder="No limit" />
         </label>
       </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={p.unlimited} onChange={(e) => setP({ ...p, unlimited: e.target.checked })} className="h-4 w-4 accent-[#FFC933]" />
+          Unlimited credits
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-mist">Credits come back</span>
+          <select className="field w-auto py-1.5" value={p.refresh} disabled={p.unlimited} onChange={(e) => setP({ ...p, refresh: e.target.value as "daily" | "monthly" | "never" })}>
+            <option value="daily">every day</option>
+            <option value="monthly">every month</option>
+            <option value="never">never</option>
+          </select>
+        </label>
+      </div>
+      <fieldset className="rounded-xl border border-ink-line p-3">
+        <legend className="px-1 text-xs font-semibold text-mist">Tabs people on this plan can see</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {TAB_CHOICES.map(([id, label]) => (
+            <label key={id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!p.hidden.includes(id)}
+                onChange={(e) => setP({ ...p, hidden: e.target.checked ? p.hidden.filter((x) => x !== id) : [...p.hidden, id] })}
+                className="h-4 w-4 accent-[#FFC933]"
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={p.active} onChange={(e) => setP({ ...p, active: e.target.checked })} className="h-4 w-4 accent-[#FFC933]" />

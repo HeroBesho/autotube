@@ -41,6 +41,9 @@ const actions = z.discriminatedUnion("action", [
     dailyVideoLimit: z.number().int().min(1).max(1000).nullable(),
     active: z.boolean(),
     showAds: z.boolean().optional(),
+    unlimitedCredits: z.boolean().optional(),
+    creditRefresh: z.enum(["daily", "monthly", "never"]).optional(),
+    hiddenTabs: z.array(z.enum(["story", "character", "library", "upload", "keys", "plan", "settings"])).optional(),
   }),
   z.object({
     action: z.literal("ad_save"),
@@ -143,8 +146,11 @@ export async function POST(req: Request) {
         daily_video_limit: a.dailyVideoLimit,
         active: a.active,
         ...(a.showAds === undefined ? {} : { show_ads: a.showAds }),
+        ...(a.unlimitedCredits === undefined ? {} : { unlimited_credits: a.unlimitedCredits }),
+        ...(a.creditRefresh === undefined ? {} : { credit_refresh: a.creditRefresh }),
+        ...(a.hiddenTabs === undefined ? {} : { hidden_tabs: a.hiddenTabs }),
       });
-      if (error) return NextResponse.json({ error: "Could not save the plan. Did you run the ads update in Supabase?" }, { status: 400 });
+      if (error) return NextResponse.json({ error: "Could not save the plan. Run supabase/update-10-plans-credits.sql in Supabase first." }, { status: 400 });
       return NextResponse.json({ ok: true });
     }
 

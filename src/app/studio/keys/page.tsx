@@ -1,4 +1,6 @@
-import { getCurrentProfile } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import InlineAd from "@/components/InlineAd";
 import { getKeyStatus } from "@/lib/keys";
 import { headers } from "next/headers";
 import { originFromHeaders } from "@/lib/site";
@@ -6,6 +8,7 @@ import KeysManager from "@/components/KeysManager";
 
 export default async function KeysPage({ searchParams }: { searchParams: { youtube?: string } }) {
   const profile = (await getCurrentProfile())!;
+  if (!tabAllowed(profile, "keys")) redirect("/studio");
   const status = await getKeyStatus(profile.id);
   const h = headers();
   const redirectUri = `${originFromHeaders((n) => h.get(n))}/api/youtube/callback`;
@@ -19,6 +22,9 @@ export default async function KeysPage({ searchParams }: { searchParams: { youtu
       </p>
       <div className="mt-6">
         <KeysManager status={status} youtubeFlag={searchParams.youtube} redirectUri={redirectUri} />
+      </div>
+      <div className="mt-8">
+        <InlineAd planId={profile.plan_id} offset={7} />
       </div>
     </div>
   );

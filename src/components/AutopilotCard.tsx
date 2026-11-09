@@ -11,6 +11,8 @@ type Props = {
   category: string;
   duration: number;
   series: boolean;
+  mode: "classic" | "story";
+  note: { text: string; at: string } | null;
 };
 
 const INTERVALS = [1, 2, 4, 6, 8, 12, 24, 48, 168];
@@ -30,6 +32,7 @@ export default function AutopilotCard(p: Props) {
   const [category, setCategory] = useState(p.category);
   const [duration, setDuration] = useState(p.duration);
   const [series, setSeries] = useState(p.series);
+  const [mode, setMode] = useState(p.mode);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -47,6 +50,7 @@ export default function AutopilotCard(p: Props) {
           category: category || undefined,
           duration,
           series,
+          mode,
         }),
       });
       const data = await res.json();
@@ -54,7 +58,7 @@ export default function AutopilotCard(p: Props) {
       setEnabled(nextEnabled);
       setMsg({
         kind: "ok",
-        text: nextEnabled ? "Autopilot is on. The first video starts within a minute." : "Autopilot is off.",
+        text: nextEnabled ? (data.woke ? "Autopilot is on. The first video is starting now." : "Autopilot is on. The first video starts at the next worker run, within the hour.") : "Autopilot is off.",
       });
       router.refresh();
     } catch (e) {
@@ -100,7 +104,23 @@ export default function AutopilotCard(p: Props) {
         </button>
       </div>
 
+      {p.note && (
+        <p className="mt-4 rounded-lg bg-ink px-3 py-2 text-xs text-mist">
+          Last run: <span className="text-paper">{p.note.text}</span>
+        </p>
+      )}
+
       <div className="mt-5 space-y-4">
+        <div>
+          <label htmlFor="ap-mode" className="mb-1.5 block text-sm font-medium">
+            Kind of video
+          </label>
+          <select id="ap-mode" value={mode} onChange={(e) => setMode(e.target.value as "classic" | "story")} className="field">
+            <option value="classic">Classic video</option>
+            <option value="story">Character Story (repeats your last Story settings)</option>
+          </select>
+        </div>
+
         <div>
           <label htmlFor="ap-every" className="mb-1.5 block text-sm font-medium">
             How often

@@ -29,6 +29,26 @@ export default function StudioShell({ children }: { children: React.ReactNode })
     document.documentElement.dataset.motion = settings.animations ? "on" : "off";
   }, [settings.animations]);
 
+  // A soft light ripple from the exact spot of every button press.
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (!settings.animations || e.button > 0) return;
+      const btn = (e.target as Element | null)?.closest<HTMLElement>(".btn-tally,.btn-ghost,.btn-ink,.btn-outline-light,.btn-base");
+      if (!btn || (btn as HTMLButtonElement).disabled) return;
+      const r = btn.getBoundingClientRect();
+      const d = Math.max(r.width, r.height) * 2;
+      const dot = document.createElement("span");
+      dot.className = "ripple-dot";
+      dot.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+      if (getComputedStyle(btn).position === "static") btn.style.position = "relative";
+      btn.style.overflow = "hidden";
+      btn.appendChild(dot);
+      setTimeout(() => dot.remove(), 600);
+    };
+    document.addEventListener("pointerdown", onDown, { passive: true });
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [settings.animations]);
+
   const set = useCallback((patch: Partial<StudioSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };

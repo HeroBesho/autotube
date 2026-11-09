@@ -70,6 +70,7 @@ export default async function StudioPage() {
         used={today.count ?? 0}
         limit={limit}
         credits={profile.credits}
+        unlimited={profile.unlimited}
         autopilot={profile.autopilot_enabled}
         nextRunAt={profile.next_run_at}
       />
@@ -88,6 +89,8 @@ export default async function StudioPage() {
             category={typeof prefs.category === "string" ? prefs.category : ""}
             duration={typeof prefs.duration === "number" ? prefs.duration : 30}
             series={prefs.series === true}
+            mode={prefs.autopilotMode === "story" ? "story" : "classic"}
+            note={prefs.autopilotNote && typeof prefs.autopilotNote === "object" ? (prefs.autopilotNote as { text: string; at: string }) : null}
           />
           <section className="panel p-6">
             <div className="flex items-baseline justify-between gap-3">

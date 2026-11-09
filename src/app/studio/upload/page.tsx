@@ -1,10 +1,12 @@
-import { getCurrentProfile } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { getCurrentProfile, tabAllowed } from "@/lib/auth";
 import { getKeyStatus } from "@/lib/keys";
 import InlineAd from "@/components/InlineAd";
 import UploadForm from "@/components/UploadForm";
 
 export default async function UploadPage() {
   const profile = (await getCurrentProfile())!;
+  if (!tabAllowed(profile, "upload")) redirect("/studio");
   const status = await getKeyStatus(profile.id);
 
   return (

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,6 +17,9 @@ export type Profile = {
   created_at: string;
   terms_accepted_at?: string | null;
   terms_version?: string | null;
+  /** From the person's plan (admin panel). */
+  unlimited: boolean;
+  hiddenTabs: string[];
   /** True only for the owner account (see ADMIN_EMAIL). Never trust the `role` column for access. */
   isAdmin: boolean;
 };
@@ -35,7 +39,7 @@ export function hasAcceptedTerms(p: Profile): boolean {
 }
 
 // Returns the signed-in user and their profile, or null.
-export async function getCurrentProfile(): Promise<Profile | null> {
+export const getCurrentProfile = cache(async function getCurrentProfile(): Promise<Profile | null> {
   const supabase = createClient();
   // getUser() asks Supabase to validate the session, so the email fields below can be trusted.
   const {
@@ -43,14 +47,22 @@ export async function getCurrentProfile(): Promise<Profile | null> {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const { data } = await createAdminClient().from("profiles").select("*").eq("id", user.id).single();
+  const db = createAdminClient();
+  // Tops credits up when a new day has started. Before the database update is run this simply does nothing.
+  await Promise.resolve(db.rpc("refresh_credits", { p_user: user.id })).catch(() => undefined);
+  const { data } = await db.from("profiles").select("*").eq("id", user.id).single();
   if (!data) return null;
+  const { data: plan } = await db.from("plans").select("*").eq("id", (data as { plan_id: string }).plan_id).maybeSingle();
+  const planRow = (plan ?? {}) as { unlimited_credits?: boolean; hidden_tabs?: string[] | null };
+  const isAdmin = isOwner(user.email, user.email_confirmed_at);
 
   return {
-    ...(data as Omit<Profile, "isAdmin">),
-    isAdmin: isOwner(user.email, user.email_confirmed_at),
+    ...(data as Omit<Profile, "isAdmin" | "unlimited" | "hiddenTabs">),
+    unlimited: Boolean(planRow.unlimited_credits),
+    hiddenTabs: isAdmin ? [] : Array.isArray(planRow.hidden_tabs) ? planRow.hidden_tabs : [],
+    isAdmin,
   };
-}
+});
 
 // For API routes. Returns the profile, or a ready-made error response.
 export async function requireUser(): Promise<{ profile: Profile } | { error: NextResponse }> {
@@ -70,4 +82,20 @@ export async function requireAdmin(): Promise<{ profile: Profile } | { error: Ne
     return { error: NextResponse.json({ error: "Not found." }, { status: 404 }) };
   }
   return res;
+}
+
+// Tabs an admin can hide per plan. "Studio" (the home tab) and Admin are never hidden.
+export const HIDEABLE_TABS = [
+  { id: "story", label: "Story" },
+  { id: "character", label: "Character" },
+  { id: "library", label: "Library" },
+  { id: "upload", label: "Upload" },
+  { id: "keys", label: "API keys" },
+  { id: "plan", label: "Plan" },
+  { id: "settings", label: "Settings" },
+] as const;
+
+// Call at the top of a studio page. A tab hidden for the person's plan sends them back to the main page.
+export function tabAllowed(profile: Profile, tab: string): boolean {
+  return !profile.hiddenTabs.includes(tab);
 }

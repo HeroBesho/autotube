@@ -70,3 +70,12 @@ No SQL to run. Copy the whole project, push, and the worker picks it up.
 - Story tab, Pictures, **Animated pixel cartoon (full body)**: every scene is a moving pixel scene drawn by code (creatures walk, coins bob, rockets fly, clouds drift, the ground scrolls) and your full-body character stands in it.
 - The emotes are made by code from the model: 15 emotions (neutral, happy, excited, laughing, sad, angry, shocked, scared, confused, thinking, love, proud, sleepy, cool, nervous). Each has its own motion (bounce, shake, tilt, squash and stretch) and little pixel marks that follow the head (hearts, sweat, tears, "!", "?", sparkles, zzz). The model itself is never redrawn.
 - The AI writer chooses the emotion for every line with the same careful two-pass check as before.
+
+### Update 11: theme, speed, credits, plans, ads, autopilot
+Run `supabase/update-10-plans-credits.sql` once in the Supabase SQL editor, then copy the whole project and push.
+- New red, black and yellow look everywhere (landing page, studio, 3D screen, icon).
+- Faster: the cursor ring and landing page no longer do work while idle, tabs show a loading skeleton at once, the profile is read once per page, and the auto-refresh pauses on hidden tabs. Every button lifts on hover, squishes when pressed and shows a ripple.
+- Credits come back by themselves. Each plan has "Credits come back: every day / every month / never" in the admin Plans tab. The Free plan refreshes daily (top-up to the plan amount; extra credits from codes are kept).
+- Plans can have unlimited credits and can hide any of the tabs Story, Character, Library, Upload, API keys, Plan, Settings.
+- Ads show on every studio tab (top, bottom, inside each page, and a small corner ad on wide screens that can be closed).
+- Autopilot: it no longer switches itself off when credits run out, it explains on the Studio tab what it did last, it can repeat your last Character Story settings, and turning it on starts the worker right away when GITHUB_DISPATCH_TOKEN and GITHUB_REPO are set in Vercel.

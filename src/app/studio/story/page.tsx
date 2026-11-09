@@ -1,10 +1,13 @@
-import { getCurrentProfile } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import StoryForm from "@/components/StoryForm";
 
 export default async function StoryPage() {
   const profile = (await getCurrentProfile())!;
+  if (!tabAllowed(profile, "story")) redirect("/studio");
   const db = createAdminClient();
   const [em, mu, status, bgRows] = await Promise.all([
     db.from("emotes").select("id,name,path").eq("user_id", profile.id).order("created_at"),
@@ -30,6 +33,9 @@ export default async function StoryPage() {
       </p>
       <div className="mt-6">
         <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} />
+      </div>
+      <div className="mt-8">
+        <InlineAd planId={profile.plan_id} offset={5} />
       </div>
     </div>
   );

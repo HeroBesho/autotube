@@ -8,7 +8,7 @@ export default function AutoRefresh({ active, seconds = 6 }: { active: boolean; 
   const router = useRouter();
   useEffect(() => {
     if (!active) return;
-    const id = setInterval(() => router.refresh(), seconds * 1000);
+    const id = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, Math.max(seconds, 8) * 1000);
     return () => clearInterval(id);
   }, [active, seconds, router]);
   return null;

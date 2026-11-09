@@ -9,6 +9,7 @@ type Props = {
   used: number;
   limit: number | null;
   credits: number;
+  unlimited?: boolean;
   autopilot: boolean;
   nextRunAt: string | null;
 };
@@ -23,7 +24,7 @@ function countdown(target: number, now: number) {
   return `${pad(h)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 }
 
-export default function StudioHero({ planName, used, limit, credits, autopilot, nextRunAt }: Props) {
+export default function StudioHero({ planName, used, limit, credits, unlimited, autopilot, nextRunAt }: Props) {
   const [greeting, setGreeting] = useState("Welcome back");
   const [now, setNow] = useState<number | null>(null);
   const running = autopilot && Boolean(nextRunAt);
@@ -54,7 +55,7 @@ export default function StudioHero({ planName, used, limit, credits, autopilot, 
     >
       <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-28 -top-56 h-[420px] w-[420px] bg-[radial-gradient(closest-side,rgba(32,56,255,0.55),transparent)]"
+        className="pointer-events-none absolute -right-28 -top-56 h-[420px] w-[420px] bg-[radial-gradient(closest-side,rgba(217,30,43,0.55),transparent)]"
         animate={{ x: [0, -140], y: [0, 70], scale: [1, 1.2] }}
         transition={{ duration: 14, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
       />
@@ -70,14 +71,14 @@ export default function StudioHero({ planName, used, limit, credits, autopilot, 
         <div className="flex items-center gap-3.5">
           <div className="relative grid h-[84px] w-[84px] place-items-center">
             <svg viewBox="0 0 80 80" className="absolute inset-0" aria-hidden="true">
-              <circle cx="40" cy="40" r="34" fill="none" stroke="#232a63" strokeWidth="7" />
+              <circle cx="40" cy="40" r="34" fill="none" stroke="#4a1b1b" strokeWidth="7" />
               <g transform="rotate(-90 40 40)">
                 <motion.circle
                   cx="40"
                   cy="40"
                   r="34"
                   fill="none"
-                  stroke={limit ? "#ffc933" : "#4c60ff"}
+                  stroke={limit ? "#ffc933" : "#ff5a36"}
                   strokeWidth="7"
                   strokeLinecap="round"
                   initial={{ pathLength: 0 }}
@@ -93,9 +94,9 @@ export default function StudioHero({ planName, used, limit, credits, autopilot, 
 
         <div>
           <p className="font-display text-[40px] font-extrabold leading-none tabular-nums">
-            <AnimatedNumber value={credits} from={0} showDelta />
+            {unlimited ? <span className="text-tally">Unlimited</span> : <AnimatedNumber value={credits} from={0} showDelta />}
           </p>
-          <p className="mt-1.5 text-sm text-mist">credits left</p>
+          <p className="mt-1.5 text-sm text-mist">{unlimited ? "credits" : "credits left"}</p>
         </div>
 
         <div>

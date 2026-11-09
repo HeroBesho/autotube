@@ -18,7 +18,7 @@ const BG_STYLES: { id: BgStyle; label: string }[] = [
   { id: "plain", label: "Plain colour" },
 ];
 
-const SWATCHES = ["#ffffff", "#f4f1ea", "#fff3b0", "#cfe8ff", "#1b1f3b", "#0b0b0b", "#ffd6e0", "#d4f5dd"];
+const SWATCHES = ["#ffffff", "#f4f1ea", "#fff3b0", "#ffe3b0", "#2a0f0f", "#0b0b0b", "#ffd6e0", "#d4f5dd"];
 const lum = (hex: string) => {
   const n = parseInt(hex.slice(1), 16);
   return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
@@ -131,8 +131,8 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
       g.fillStyle = "#fff";
       g.fillRect(px, py, pw + 10, ph + 10);
       const grad = g.createLinearGradient(px, py, px + pw, py + ph);
-      grad.addColorStop(0, "#6b8cff");
-      grad.addColorStop(1, "#b36bff");
+      grad.addColorStop(0, "#ff5a36");
+      grad.addColorStop(1, "#ffc933");
       g.fillStyle = grad;
       g.fillRect(px + 5, py + 5, pw, ph);
       g.fillStyle = "rgba(255,255,255,.85)";

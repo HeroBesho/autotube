@@ -66,14 +66,18 @@ export default function Landing() {
     });
 
     // Scroll-controlled colour journey
-    const secs = qa<HTMLElement>("[data-color]").map((el) => ({ el, c: hexToRgb(el.dataset.color ?? "#2038ff") }));
-    const journey = () => {
+    const secs = qa<HTMLElement>("[data-color]").map((el) => ({ el, c: hexToRgb(el.dataset.color ?? "#d91e2b") }));
+    let cs: number[] = [];
+    let lastBg = "";
+    const measure = () => {
       const sy = window.scrollY;
-      const y = sy + window.innerHeight * 0.5;
-      const cs = secs.map((s) => {
+      cs = secs.map((s) => {
         const r = s.el.getBoundingClientRect();
         return sy + r.top + r.height / 2;
       });
+    };
+    const journey = () => {
+      const y = window.scrollY + window.innerHeight * 0.5;
       let c = secs[secs.length - 1].c;
       if (y <= cs[0]) c = secs[0].c;
       else {
@@ -86,7 +90,11 @@ export default function Landing() {
           }
         }
       }
-      root.style.background = `rgb(${c.join(",")})`;
+      const bg = `rgb(${c.join(",")})`;
+      if (bg !== lastBg) {
+        lastBg = bg;
+        root.style.background = bg;
+      }
     };
 
     // Parallax: panels drift a little. Their chips are children, so they never move on their own.
@@ -123,8 +131,16 @@ export default function Landing() {
         progress();
       });
     };
+    const remeasure = () => {
+      measure();
+      onScroll();
+    };
+    measure();
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
+    window.addEventListener("resize", remeasure);
+    window.addEventListener("load", remeasure);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(remeasure) : null;
+    ro?.observe(root);
 
     // Typing demo
     const typed = q<HTMLElement>("#typed");
@@ -224,7 +240,9 @@ export default function Landing() {
     return () => {
       dead = true;
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("resize", remeasure);
+      window.removeEventListener("load", remeasure);
+      ro?.disconnect();
       linkCleanups.forEach((f) => f());
       observers.forEach((o) => o.disconnect());
       timers.forEach((id) => clearTimeout(id));
@@ -236,7 +254,7 @@ export default function Landing() {
       <div id="lp-progress" ref={barRef} aria-hidden="true" />
       <CursorRing />
 
-      <section className="lp-hero" data-color="#2038FF">
+      <section className="lp-hero" data-color="#d91e2b">
         <div className="wrap">
           <div className="lp-top">
             <span className="brand">{BRAND.name}</span>
@@ -263,7 +281,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="lp-feature" id="how" data-color="#3B35E8">
+      <section className="lp-feature" id="how" data-color="#8e1118">
         <div className="wrap">
           <div className="lp-grid">
             <div className="rv">
@@ -301,7 +319,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="lp-feature flip" data-color="#6A2BD9">
+      <section className="lp-feature flip" data-color="#5c0a10">
         <div className="wrap">
           <div className="lp-grid">
             <div className="rv">
@@ -400,7 +418,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="lp-stats" data-color="#0A0E2A">
+      <section className="lp-stats" data-color="#0b0606">
         <div className="wrap">
           <div className="cnt">
             {[
@@ -418,7 +436,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="lp-plans" data-color="#0A0E2A">
+      <section className="lp-plans" data-color="#0b0606">
         <div className="wrap">
           <h2 className="rv">Start free. Upgrade when you need more.</h2>
           <div className="pgrid">
@@ -458,7 +476,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="lp-cta" id="start" data-color="#2038FF">
+      <section className="lp-cta" id="start" data-color="#d91e2b">
         <div className="wrap">
           <div className="lp-grid">
             <div className="rv">

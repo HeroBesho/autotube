@@ -9,7 +9,7 @@ export function burst(from: HTMLElement) {
   }
 
   const r = from.getBoundingClientRect();
-  const colors = ["#ffc933", "#f4f5ff", "#4c60ff", "#ff4545"];
+  const colors = ["#ffc933", "#fff4e8", "#ff5a36", "#ff4545"];
 
   for (let i = 0; i < 18; i++) {
     const d = document.createElement("span");
