@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { getKind, kindsFor, type KeySlot } from "@/lib/providers";
+import { getKind, kindsFor, EDGE_VOICES, type KeySlot } from "@/lib/providers";
 
 const TEXT: Record<KeySlot, { title: string; blurb: string; none: string }> = {
   script: { title: "1b. Backup script writer (optional)", blurb: "If your main writer is busy or out of free requests, this one takes over automatically, so videos stop failing for that reason.", none: "Save your main script writer above first." },
@@ -19,6 +19,7 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(info.defaults.baseUrl ?? "");
   const [model, setModel] = useState(info.defaults.model ?? "");
+  const [voice, setVoice] = useState(info.defaults.voice ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -27,11 +28,12 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
     setKind(id);
     setBaseUrl(k.defaults.baseUrl ?? "");
     setModel(k.defaults.model ?? "");
+    setVoice(k.defaults.voice ?? "");
     setKey("");
   }
 
   async function save() {
-    if (!key.trim()) return setMsg({ kind: "error", text: "Paste your key first." });
+    if (info.needsKey && !key.trim()) return setMsg({ kind: "error", text: "Paste your key first." });
     setBusy(true);
     const res = await fetch("/api/keys/backup", {
       method: "POST",
@@ -39,7 +41,8 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
       body: JSON.stringify({
         slot,
         kind,
-        key: key.trim(),
+        key: key.trim() || undefined,
+        voice: info.fields.includes("voice") ? voice.trim() : undefined,
         baseUrl: info.fields.includes("baseUrl") ? baseUrl.trim() : undefined,
         model: info.fields.includes("model") ? model.trim() : undefined,
       }),
@@ -48,7 +51,7 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
     setBusy(false);
     if (!res.ok) return setMsg({ kind: "error", text: data.error ?? "Could not save." });
     setKey("");
-    setMsg({ kind: "ok", text: "Backup saved and checked." });
+    setMsg({ kind: "ok", text: info.needsKey ? "Backup saved and checked." : "Backup saved." });
     router.refresh();
   }
 
@@ -109,9 +112,22 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
               <input id="backup-model" value={model} onChange={(e) => setModel(e.target.value)} className="field mt-1 w-full max-w-md" />
             </div>
           )}
+          {info.fields.includes("voice") && (
+            <div>
+              <label htmlFor="backup-voice" className="text-sm text-mist">Voice name</label>
+              <input id="backup-voice" value={voice} onChange={(e) => setVoice(e.target.value)} list={info.id === "edge" ? "backup-edge-voices" : undefined} className="field mt-1 w-full max-w-md" />
+              {info.id === "edge" && (
+                <datalist id="backup-edge-voices">
+                  {EDGE_VOICES.map((v) => (
+                    <option key={v} value={v} />
+                  ))}
+                </datalist>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-3">
-            <label htmlFor="backup-key" className="sr-only">Backup API key</label>
-            <input
+            {info.needsKey && <label htmlFor="backup-key" className="sr-only">Backup API key</label>}
+            {info.needsKey && <input
               id="backup-key"
               type="password"
               autoComplete="off"
@@ -119,7 +135,7 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
               onChange={(e) => setKey(e.target.value)}
               placeholder={backupKind ? "Paste a new key to replace it" : info.placeholder ?? "Paste your key"}
               className="field min-w-[14rem] flex-1"
-            />
+            />}
             <button onClick={save} disabled={busy} className="btn-tally">
               {busy ? "Checking..." : "Save backup"}
             </button>

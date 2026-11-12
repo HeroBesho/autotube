@@ -10,6 +10,7 @@ import AdminPanel, {
   type AdminUser,
   type DailyPoint,
 } from "@/components/AdminPanel";
+import FixList, { type FixItem } from "@/components/FixList";
 
 export default async function AdminPage() {
   const me = await getCurrentProfile();
@@ -33,6 +34,7 @@ export default async function AdminPage() {
     db.from("ad_settings").select("mode,adsense_client,slot_top,slot_bottom").eq("id", 1).single(),
   ]);
 
+  const fixRes = await db.from("feedback").select("id,area,verdict,item_ref,prompt,note,status,user_email,created_at,payload").eq("verdict", "wrong").order("created_at", { ascending: false }).limit(300);
   const videos = videosRes.data ?? [];
   const counts = new Map<string, number>();
   for (const v of videos) counts.set(v.user_id, (counts.get(v.user_id) ?? 0) + 1);
@@ -83,6 +85,7 @@ export default async function AdminPage() {
           videosToday: todayRes.count ?? 0,
         }}
       />
+      <FixList items={(fixRes.data ?? []) as FixItem[]} />
     </div>
   );
 }

@@ -1,0 +1,24 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { requireUser } from "@/lib/auth";
+import { askJson, writersFor } from "@/lib/script-llm";
+import { DRAW_SYSTEM, cleanName, cleanShapes } from "@/lib/drawing";
+
+export const maxDuration = 60;
+const schema = z.object({ prompt: z.string().trim().min(2).max(300), fix: z.string().trim().max(300).optional(), previous: z.array(z.record(z.unknown())).max(60).optional() });
+
+// Asks the person's own script writer to draw something so they can see it before saving it.
+export async function POST(req: Request) {
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Describe what to draw." }, { status: 400 });
+  const writers = await writersFor(auth.profile.id);
+  if (writers.length === 0) return NextResponse.json({ error: "Add a script writer key on the API keys tab first." }, { status: 400 });
+  const { prompt, fix, previous } = parsed.data;
+  const user = fix && previous?.length ? `Draw: ${prompt}\nHere is the drawing you made before: ${JSON.stringify(previous)}\nChange it like this: ${fix}` : `Draw: ${prompt}`;
+  const out = await askJson<{ name?: string; shapes?: unknown }>(writers, DRAW_SYSTEM, user);
+  const shapes = cleanShapes(out?.shapes);
+  if (shapes.length < 3) return NextResponse.json({ error: "The AI did not return a usable drawing. Try again or describe it differently." }, { status: 502 });
+  return NextResponse.json({ name: cleanName(out?.name) || cleanName(prompt) || "drawing", shapes });
+}

@@ -545,3 +545,77 @@ export async function pixabayPhotoUrl(key: string, query: string, wide: boolean)
   }
   throw new ProviderError("Pixabay had no photo for a scene.");
 }
+
+// ---------------------------------------------------------------- Better real photos
+// Unsplash: very high quality photographs. Needs a free key.
+export async function unsplashPhotoUrl(key: string, query: string, wide: boolean): Promise<string> {
+  const w = queryWords(query);
+  for (const q of [w.slice(0, 4).join(" "), w.slice(0, 2).join(" ")].filter(Boolean)) {
+    const res = await ok(
+      await fetch(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&orientation=${wide ? "landscape" : "portrait"}&per_page=12&content_filter=high`, {
+        headers: { Authorization: `Client-ID ${key}`, "Accept-Version": "v1" },
+      }),
+      "Unsplash"
+    );
+    const data = (await res.json()) as { results?: { urls?: { regular?: string; full?: string } }[] };
+    const hits = (data.results ?? []).filter((r) => r.urls?.regular);
+    if (!hits.length) continue;
+    return hits[Math.floor(Math.random() * Math.min(hits.length, 4))].urls!.regular!;
+  }
+  throw new ProviderError("Unsplash had no photo for a scene.");
+}
+
+const UA = { "User-Agent": "AutoTube/1.0 (https://autotube-sigma.vercel.app; video maker)" };
+const BAD_TITLE = /\b(logo|icon|flag|map|diagram|coat of arms|stamp|signature|chart|svg|seal|emblem|banner|poster|cover)\b/i;
+
+// Wikimedia Commons: millions of real photographs of specific places, people, objects, games and events. No key needed.
+async function commonsPhotoUrl(query: string, wide: boolean): Promise<string | null> {
+  const words = queryWords(query);
+  for (const q of [words.slice(0, 4).join(" "), words.slice(0, 2).join(" ")].filter(Boolean)) {
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q + " filetype:bitmap")}&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1600&format=json&origin=*`;
+    const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) continue;
+    const data = (await res.json()) as { query?: { pages?: Record<string, { title?: string; imageinfo?: { thumburl?: string; url?: string; width?: number; height?: number; mime?: string }[] }> } };
+    const pages = Object.values(data.query?.pages ?? {});
+    const lower = q.toLowerCase();
+    const scored = pages
+      .map((p) => ({ p, i: p.imageinfo?.[0], t: (p.title ?? "").toLowerCase() }))
+      .filter((x) => x.i && /image\/(jpeg|png)/.test(x.i.mime ?? "") && (x.i.width ?? 0) >= 900 && (x.i.height ?? 0) >= 600 && !(BAD_TITLE.test(x.t) && !BAD_TITLE.test(lower)))
+      .map((x) => {
+        const aspect = (x.i!.width ?? 1) / (x.i!.height ?? 1);
+        const fit = wide ? (aspect >= 1.2 ? 1 : 0) : aspect <= 1.1 ? 1 : 0.4;
+        const hits = words.filter((w) => x.t.includes(w.toLowerCase())).length;
+        return { u: x.i!.thumburl || x.i!.url, s: hits * 2 + fit };
+      })
+      .filter((x) => x.u)
+      .sort((a, b) => b.s - a.s);
+    if (scored.length) return scored[Math.floor(Math.random() * Math.min(scored.length, 3))].u!;
+  }
+  return null;
+}
+
+// Openverse: real photos from Flickr, Wikimedia and others that may be reused. No key needed.
+async function openversePhotoUrl(query: string, wide: boolean): Promise<string | null> {
+  const words = queryWords(query);
+  for (const q of [words.slice(0, 4).join(" "), words.slice(0, 2).join(" ")].filter(Boolean)) {
+    const res = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&category=photograph&aspect_ratio=${wide ? "wide" : "tall"}&size=large&mature=false`, { headers: UA, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) continue;
+    const data = (await res.json()) as { results?: { url?: string; thumbnail?: string; width?: number; height?: number; title?: string }[] };
+    const hits = (data.results ?? []).filter((r) => r.url && (r.width ?? 0) >= 900);
+    if (hits.length) return hits[Math.floor(Math.random() * Math.min(hits.length, 4))].url!;
+  }
+  return null;
+}
+
+// Free, no key: tries real photographs of the exact subject from Wikimedia Commons, then Openverse.
+export async function webPhotoUrl(query: string, wide: boolean): Promise<string> {
+  for (const f of [commonsPhotoUrl, openversePhotoUrl]) {
+    try {
+      const u = await f(query, wide);
+      if (u) return u;
+    } catch {
+      /* try the next source */
+    }
+  }
+  throw new ProviderError("No real photo was found for a scene.");
+}

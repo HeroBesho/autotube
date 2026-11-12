@@ -13,6 +13,7 @@ const schema = z.object({
   key: z.string().trim().max(400).optional(),
   baseUrl: z.string().trim().max(300).optional(),
   model: z.string().trim().max(120).optional(),
+  voice: z.string().trim().max(80).optional(),
 });
 
 async function loadPrimary(userId: string, which: KeySlot): Promise<SlotConfig | null> {

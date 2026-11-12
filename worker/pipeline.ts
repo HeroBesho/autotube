@@ -15,6 +15,8 @@ import {
   freeImage,
   hordeImage,
   pexelsClipUrl,
+  unsplashPhotoUrl,
+  webPhotoUrl,
   pixabayClipUrl,
   replicateVideo,
   safetyCheck,
@@ -168,6 +170,12 @@ async function makeClips(video: VideoCfg, shots: string[], captions: string[], d
         return out;
       }
       const img = join(dir, `img${i}.jpg`);
+      if (video.kind === "unsplash" || video.kind === "webphotos") {
+        const u = video.kind === "unsplash" ? await unsplashPhotoUrl(video.key, shot, false) : await webPhotoUrl(shot, false);
+        await download(u, img);
+        await imageToClip(img, out);
+        return out;
+      }
       const bytes =
         video.kind === "horde"
           ? await hordeImage(shot)

@@ -1,6 +1,10 @@
+import { BACKDROPS, EFFECTS, PIECES } from "./vector";
+import { allKitNames, setUserKits } from "./library";
+import { MUSIC_NAMES, SFX_NAMES, makeMusic, makeSfxFile, musicMenu, sfxMenu } from "./audio";
 import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt } from "./codeart";
 import { SPRITE_NAMES } from "./sprites";
-import { EMOTIONS, prepareAnimScene } from "./animate";
+import { ACTIONS, EMOTIONS, prepareAnimScene, type Action } from "./animate";
+import { buildRig, type Rig, type RigInput } from "./rig";
 import { execFile } from "child_process";
 import { existsSync } from "fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "fs/promises";
@@ -8,7 +12,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { promisify } from "util";
 import {
-  ProviderError, apiImage, chatJson, edgeVoice, freeImage, hordeImage, pexelsPhotoUrl, pixabayPhotoUrl, safetyCheck,
+  ProviderError, apiImage, chatJson, edgeVoice, freeImage, hordeImage, pexelsPhotoUrl, pixabayPhotoUrl, unsplashPhotoUrl, webPhotoUrl, safetyCheck,
   youtubeAccessToken, youtubeThumbnailFile, youtubeUpload,
 } from "./providers";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
@@ -31,11 +35,11 @@ export type StoryVideo = {
   thumbnail_url?: string | null;
 };
 
-type Sfx = "none" | "whoosh" | "pop" | "ding" | "hit";
+type Sfx = string; // "none" or a name from the sound effect library
 type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "shapes";
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt };
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number } };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -75,7 +79,7 @@ const assColor = (hex: string) => {
 };
 
 // ------------------------------------------------------------------ script
-const SFX_LIST: Sfx[] = ["none", "whoosh", "pop", "ding", "hit"];
+const SFX_LIST: Sfx[] = ["none", ...SFX_NAMES];
 const SIDES = ["left", "right", "center"] as const;
 
 const GRAPHIC_KINDS: GraphicKind[] = ["stat", "bars", "timeline", "versus", "list"];
@@ -110,32 +114,49 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   if ((visual === "pixel" || visual === "shapes") && !art) visual = graphic ? "graphic" : "character";
   const side = SIDES.find((s) => s === raw?.side) ?? (i % 2 ? "left" : "right");
   const sfx = SFX_LIST.find((s) => s === raw?.sfx) ?? "none";
-  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art };
+  const action = ACTIONS.find((a) => a === String((raw as { action?: unknown })?.action ?? "").toLowerCase()) ?? "none";
+  const pt = (raw as { point?: { x?: unknown; y?: unknown } })?.point;
+  const px = Number(pt?.x), py = Number(pt?.y);
+  const point = isFinite(px) && isFinite(py) ? { x: Math.min(95, Math.max(5, px)), y: Math.min(85, Math.max(8, py)) } : undefined;
+  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art, action: action === "point" && !point ? "none" : action, point };
 }
 
-const CODE_HELP =
+// Smooth code-drawn pieces (glowing sun, planets, fire...) that sit next to the pixel sprites. The picture must be built from THE TOPIC of the line.
+const vectorHelp = () =>
+  `YOU design every picture from scratch for what that exact line talks about, so no two scenes look alike; there are no templates. Draw with "objects" (back to front), each one of: ` +
+  `(1) a ready piece: {"type": one of ${PIECES.join(", ")}, "x": 0-100, "y": 0-100 from the top, "size": 3-60, "color": optional} which glows and moves by itself; ` +
+  `(1b) a ready-drawn thing from the library, used the same way: {"type": one of ${allKitNames().join(", ")}, "x","y","size","flip","move","to"}; use these first when they fit the topic; ` +
+  `(2) a single shape: {"type": circle|rect|ellipse|tri|star|ring|line|poly, "x","y","w","h","color","color2","grad":"v"|"radial","glow":0-30,"glowColor","opacity","rotate","radius" (rounded corners)}; ` +
+  `(3) a group, which is how you draw ANY thing (a car, a person, a controller, a house, an animal, a tower, a ship, a robot, a book): {"type":"group","x","y" (its centre),"size": its width 6-60,"flip":true|false,"move":"none"|"walk"|"slide"|"fly"|"bob"|"jump","to": end x,"shapes":[...]} where the shapes use a 100x100 box (x and y 0-100 inside the box, w and h in the same units, poly has "pts":[[x,y],...] of 3 to 12 corners). Use 8 to 30 shapes per group: a body, a darker part or highlight, details, windows, wheels, eyes, with gradients and a little glow. ` +
+  'Example, a car: {"type":"group","x":30,"y":74,"size":30,"move":"slide","to":75,"shapes":[{"type":"rect","x":50,"y":62,"w":96,"h":26,"color":"#e53935","color2":"#a02020","grad":"v","radius":10},{"type":"poly","pts":[[22,50],[34,28],[66,28],[80,50]],"color":"#e53935"},{"type":"poly","pts":[[30,48],[38,32],[62,32],[72,48]],"color":"#bfe8ff"},{"type":"circle","x":24,"y":78,"w":22,"color":"#15151a"},{"type":"circle","x":24,"y":78,"w":10,"color":"#bbbbbb"},{"type":"circle","x":76,"y":78,"w":22,"color":"#15151a"},{"type":"circle","x":76,"y":78,"w":10,"color":"#bbbbbb"},{"type":"circle","x":94,"y":62,"w":7,"color":"#fff6a0","glow":14,"glowColor":"#ffe066"}]}. ' +
+  `Also set "backdrop": one of ${BACKDROPS.join("|")} (smooth far scenery), "sky" and "ground" to match the place and time, and "fx": up to 2 of ${EFFECTS.join("|")}. ` +
+  "Make things big enough to read (size 15 to 40 for the main thing), put what the line is about in the middle, keep it uncluttered, use rich gradients, glow and layered shapes so it looks like a clean modern illustration. " +
+  "Use the pixel sprites ONLY when the topic is a retro game (Mario, coins, blocks) and even then add smooth objects around them; everything else is drawn with groups and pieces. " +
+  'Ideas, not templates: the sun = a sun piece plus hills and godrays; Mario = plumber, blocks and pipe sprites on a sunny sky; GTA = a city backdrop, a road, groups for cars and a person, an explosion in front; a controller = a group with a body, sticks and buttons; the sea = ocean backdrop and a ship; a storm = sky storm, rain and lightning.';
+
+const codeHelp = () =>
   "Pictures are drawn by code, in two styles. visual pixel = a retro pixel-art scene like an old Mario game: " +
   `"art": {"sky": one of ${SKIES.join("|")}, "ground": one of ${GROUNDS.join("|")}, "items": [{"sprite": one of ${SPRITE_NAMES.join(", ")}, "x": 0-100 across (centre), "y": optional 0-100 from the top for the bottom of the sprite (leave out to stand on the ground, or float for coins, stars, clouds), "scale": 1 or 2, "flip": true|false}]} with 2 to 8 items. ` +
   'You may add up to 3 "custom" sprites in the art: {"name": lowercase word, "rows": up to 16 strings of up to 16 characters, one per pixel row, "." is empty, letters are k black, w white, r red, d dark red, o orange, s skin, b brown, B dark brown, y yellow, Y dark yellow, g green, G dark green, u blue, U light blue, p pink, P purple, e gray, E dark gray, c cream, n tan, t cyan, m silver}, then use its name as a sprite. ' +
   "visual shapes = a flat picture made only of circles, rectangles, triangles and ellipses: " +
   '"art": {"bg": colour, "shapes": [{"type": "circle"|"rect"|"tri"|"ellipse", "x": centre, "y": centre, "w": width, "h": height, "color": colour name or #rrggbb, "rotate": degrees}]} with 6 to 25 shapes drawn back to front, on a canvas 100 wide and 80 tall in a Short or 57 tall in a long video; a tri has its point on top. ' +
-  "Use pixel for game, retro, adventure, space and nature scenes (pick the sprites that really match the subject, such as the plumber, mushroom, pipe or enemy for Mario) and shapes for simple objects, logos, diagrams and symbols. Never put text in the picture.";
+  "Use pixel for game, retro, adventure, space and nature scenes (pick the sprites that really match the subject, such as the plumber, mushroom, pipe or enemy for Mario) and shapes for simple objects, logos, diagrams and symbols. Never put text in the picture. " + vectorHelp();
 
-const ANIM_HELP =
-  "This video is an animated pixel-art cartoon drawn by code. The character is a full-body figure that stands on the ground in every scene, at x 27 (side left), 50 (center) or 73 (side right) of the picture, so keep sprites that stand on the ground at least 24 away from that x. " +
-  `Every scene is visual pixel with an "art": {"sky": one of ${SKIES.join("|")}, "ground": one of ${GROUNDS.join("|")}, "items": [{"sprite": one of ${SPRITE_NAMES.join(", ")}, "x": 0-100, "y": optional 0-100 from the top for the bottom of the sprite (leave out to stand on the ground), "scale": 1 or 2, "move": "none"|"walk"|"jump"|"bob"|"fly"|"slide", "to": x where it ends up (for walk, fly, slide), "delay": seconds before it appears (0 to 6), "flip": true|false}]}. ` +
-  "Use 2 to 6 items per scene and make them animate: creatures walk across, coins and stars bob, things jump, rockets fly. Pick the sky and ground that match the story (night and space for space, sea for water, snow for cold, sand for desert) and sprites that really match the subject. " +
-  "The character's emotion is one of the emote names; choose the one that matches the exact feeling of the line, vary it, and never use one emotion more than twice in a row. Change the side now and then so the character walks to a new place. Never put text in the picture.";
+const animHelp = () =>
+  "This video is an animated cartoon drawn by code, and every single thing in it is drawn with smooth shapes, never pixel sprites. The character is a full-body figure that stands on the ground in every scene, at x 27 (side left), 50 (center) or 73 (side right) of the picture, so keep big things at least 24 away from that x or high up in the sky. " +
+  `Every scene is visual pixel with an "art": {"sky": one of ${SKIES.join("|")}, "ground": one of ${GROUNDS.join("|")}, "backdrop": ..., "fx": [...], "objects": [...]} and NO "items". Build the picture from the topic of the line with the objects described below, 3 to 8 per scene, and make them animate (things slide, walk, fly, bob, glow). ` +
+  "The character's emotion is one of the emote names; choose the one that matches the exact feeling of the line, vary it, and never use one emotion more than twice in a row (a drawn emoji face pops up beside him showing it). Change the side now and then so the character walks to a new place. Never put text in the picture. " +
+  'The character acts, he never just stands: give every scene an "action": "enter" (he pops in small and waves hello: use it in the first scene only), "wave" (waves his hand: greetings and the goodbye in the last scene), "point" (he points a finger at something in the picture; also give "point": {"x": 0-100, "y": 0-100} = where that thing is in the picture, for example the centre of the object you drew; use it whenever the line talks about something you drew), "present" (he shrinks and steps to the corner so the picture is big while he explains a topic; use it for 1 scene in 4), or "none". Mix them, and prefer point and present for explaining. ' + vectorHelp();
 
 const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
-  (mode === "stock" || mode === "mix" ? '"search": string (2 to 4 English words for a stock photo, when visual is photo), ' : "") +
+  (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
   (mode !== "code" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
   (mode === "animated" ? "" : '"graphic": {"kind": "stat"|"bars"|"timeline"|"versus"|"list", "title": string (max 5 words), "items": [{"label": string, "value": string}]} (only when visual is graphic), ' +
     '"text": string (at most 6 words shown big, when visual is card), ') +
-  '"sfx": "none"|"whoosh"|"pop"|"ding"|"hit"}';
+  '"sfx": a sound effect name from the library or "none"}';
 
 const GRAPHIC_HELP =
   "Graphic kinds: stat = one item, label says what the number is and value is the number text, like 40 million; bars = 3 to 5 items, each value a plain number in the same unit; " +
@@ -156,12 +177,12 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
     (mode === "animated"
-      ? `Every scene is an animated picture. ${ANIM_HELP} `
+      ? `Every scene is an animated picture. ${animHelp()} `
       : mode === "code"
-      ? `Show a drawn picture (visual pixel or shapes) for about half of the scenes: it must clearly show the subject of the line. ${CODE_HELP} `
+      ? `Show a drawn picture (visual pixel or shapes) for about half of the scenes: it must clearly show the subject of the line. ${codeHelp()} `
       : `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. `) +
     (mode === "animated" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
-    ` Sound effect "whoosh" fits a new topic, "pop" a surprise, "ding" a fact, "hit" a shock; use sfx sparingly.`;
+    ` Sound effects library (pick the one that fits the moment, about one scene in two, never the same one twice in a row): ${sfxMenu()}.`;
   const avoid = history.length
     ? ` Videos this channel already made (never repeat these topics, characters, facts or close variations; choose something clearly different): ${history.slice(0, 70).join(" | ")}.`
     : "";
@@ -170,7 +191,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     : trends.length
       ? `Trending right now: ${trends.join(" | ")}. Pick ONE trending topic that fits one of these categories (or a clear evergreen angle on it) and make the video about it: ${allowed.join("; ")}. Skip politics, wars, tragedies, deaths, gossip and adult topics. If nothing fits, choose a popular topic yourself.${avoid}${retryNote}`
       : `Pick one topic yourself from the category you choose. Choose ONE category from: ${allowed.join("; ")}.${avoid}${retryNote}`;
-  const music = `"musicTrack": string (one of: ${trackNames.length ? trackNames.join(", ") + ", " : ""}none)`;
+  const music = `"musicTrack": string (the soft background music that fits the mood, one of: ${trackNames.length ? trackNames.join(", ") + ", " : ""}${musicMenu()}, or none)`;
 
   if (!long) {
     const words = Math.round(o.durationSec * 2.4);
@@ -298,14 +319,20 @@ async function normalizePicture(raw: string, dest: string, w: number, h: number)
 // ------------------------------------------------------------------ pictures
 async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated"): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
-    for (const v of cfg.videos) {
+    const q = scene.search || scene.prompt || scene.text;
+    // The person's chosen photo sources first (best quality first), then the free real-photo search, which needs no key and always runs last.
+    const order = [...cfg.videos].sort((a, b) => (b.kind === "unsplash" ? 1 : 0) - (a.kind === "unsplash" ? 1 : 0));
+    const tries: (() => Promise<string>)[] = [];
+    for (const v of order) {
+      if (v.kind === "unsplash") tries.push(() => unsplashPhotoUrl(v.key, q, wide));
+      else if (v.kind === "pexels") tries.push(() => pexelsPhotoUrl(v.key, q, wide));
+      else if (v.kind === "pixabay") tries.push(() => pixabayPhotoUrl(v.key, q, wide));
+    }
+    tries.push(() => webPhotoUrl(q, wide));
+    for (const t of tries) {
       try {
-        if (v.kind === "pexels" || v.kind === "pixabay") {
-          const q = scene.search || scene.prompt || scene.text;
-          const url = await (v.kind === "pexels" ? pexelsPhotoUrl(v.key, q, wide) : pixabayPhotoUrl(v.key, q, wide));
-          const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
-          if (res.ok) return Buffer.from(await res.arrayBuffer());
-        }
+        const res = await fetch(await t(), { signal: AbortSignal.timeout(30000), headers: { "User-Agent": "AutoTube/1.0" } });
+        if (res.ok) return Buffer.from(await res.arrayBuffer());
       } catch (e) {
         console.log(`Stock photo failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
       }
@@ -334,18 +361,7 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
 }
 
 // ------------------------------------------------------------------ sound
-const SFX_SRC: Record<Exclude<Sfx, "none">, string> = {
-  whoosh: "aevalsrc='0.6*(2*random(0)-1)*pow(sin(PI*t/0.7),2)':d=0.7:s=44100,lowpass=f=3500,highpass=f=250",
-  pop: "aevalsrc='0.8*sin(2*PI*(900*exp(-15*t)+300)*t)*exp(-18*t)':d=0.25:s=44100",
-  ding: "aevalsrc='0.5*sin(2*PI*1568*t)*exp(-4*t)+0.25*sin(2*PI*3136*t)*exp(-6*t)':d=1:s=44100",
-  hit: "aevalsrc='0.9*sin(2*PI*(110*exp(-6*t)+50)*t)*exp(-5*t)':d=0.6:s=44100",
-};
-
-export async function makeSfx(kind: Exclude<Sfx, "none">, dir: string): Promise<string> {
-  const out = join(dir, `sfx-${kind}.wav`);
-  if (!existsSync(out)) await run("ffmpeg", ["-y", "-f", "lavfi", "-i", SFX_SRC[kind], "-ac", "2", out]);
-  return out;
-}
+export const makeSfx = (kind: string, dir: string) => makeSfxFile(kind, dir);
 
 // A soft, endless pad built from a few gentle notes. Used when no music track is chosen.
 export async function makePad(dir: string, minor: boolean): Promise<string> {
@@ -385,7 +401,7 @@ const assTime = (t: number) => {
 function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark: boolean, place: { top: number | null; left: number; right: number }): string {
   const base = dark ? "#ffffff" : "#111111";
   const edge = dark ? "#000000" : "#ffffff";
-  const hi = dark ? "#ffd400" : "#e53935";
+  const palette = dark ? ["#ffd400", "#ff5ea8", "#3ee6ff", "#7dff6a", "#ff9a3c"] : ["#e53935", "#8e24aa", "#1e88e5", "#2e7d32", "#ef6c00"];
   const words = text.replace(/[{}\\]/g, "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   const weight = words.map((w) => w.length + 2 + (/[.!?,;:؟،]$/.test(w) ? 4 : 0));
   const sum = weight.reduce((a, b) => a + b, 0) || 1;
@@ -409,15 +425,18 @@ function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark:
     page.forEach((_, j) => {
       const idx = i + j;
       const end = idx + 1 < words.length ? starts[idx + 1] : endAll + 0.15;
-      const body = page.map((w, k) => (k === j ? `{\\c${assColor(hi)}}${w}{\\c${assColor(base)}}` : w)).join(" ");
-      lines.push(`Dialogue: 0,${assTime(starts[idx])},${assTime(Math.min(end, pageEnd))},Cap,,0,0,0,,${body}`);
+      // the word being said pops bigger and takes the next colour, the whole line bounces in when a new page starts
+      const hi = palette[idx % palette.length];
+      const body = page.map((w, k) => (k === j ? `{\\c${assColor(hi)}\\fscx122\\fscy122\\t(0,140,\\fscx100\\fscy100)}${w}{\\c${assColor(base)}\\fscx100\\fscy100}` : w)).join(" ");
+      const enter = j === 0 ? `{\\fad(70,0)\\fscx88\\fscy88\\t(0,150,\\fscx100\\fscy100)}` : "";
+      lines.push(`Dialogue: 0,${assTime(starts[idx])},${assTime(Math.min(end, pageEnd))},Cap,,0,0,0,,${enter}${body}`);
     });
   }
   return [
     "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${g.W}`, `PlayResY: ${g.H}`, "WrapStyle: 0", "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H64000000&,1,0,0,0,100,100,0,0,1,${g.outline},0,${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
+    `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H64000000&,1,0,0,0,100,100,0,0,1,${g.outline},${Math.max(2, Math.round(g.outline / 2))},${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
     "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", ...lines, "",
   ].join("\n");
 }
@@ -646,7 +665,7 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
 
 // ------------------------------------------------------------------ animated scene
 // A moving pixel scene with the full-body character on top. Everything is drawn by code.
-const EMPTY_ART: PixelArt = { kind: "pixel", sky: "day", ground: "grass", items: [], custom: [], seed: 7 };
+const EMPTY_ART: PixelArt = { kind: "pixel", sky: "day", ground: "grass", items: [], custom: [], seed: 7, backdrop: "none", fx: [], objects: [] };
 
 // Keep sprites that stand on the ground away from the character.
 function clearOfCharacter(art: PixelArt, side: "left" | "right" | "center", long: boolean): PixelArt {
@@ -661,7 +680,7 @@ function clearOfCharacter(art: PixelArt, side: "left" | "right" | "center", long
   return { ...art, items };
 }
 
-export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | null, o: StoryOptions, g: Geo, dir: string, modelPath: string): Promise<{ file: string; sec: number }> {
+export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | null, o: StoryOptions, g: Geo, dir: string, modelPath: string, rig: Rig | null = null): Promise<{ file: string; sec: number }> {
   const { scene } = p;
   const sec = p.voiceSec + 0.2 + 0.35;
   const out = join(dir, `scene${i}.mp4`);
@@ -669,11 +688,11 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const side = o.moveCharacter ? scene.side : "right";
   const art = clearOfCharacter(scene.art && scene.art.kind === "pixel" ? scene.art : EMPTY_ART, side, long);
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec);
-  const inputs = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${a.gw}x${a.gh}`, "-framerate", String(a.fps), "-i", a.bgRaw];
-  inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${a.gw}x${a.gh}`, "-framerate", String(a.fps), "-i", a.fxRaw);
-  inputs.push("-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", modelPath);
-  const built = a.chain(0, 1, 2, `m${i}`);
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig });
+  const inputs: string[] = [];
+  for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
+  for (const img of a.images) inputs.push("-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", img);
+  const built = a.chain(0, 1, 2, 3, 4, `m${i}`);
   const chain = [...built.filters];
   let cur = built.out;
   const tail: string[] = [];
@@ -686,12 +705,12 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   tail.push("format=yuv420p");
   chain.push(`${cur}${tail.join(",")}[v]`);
   inputs.push("-i", p.voice);
-  chain.push(`[3:a]adelay=200:all=1,apad=whole_dur=${sec.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo[a]`);
+  chain.push(`[${4 + a.images.length}:a]adelay=200:all=1,apad=whole_dur=${sec.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo[a]`);
   await run("ffmpeg", [
     "-y", ...inputs, "-filter_complex", chain.join(";"), "-map", "[v]", "-map", "[a]", "-t", sec.toFixed(2), "-r", "25",
     "-c:v", "libx264", "-preset", "veryfast", "-crf", long ? "26" : "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k", out,
   ], { maxBuffer: 1 << 26 });
-  await Promise.all([rm(a.bgRaw, { force: true }), rm(a.fxRaw, { force: true })]);
+  await Promise.all(a.raws.map((r) => rm(r.path, { force: true })));
   return { file: out, sec };
 }
 
@@ -756,6 +775,15 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
   let step = "writing";
   try {
     const cfg = await loadConfig(db, video.user_id);
+    // The person's saved drawings (Training tab) join the ready-drawn library for this video.
+    try {
+      const { data: dr } = await db.from("drawings").select("name,shapes").eq("user_id", video.user_id).limit(150);
+      const kits: Record<string, Record<string, unknown>[]> = {};
+      for (const d of (dr ?? []) as { name: string; shapes: Record<string, unknown>[] }[]) if (d.name && Array.isArray(d.shapes)) kits[d.name] = d.shapes;
+      setUserKits(kits);
+    } catch {
+      setUserKits({});
+    }
     const o = video.story as StoryOptions | null;
     const saved = isSavedStory(video.plan) ? video.plan : null;
     if (!o || (o.format !== "short" && o.format !== "long")) throw new ProviderError("This video has no story settings.");
@@ -768,7 +796,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       db.from("emotes").select("name,path,description").eq("user_id", video.user_id).order("created_at"),
       db.from("music_tracks").select("id,name,path").eq("user_id", video.user_id).order("created_at"),
     ]);
-    const prefs = (profileRow?.preferences ?? {}) as { language?: string; tone?: string; privacy?: string; footer?: string; autoThumbnail?: boolean };
+    const prefs = (profileRow?.preferences ?? {}) as { language?: string; tone?: string; privacy?: string; footer?: string; autoThumbnail?: boolean; rig?: RigInput };
     const lang = languageFor(prefs.language);
     const tone = TONES.find((t) => t.id === prefs.tone)?.name ?? TONES[0].name;
     let emoteQuery = emoteRows as { name: string; path: string; description?: string | null }[] | null;
@@ -879,10 +907,18 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
       const look = await prepareLook(db, video, o, g, dir);
       const rendered: { file: string; sec: number }[] = [];
+      let rig: Rig | null = null;
+      if (animated && prefs.rig?.neck) {
+        try {
+          rig = await buildRig(await emoteFor(""), prefs.rig ?? {}, dir, "rig");
+        } catch (e) {
+          console.log(`Character rig skipped: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+        }
+      }
       for (let i = 0; i < prepared.length; i++) {
         rendered.push(
           animated
-            ? await renderAnimScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir, prepared[i].emotePath)
+            ? await renderAnimScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir, prepared[i].emotePath, rig)
             : await renderScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir, look)
         );
         if (i % 10 === 9) await setStatus(db, video.id, "rendering");
@@ -901,7 +937,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       let n = 1;
       let musicPath: string | null = null;
       if (o.music !== "none") {
-        const pick = tracks.find((t) => t.id === o.music) ?? (o.music === "ai" ? tracks.find((t) => t.name === plan.musicTrack) ?? tracks[0] : undefined);
+        const pick = tracks.find((t) => t.id === o.music) ?? (o.music === "ai" ? tracks.find((t) => t.name === plan.musicTrack) ?? (MUSIC_NAMES.some((n) => n.toLowerCase() === String(plan.musicTrack).toLowerCase()) ? undefined : tracks[0]) : undefined);
         if (pick) {
           const ext = pick.path.split(".").pop() ?? "mp3";
           const f = join(dir, `music.${ext}`);
@@ -911,7 +947,13 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             musicPath = f;
           }
         }
-        if (!musicPath) musicPath = await makePad(dir, /scary|dark|mystery|horror|secret/i.test(plan.category));
+        if (!musicPath) {
+          // the built-in soft music library: the writer's pick, the one chosen in the form, or one matching the mood of the topic
+          const want = o.music.startsWith("lib:") ? o.music.slice(4) : plan.musicTrack;
+          const mood = /scary|dark|mystery|horror|secret|crime|conspir/i.test(plan.category) ? "Quiet Mystery" : /game|fun|comedy|funny/i.test(plan.category) ? "Playful Breeze" : /space|science|universe/i.test(plan.category) ? "Dreamy Clouds" : "Calm Morning";
+          const name = MUSIC_NAMES.find((n) => n.toLowerCase() === String(want).toLowerCase()) ?? mood;
+          try { musicPath = await makeMusic(name, dir); } catch { musicPath = await makePad(dir, false); }
+        }
       }
       if (musicPath) {
         const vol = { low: 0.1, medium: 0.2, high: 0.35 }[o.musicVolume];
@@ -922,15 +964,20 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
       if (o.sfx) {
         let at = 0;
-        const events: { kind: Exclude<Sfx, "none">; t: number }[] = [];
+        const events: { kind: string; t: number }[] = [];
         prepared.forEach((p, i) => {
-          if (p.scene.sfx !== "none") events.push({ kind: p.scene.sfx, t: at });
+          const auto: Record<string, string> = { shocked: "gasp", laughing: "giggle", sad: "sigh", scared: "heartbeat", excited: "sparkle", love: "chime", proud: "success", angry: "thud", confused: "bloop" };
+          const byAction: Record<string, string> = { enter: "pop", point: "ding", present: "whoosh" };
+          const pickSfx = p.scene.sfx !== "none" ? p.scene.sfx : animated ? byAction[p.scene.action ?? "none"] ?? (i % 2 === 0 ? auto[p.scene.emote] : undefined) ?? "none" : "none";
+          if (pickSfx !== "none") events.push({ kind: pickSfx, t: at + (animated ? 0.3 : 0) });
           at += rendered[i].sec;
         });
-        const cap = wide ? 40 : 12;
+        const cap = wide ? 80 : 30;
         const stride = Math.max(1, Math.ceil(events.length / cap));
         for (const ev of events.filter((_, i) => i % stride === 0)) {
-          mixArgs.push("-i", await makeSfx(ev.kind, dir));
+          const sfxFile = await makeSfx(ev.kind, dir);
+          if (!sfxFile) continue;
+          mixArgs.push("-i", sfxFile);
           filters.push(`[${n}:a]adelay=${Math.round(ev.t * 1000 + 50)}:all=1,volume=0.5[x${n}]`);
           labels.push(`[x${n}]`);
           n++;

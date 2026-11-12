@@ -79,3 +79,23 @@ Run `supabase/update-10-plans-credits.sql` once in the Supabase SQL editor, then
 - Plans can have unlimited credits and can hide any of the tabs Story, Character, Library, Upload, API keys, Plan, Settings.
 - Ads show on every studio tab (top, bottom, inside each page, and a small corner ad on wide screens that can be closed).
 - Autopilot: it no longer switches itself off when credits run out, it explains on the Studio tab what it did last, it can repeat your last Character Story settings, and turning it on starts the worker right away when GITHUB_DISPATCH_TOKEN and GITHUB_REPO are set in Vercel.
+
+## Update 12 – pictures built from the topic
+- Story tab remembers every choice (background, emotes, music, format...) on your account. Set it once.
+- New smooth drawing engine (`worker/vector.ts`): glowing sun, moon, planets, earth, fire, explosions, rainbow, lightning, hills, city, ocean, rain, snow, godrays, sparkles... drawn by code with gradients and glow, not pixels.
+- Groups: the AI draws ANY object from 8-30 shapes (cars, people, buildings...), so every video gets its own scene. Sprites are smoothed (xBR) so nothing looks blocky.
+- The AI now builds each scene from what the line talks about (sun = real glowing sun, Mario = pixel Mario level, GTA = city + cars + road) and mixes smooth pieces with pixel sprites.
+- Animated mode renders 4 layers (smooth back, pixel sprites, smooth front effects, character) with ffmpeg.
+
+## Update 13 – real photos, Edge backup voice, a character that moves
+- Photos: new "Real web photos (free, no key)" (Wikimedia Commons + Openverse) and "Unsplash" (free key, best quality). Stock scenes try your chosen sources, then the free real photos. The AI now names the exact subject for each photo.
+- Keys tab: Edge can be the main voice AND the backup, with its own voice name for the backup.
+- Character tab: tap neck, shoulder and hand once (saved). Animated videos then use actions: enter (pops in and waves), wave, point (arm points at the object, glowing ring), present (shrinks to the corner), and the head nods or tilts with each emotion.
+
+## Update 14 – expressions, drawn world, libraries, Training tab
+- Run `supabase/update-11-training.sql` once (saved drawings + Right/Wrong feedback).
+- Character: a drawn emoji face pops up beside him for every feeling (14 faces) plus drawn effects (hearts, rain cloud, anger flames, sparkles, shock lines...), camera push-in and shake. No more pixel marks.
+- Animated mode draws everything with smooth shapes (no pixel sprites); 19 ready-drawn things (`worker/library.ts`) plus anything the AI composes from shapes.
+- Captions: the spoken word pops and changes colour, lines bounce in, soft shadow.
+- Sound: 64 sound effects (`worker/audio.ts`) the AI chooses from, and 8 soft music tracks made by code; the Story form can pick one or let the AI choose.
+- Training tab: ask the AI to draw, preview with the same engine, Right saves it (used in videos by name), Wrong sends it to the admin Fix list. Library videos have Good video / Wrong buttons too.

@@ -23,6 +23,8 @@ export default async function StoryPage() {
     url: db.storage.from("characters").getPublicUrl(e.path as string).data.publicUrl,
   }));
   const backgrounds = ((bgRows.data ?? []) as { id: string; name: string; path: string }[]).map((b) => ({ id: b.id, name: b.name, url: db.storage.from("characters").getPublicUrl(b.path).data.publicUrl }));
+  const prefs = profile.preferences as Record<string, unknown>;
+  const saved = (prefs.storyDefaults ?? prefs.lastStory ?? undefined) as Record<string, unknown> | undefined;
   const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
 
   return (
@@ -32,7 +34,7 @@ export default async function StoryPage() {
         Your character tells the story on a plain background, with photos or AI pictures, voice, music and sound effects. Shorts and long videos.
       </p>
       <div className="mt-6">
-        <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} />
+        <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} saved={saved as never} />
       </div>
       <div className="mt-8">
         <InlineAd planId={profile.plan_id} offset={5} />

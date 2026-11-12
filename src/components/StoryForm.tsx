@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } from "@/lib/story";
+import { BUILTIN_MUSIC, LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } from "@/lib/story";
 
 type Emote = { id: string; name: string; url: string; description?: string };
 type Track = { id: string; name: string };
@@ -36,30 +36,54 @@ function Radio<T extends string | number>({ name, value, cur, set, children }: {
   );
 }
 
-export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean }) {
+type Saved = Partial<{
+  format: "short" | "long"; durationSec: number; categories: string[]; bg: string; music: string; musicVolume: "low" | "medium" | "high"; sfx: boolean;
+  captions: "highlight" | "plain" | "none"; transition: "cut" | "fade"; zoom: boolean; moveCharacter: boolean;
+  pictures: "ai" | "stock" | "mix" | "code" | "animated"; bgStyle: string; bgImage: string | null; viral: boolean;
+}>;
+
+export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
+  const sv: Saved = saved ?? {};
   const router = useRouter();
-  const [format, setFormat] = useState<"short" | "long">("short");
-  const [durationSec, setDuration] = useState(30);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [format, setFormat] = useState<"short" | "long">(sv.format === "long" ? "long" : "short");
+  const [durationSec, setDuration] = useState(typeof sv.durationSec === "number" ? sv.durationSec : 30);
+  const [categories, setCategories] = useState<string[]>(Array.isArray(sv.categories) ? sv.categories : []);
   const [topic, setTopic] = useState("");
-  const [bg, setBg] = useState("#ffffff");
-  const [music, setMusic] = useState("ai");
-  const [musicVolume, setMusicVolume] = useState<"low" | "medium" | "high">("low");
-  const [sfx, setSfx] = useState(true);
-  const [captions, setCaptions] = useState<"highlight" | "plain" | "none">("highlight");
-  const [transition, setTransition] = useState<"cut" | "fade">("cut");
-  const [zoom, setZoom] = useState(true);
-  const [moveCharacter, setMove] = useState(true);
-  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated">("ai");
-  const [bgStyle, setBgStyle] = useState<BgStyle>("shapes");
-  const [bgImage, setBgImage] = useState<string>("");
-  const [viral, setViral] = useState(true);
+  const [bg, setBg] = useState(typeof sv.bg === "string" ? sv.bg : "#ffffff");
+  const [music, setMusic] = useState(typeof sv.music === "string" ? sv.music : "ai");
+  const [musicVolume, setMusicVolume] = useState<"low" | "medium" | "high">(sv.musicVolume ?? "low");
+  const [sfx, setSfx] = useState(sv.sfx !== false);
+  const [captions, setCaptions] = useState<"highlight" | "plain" | "none">(sv.captions ?? "highlight");
+  const [transition, setTransition] = useState<"cut" | "fade">(sv.transition ?? "cut");
+  const [zoom, setZoom] = useState(sv.zoom !== false);
+  const [moveCharacter, setMove] = useState(sv.moveCharacter !== false);
+  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated">(sv.pictures ?? "ai");
+  const [bgStyle, setBgStyle] = useState<BgStyle>((sv.bgStyle as BgStyle) ?? "shapes");
+  const [bgImage, setBgImage] = useState<string>(sv.bgImage && backgrounds.some((b) => b.id === sv.bgImage) ? sv.bgImage : "");
+  const [viral, setViral] = useState(sv.viral !== false);
   const [ideas, setIdeas] = useState<{ topic: string; angle: string; category: string }[]>([]);
   const [ideaBusy, setIdeaBusy] = useState(false);
   const [ideaNote, setIdeaNote] = useState("");
   const [side, setSide] = useState<"left" | "right">("right");
   const [emoteId, setEmoteId] = useState(emotes[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
+
+  // Remember every choice. Saved on the account, so it is the same on every device and every visit.
+  const firstSave = useRef(true);
+  useEffect(() => {
+    if (firstSave.current) {
+      firstSave.current = false;
+      return;
+    }
+    const id = setTimeout(() => {
+      fetch("/api/story/defaults", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage: bgImage || null, viral }),
+      }).catch(() => undefined);
+    }, 900);
+    return () => clearTimeout(id);
+  }, [format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage, viral]);
   const [result, setResult] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -370,8 +394,13 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           <div>
             <label htmlFor="music" className="mb-1.5 block text-sm font-medium">Music</label>
             <select id="music" value={music} onChange={(e) => setMusic(e.target.value)} className="field">
-              <option value="ai">AI picks from my tracks</option>
+              <option value="ai">AI picks (my tracks or the soft library)</option>
               <option value="builtin">Built-in soft sound</option>
+              <optgroup label="Soft music library (made by the site)">
+                {BUILTIN_MUSIC.map((m) => (
+                  <option key={m} value={`lib:${m}`}>{m}</option>
+                ))}
+              </optgroup>
               <option value="none">No music</option>
               {tracks.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>

@@ -216,6 +216,31 @@ export const KINDS: KindInfo[] = [
     steps: ["Get a key from your image provider.", "Check the provider address and the image model name below.", "Paste your key and save."],
   },
   {
+    id: "webphotos",
+    slot: "video",
+    name: "Real web photos (free, no key)",
+    free: true,
+    needsKey: false,
+    note: "Real photographs of the exact subject (places, people, games, objects) from Wikimedia Commons and Openverse. Used automatically when a stock photo is needed.",
+    fields: [],
+    defaults: {},
+    steps: ["No key needed. Select Use this."],
+  },
+  {
+    id: "unsplash",
+    slot: "video",
+    name: "Unsplash photos (best quality, free key)",
+    free: true,
+    needsKey: true,
+    note: "Professional photographs, much better than Pexels or Pixabay. The free key allows 50 photo searches per hour. If it is out of searches, the free real web photos are used.",
+    fields: [],
+    defaults: {},
+    link: "https://unsplash.com/oauth/applications/new",
+    linkLabel: "Get a free Unsplash key",
+    placeholder: "Your Unsplash Access Key",
+    steps: ["Sign up at unsplash.com and open unsplash.com/oauth/applications.", "Select New Application, accept the terms and create it.", "Copy the Access Key (not the Secret key) and paste it here."],
+  },
+  {
     id: "pixabay",
     slot: "video",
     name: "Pixabay stock clips",
@@ -308,3 +333,11 @@ export function safeBaseUrl(input: string): string | null {
     return null;
   }
 }
+
+// Voice names offered for the free Edge voice (any other valid Edge voice name can be typed too).
+export const EDGE_VOICES = [
+  "en-US-AriaNeural", "en-US-GuyNeural", "en-US-JennyNeural", "en-US-DavisNeural", "en-US-AndrewNeural", "en-US-BrianNeural",
+  "en-US-ChristopherNeural", "en-US-EricNeural", "en-US-AvaNeural", "en-US-EmmaNeural", "en-US-SteffanNeural",
+  "en-GB-RyanNeural", "en-GB-SoniaNeural", "en-GB-ThomasNeural", "en-AU-WilliamNeural", "en-AU-NatashaNeural", "en-IN-PrabhatNeural",
+  "ar-EG-ShakirNeural", "ar-EG-SalmaNeural", "ar-SA-HamedNeural", "fr-FR-HenriNeural", "es-ES-AlvaroNeural", "de-DE-ConradNeural",
+];

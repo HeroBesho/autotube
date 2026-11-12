@@ -8,18 +8,13 @@ import {
   SLOT_INFO,
   getKind,
   kindsFor,
+  EDGE_VOICES,
   type Field,
   type KeySlot,
   type Slot,
   type SlotStatus,
 } from "@/lib/providers";
 
-const EDGE_VOICES = [
-  "en-US-AriaNeural", "en-US-GuyNeural", "en-US-JennyNeural", "en-US-DavisNeural", "en-US-AndrewNeural", "en-US-BrianNeural",
-  "en-US-ChristopherNeural", "en-US-EricNeural", "en-US-AvaNeural", "en-US-EmmaNeural", "en-US-SteffanNeural",
-  "en-GB-RyanNeural", "en-GB-SoniaNeural", "en-GB-ThomasNeural", "en-AU-WilliamNeural", "en-AU-NatashaNeural", "en-IN-PrabhatNeural",
-  "ar-EG-ShakirNeural", "ar-EG-SalmaNeural", "ar-SA-HamedNeural", "fr-FR-HenriNeural", "es-ES-AlvaroNeural", "de-DE-ConradNeural",
-];
 
 type Form = { key: string; baseUrl: string; model: string; voice: string };
 type Msg = { kind: "ok" | "error"; text: string };

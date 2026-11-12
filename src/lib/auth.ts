@@ -88,6 +88,7 @@ export async function requireAdmin(): Promise<{ profile: Profile } | { error: Ne
 export const HIDEABLE_TABS = [
   { id: "story", label: "Story" },
   { id: "character", label: "Character" },
+  { id: "training", label: "Training" },
   { id: "library", label: "Library" },
   { id: "upload", label: "Upload" },
   { id: "keys", label: "API keys" },

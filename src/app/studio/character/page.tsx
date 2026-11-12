@@ -32,7 +32,7 @@ export default async function CharacterPage() {
       <h1 className="font-display text-2xl font-bold tracking-tight">Your character</h1>
       <p className="mt-2 max-w-[62ch] text-sm text-mist">Upload your emotes and music once. Character Story videos use them every time.</p>
       <div className="mt-6">
-        <CharacterManager emotes={emotes} tracks={tracks} backgrounds={backgrounds} model={model} />
+        <CharacterManager emotes={emotes} tracks={tracks} backgrounds={backgrounds} model={model} rig={(profile.preferences as { rig?: { shoulder?: [number, number]; hand?: [number, number]; neck?: [number, number]; armW?: number } } | null)?.rig ?? null} />
       </div>
       <div className="mt-8">
         <InlineAd planId={profile.plan_id} offset={6} />

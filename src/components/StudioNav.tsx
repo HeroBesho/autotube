@@ -13,6 +13,7 @@ export default function StudioNav({ isAdmin, hidden = [] }: { isAdmin: boolean; 
     { href: "/studio", label: "Studio" },
     { href: "/studio/story", label: "Story" },
     { href: "/studio/character", label: "Character" },
+    { href: "/studio/training", label: "Training" },
     { href: "/studio/library", label: "Library" },
     { href: "/studio/upload", label: "Upload" },
     { href: "/studio/keys", label: "API keys" },

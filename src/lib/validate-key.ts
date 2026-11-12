@@ -32,6 +32,10 @@ export async function validateKey(cfg: SlotConfig): Promise<string | null> {
         const r = await fetch("https://api.pexels.com/v1/search?query=nature&per_page=1", { headers: { Authorization: key } });
         return r.ok ? null : "Pexels did not accept this key. Check that you copied all of it.";
       }
+      case "unsplash": {
+        const r = await fetch("https://api.unsplash.com/search/photos?query=nature&per_page=1", { headers: { Authorization: `Client-ID ${key}` } });
+        return r.ok ? null : "Unsplash did not accept this key. Use the Access Key (not the Secret key).";
+      }
       case "pixabay": {
         const r = await fetch(`https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=nature&per_page=3`);
         return r.ok ? null : "Pixabay did not accept this key. Check that you copied all of it.";

@@ -35,6 +35,9 @@ export function ytCategoryFor(category: string): string {
 
 export const SFX_KINDS = ["whoosh", "pop", "ding", "hit"] as const;
 
+// Soft background music made by the site itself (same names as worker/audio.ts).
+export const BUILTIN_MUSIC = ["Calm Morning", "Soft Lo-Fi", "Dreamy Clouds", "Gentle Piano", "Warm Sunset", "Quiet Mystery", "Hopeful Dawn", "Playful Breeze"];
+
 export const storyOptionsSchema = z.object({
   format: z.enum(["short", "long"]),
   durationSec: z.number().int().min(30).max(600),

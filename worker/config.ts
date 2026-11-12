@@ -13,6 +13,8 @@ export type VideoCfg =
   | { kind: "images" }
   | { kind: "pexels"; key: string }
   | { kind: "pixabay"; key: string }
+  | { kind: "unsplash"; key: string }
+  | { kind: "webphotos" }
   | { kind: "imageapi"; baseUrl: string; model: string; key: string }
   | { kind: "fal"; key: string }
   | { kind: "replicate"; key: string };
@@ -81,6 +83,8 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
     if (dc.kind === "motion") return { kind: "motion" };
     if (dc.kind === "horde") return { kind: "horde" };
     if (dc.kind === "images") return { kind: "images" };
+    if (dc.kind === "webphotos") return { kind: "webphotos" };
+    if (dc.kind === "unsplash" && dc.key) return { kind: "unsplash", key: dc.key };
     if (dc.kind === "pixabay" && dc.key) return { kind: "pixabay", key: dc.key };
     if (dc.kind === "images-api" && dc.key && dc.baseUrl && dc.model) return { kind: "imageapi", baseUrl: dc.baseUrl, model: dc.model, key: dc.key };
     if (dc.kind === "pexels" && dc.key) return { kind: "pexels", key: dc.key };

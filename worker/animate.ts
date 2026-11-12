@@ -4,7 +4,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { createWriteStream } from "node:fs";
-import { pixelPixels, GROUND_AT, type PixelArt } from "./codeart";
+import { sceneLayers, isSmooth, SMOOTH_SPRITES, GROUND_AT, type PixelArt } from "./codeart";
+import type { Rig } from "./rig";
+import { expressionShapes } from "./fx";
 
 const run = promisify(execFile);
 
@@ -107,17 +109,45 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 }
 
 export type AnimGeo = { W: number; H: number; long: boolean };
+export const ACTIONS = ["none", "enter", "wave", "point", "present"] as const;
+export type Action = (typeof ACTIONS)[number];
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null };
+
+// How the head turns for each feeling (degrees, clockwise), around the neck.
+const HEAD: Record<string, string> = {
+  neutral: "1.5*sin(2*PI*t*0.5)", happy: "5*sin(2*PI*t*1.7)", excited: "8*sin(2*PI*t*2.4)", laughing: "-7*abs(sin(2*PI*t*3))",
+  sad: "-9+1.2*sin(2*PI*t/2.8)", angry: "2.5*sin(2*PI*t*13)", shocked: "-11*pow(max(0,1-t/0.4),2)", scared: "3*sin(2*PI*t*17)",
+  confused: "10*sin(2*PI*t*0.7)", thinking: "8+2*sin(2*PI*t*0.5)", love: "6*sin(2*PI*t*0.65)", proud: "-5", sleepy: "11*sin(2*PI*t*0.35)",
+  cool: "-3", nervous: "2.5*sin(2*PI*t*9)",
+};
+const norm180 = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
 
 // Writes the raw frames and returns the pieces renderScene needs.
-export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art: PixelArt, emotion: string, side: "left" | "right" | "center", slideIn: boolean, modelPath: string, sec: number): Promise<{
-  bgRaw: string; fxRaw: string; gw: number; gh: number; fps: number; chain: (b: number, f: number, m: number, base: string) => { filters: string[]; out: string };
+export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0: PixelArt, emotion: string, side: "left" | "right" | "center", slideIn0: boolean, modelPath: string, sec: number, act: AnimAct = { action: "none" }): Promise<{
+  raws: { path: string; w: number; h: number }[]; images: string[]; fps: number; chain: (b: number, p: number, fr: number, f: number, m: number, base: string) => { filters: string[]; out: string };
 }> {
+  let art: PixelArt = { ...art0, smooth: true }; // everything around him is drawn smooth
+  const vw = g.long ? 480 : 270;
+  const vh = Math.round((vw * g.H) / g.W);
   const gw = g.long ? 112 : 72;
   const gh = Math.round((gw * g.H) / g.W);
   const cell = g.W / gw;
   const fps = 12.5;
   const frames = Math.max(2, Math.ceil(sec * fps) + 1);
   const em = emotionByName(emotion);
+  const rig = act.rig ?? null;
+  const action: Action = act.action;
+  // the character's size over time: pops in, or shrinks to a presenter in the corner
+  const S = action === "enter" ? "(0.2+0.8*(1-pow(1-min(1,t/0.55),3))+0.1*sin(PI*min(1,t/0.55)))" : action === "present" ? "(1-0.36*min(1,t/0.5))" : "1";
+  const Sf = compile(S);
+  const slideIn = slideIn0 || action === "enter";
+  // something to point at: a glowing ring in front of the picture
+  if (action === "point" && act.point) {
+    const { x, y } = act.point;
+    art = { ...art, objects: [...art.objects,
+      { z: "front", raw: { type: "ring", x, y, w: 11, thick: 1.1, color: "#ffffff", glow: 8, glowColor: "#ff6a00", pulse: 0.16, delay: 0.45 } },
+      { z: "front", raw: { type: "star", x, y, w: 5, color: "#ffffff", glow: 5, glowColor: "#ffe066", spin: 60, delay: 0.45 } }] };
+  }
   const dxF = compile(em.dx), dyF = compile(em.dy), sxF = compile(em.sx), syF = compile(em.sy);
 
   // character size and place
@@ -131,39 +161,90 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art: 
   const cx = Math.round(g.W * cxFrac);
   const feet = Math.round((art.ground === "none" ? 0.86 : GROUND_AT + 0.045) * g.H);
 
-  const bgPath = join(dir, `anim${i}.bg`), fxPath = join(dir, `anim${i}.fx`);
-  const bgS = createWriteStream(bgPath), fxS = createWriteStream(fxPath);
+  const smooth = isSmooth(art);
+  const hasFront = true; // the expression bubble and effects live in the front layer
+  // arm and head turn expressions (degrees clockwise); the arm swings from where it hangs to the wave or point direction
+  let armDeg = "0", headDeg = HEAD[emotion] ?? "0";
+  if (rig?.shoulder) {
+    const sh = rig.shoulder;
+    let D = 0;
+    if (action === "wave" || action === "enter") D = norm180((Math.atan2(-1, 0.4 * sh.side) * 180) / Math.PI - sh.baseAngle);
+    else if (action === "point" && act.point) {
+      const sx = cx + (sh.x / rig.w - 0.5) * cw, sy0 = feet - ch + (sh.y / rig.h) * ch;
+      D = norm180((Math.atan2((act.point.y / 100) * g.H - sy0, (act.point.x / 100) * g.W - sx) * 180) / Math.PI - sh.baseAngle);
+    }
+    const idle = "1.4*sin(2*PI*t*0.7)";
+    if (action === "wave") armDeg = `min(1,t/0.35)*${D.toFixed(1)}+min(1,t/0.5)*16*sin(2*PI*t*2.6)+${idle}`;
+    else if (action === "enter") armDeg = `min(1,max(0,(t-0.5)/0.3))*(1-min(1,max(0,(t-2.2)/0.4)))*(${D.toFixed(1)}+16*sin(2*PI*t*2.6))+${idle}`;
+    else if (action === "point") armDeg = `min(1,t/0.4)*${D.toFixed(1)}+2*sin(2*PI*t*1.5)`;
+    else armDeg = idle;
+  }
+  if (action === "wave" || action === "enter") headDeg = `(${headDeg})+4*sin(2*PI*t*1.3)`;
+  const bgPath = join(dir, `anim${i}.bg`), pxPath = join(dir, `anim${i}.px`), frPath = join(dir, `anim${i}.fr`), fxPath = join(dir, `anim${i}.fx`);
+  const bgS = createWriteStream(bgPath), pxS = createWriteStream(pxPath), frS = createWriteStream(frPath), fxS = createWriteStream(fxPath);
+  const emptyBg = Buffer.alloc(gw * gh * 4), emptyFr = Buffer.alloc(16 * 16 * 4);
   const write = (s: ReturnType<typeof createWriteStream>, b: Buffer) => new Promise<void>((res) => (s.write(b) ? res() : s.once("drain", () => res())));
   for (let f = 0; f < frames; f++) {
     const t = f / fps;
-    await write(bgS, Buffer.from(pixelPixels(art, gw, gh, t, sec, true)));
-    const fx = new Uint8Array(gw * gh * 4);
-    const sy = syF(t);
-    const slide = slideIn ? Math.pow(Math.max(0, 1 - t / 0.4), 2) * (side === "left" ? -0.6 : side === "right" ? 0.6 : 0) : 0;
+    const sy = syF(t) * Sf(t);
+    const slide = slideIn ? Math.pow(Math.max(0, 1 - t / 0.4), 2) * (side === "left" ? -0.6 : side === "right" ? 0.6 : action === "enter" ? 0.6 : 0) : 0;
     const hx = (cx + dxF(t) * ch + slide * g.W) / cell;
     const top = (feet - ch * sy + dyF(t) * ch) / cell;
-    marksFor(fx, gw, gh, em.marks, { x: hx, top, w: cw / cell, h: (ch * sy) / cell }, t);
-    await write(fxS, Buffer.from(fx));
+    const hxPct = (hx / gw) * 100;
+    const ex = expressionShapes(emotion, t, { x: hxPct, top: (top / gw) * 100, w: ((cw * Sf(t)) / g.W) * 100 * 0.85, dir: hxPct < 50 ? 1 : -1 }, art.seed);
+    const L = sceneLayers(art, vw, vh, gw, gh, t, sec, true, ex);
+    await write(bgS, Buffer.from(L.back.buffer));
+    await write(pxS, Buffer.from(L.pix));
+    await write(frS, L.front ? Buffer.from(L.front.buffer) : emptyFr);
+    await write(fxS, emptyBg);
   }
-  await Promise.all([new Promise((r) => bgS.end(r)), new Promise((r) => fxS.end(r))]);
+  await Promise.all([bgS, pxS, frS, fxS].map((x) => new Promise((r) => x.end(r))));
 
   // ffmpeg filters for the character: pad to a roomy canvas, squash/stretch, tilt, then place with feet fixed
   const G = 1.2;
-  const cwP = Math.round((cw * 1.5) / 2) * 2, chP = Math.round((ch * 1.35) / 2) * 2;
+  const ch2 = Math.round((ch * 1.08) / 2) * 2, marg = ch2 - ch;
+  const cwP = Math.round((cw * 1.5) / 2) * 2, chP = Math.round((ch2 * 1.35) / 2) * 2;
   const a0 = Math.round((cwP / G) * 1.3), b0 = Math.round((chP / G) * 1.3);
-  const sl = slideIn ? `pow(max(0,1-t/0.4),2)*${side === "left" ? -0.6 : side === "right" ? 0.6 : 0}*${g.W}` : "0";
-  const chain = (b: number, f: number, m: number, base: string) => {
+  const slideDir = side === "left" ? -0.6 : side === "right" ? 0.6 : action === "enter" ? 0.6 : 0;
+  const sl = slideIn ? `pow(max(0,1-t/0.4),2)*${slideDir}*${g.W}` : "0";
+  const shakeAmp = emotion === "shocked" ? 14 : emotion === "angry" ? 6 : emotion === "scared" ? 5 : emotion === "laughing" || emotion === "excited" ? 4 : 0;
+  const shakeLen = emotion === "shocked" ? 0.5 : emotion === "laughing" || emotion === "excited" ? 99 : 1.6;
+  const shakeX = shakeAmp ? `${shakeAmp}*sin(t*55)*max(0,1-t/${shakeLen})` : "0";
+  const shakeY = shakeAmp ? `${shakeAmp}*cos(t*47)*max(0,1-t/${shakeLen})` : "0";
+  const chain = (b: number, px: number, fr: number, f: number, m: number, base: string) => {
     const L = `a${i}`;
     const filters = [
-      `[${b}:v]fps=25,scale=${g.W}:${g.H}:flags=neighbor,format=rgba[${L}bg]`,
-      `[${m}:v]format=rgba,scale=${Math.round(cw / G / 2) * 2}:${Math.round(ch / G / 2) * 2},pad=${a0}:${b0}:(ow-iw)/2:oh-ih:color=0x00000000,` +
+      `[${b}:v]fps=25,scale=${g.W}:${g.H}:flags=${smooth ? "bilinear" : "neighbor"},format=rgba[${L}b]`,
+      `[${px}:v]fps=25,format=rgba,${SMOOTH_SPRITES(g.W, g.H)},format=rgba[${L}p]`,
+      `[${L}b][${L}p]overlay=0:0:eval=frame:shortest=0[${L}bg]`,
+      ...(rig
+        ? [
+            `[${m}:v]format=rgba[${L}rb]`,
+            ...(rig.arm && rig.shoulder
+              ? [`[${m + 1}:v]format=rgba,rotate=a='(${armDeg})*PI/180':ow=${rig.shoulder.r * 2}:oh=${rig.shoulder.r * 2}:c=none[${L}ra]`,
+                 `[${L}rb][${L}ra]overlay=x=${Math.round(rig.shoulder.x - rig.shoulder.r)}:y=${Math.round(rig.shoulder.y - rig.shoulder.r)}:eval=frame[${L}rc]`]
+              : [`[${L}rb]null[${L}rc]`]),
+            `[${m + (rig.arm ? 2 : 1)}:v]format=rgba,rotate=a='(${headDeg})*PI/180':ow=${rig.neck.r * 2}:oh=${rig.neck.r * 2}:c=none[${L}rh]`,
+            `[${L}rc][${L}rh]overlay=x=${Math.round(rig.neck.x - rig.neck.r)}:y=${Math.round(rig.neck.y - rig.neck.r)}:eval=frame[${L}M]`,
+          ]
+        : [`[${m}:v]format=rgba[${L}M]`]),
+      `[${L}M]pad=iw:trunc(ih*1.08/2)*2:0:0:color=0x00000000,scale=${Math.round(cw / G / 2) * 2}:${Math.round(ch2 / G / 2) * 2},pad=${a0}:${b0}:(ow-iw)/2:oh-ih:color=0x00000000,` +
         `scale=w='trunc(${a0}*${G}*(${em.sx})/2)*2':h='trunc(${b0}*${G}*(${em.sy})/2)*2':eval=frame,crop=${cwP}:${chP}:(iw-ow)/2:ih-oh,` +
-        `rotate=a='(${em.rot})*PI/180':ow=${cwP}:oh=${chP}:c=none[${L}ch]`,
-      `[${L}bg][${L}ch]overlay=x='${cx}-${cwP / 2}+(${em.dx})*${ch}+${sl}':y='${feet}-${chP}+(${em.dy})*${ch}':eval=frame[${L}o]`,
+        `rotate=a='(${em.rot})*PI/180':ow=${cwP}:oh=${chP}:c=none` + (S === "1" ? "" : `,scale=w='max(2,trunc(${cwP}*${S}/2)*2)':h='max(2,trunc(${chP}*${S}/2)*2)':eval=frame`) + `[${L}ch]`,
+      `[${L}bg][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}o]`,
       `[${f}:v]fps=25,scale=${g.W}:${g.H}:flags=neighbor,format=rgba[${L}fx]`,
-      `[${L}o][${L}fx]overlay=0:0:eval=frame[${base}]`,
+      ...(hasFront ? [`[${fr}:v]fps=25,scale=${g.W}:${g.H}:flags=bilinear,format=rgba[${L}fr]`, `[${L}o][${L}fr]overlay=0:0:eval=frame[${L}o2]`] : []),
+      `[${hasFront ? L + "o2" : L + "o"}][${L}fx]overlay=0:0:eval=frame[${L}z]`,
+      // slow camera push-in and a shake on big feelings
+      `[${L}z]scale=w='trunc(${g.W}*(1.03+0.05*t/${sec.toFixed(2)})/2)*2':h='trunc(${g.H}*(1.03+0.05*t/${sec.toFixed(2)})/2)*2':eval=frame,crop=${g.W}:${g.H}:'(iw-ow)/2+${shakeX}':'(ih-oh)/2+${shakeY}'[${base}]`,
     ];
     return { filters, out: `[${base}]` };
   };
-  return { bgRaw: bgPath, fxRaw: fxPath, gw, gh, fps, chain };
+  return {
+    raws: [
+      { path: bgPath, w: smooth ? vw : gw, h: smooth ? vh : gh }, { path: pxPath, w: gw, h: gh },
+      { path: frPath, w: hasFront ? vw : 16, h: hasFront ? vh : 16 }, { path: fxPath, w: gw, h: gh },
+    ],
+    images: rig ? [rig.body, ...(rig.arm ? [rig.arm] : []), rig.head] : [modelPath], fps, chain,
+  };
 }
