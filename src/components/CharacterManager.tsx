@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { cleanCanvas, cutout } from "@/lib/cutout";
 import RigSetup, { type Rig } from "@/components/RigSetup";
+import PartsUploader, { type Part } from "@/components/PartsUploader";
 
 type Emote = { id: string; name: string; url: string; description: string };
 type Track = { id: string; name: string };
@@ -16,7 +17,7 @@ type Background = { id: string; name: string; url: string };
 
 type Model = { id: string; url: string };
 
-export default function CharacterManager({ emotes, tracks, backgrounds, model, rig }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; model: Model | null; rig?: Rig | null }) {
+export default function CharacterManager({ parts, emotes, tracks, backgrounds, model, rig }: { parts?: Part[]; emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; model: Model | null; rig?: Rig | null }) {
   const router = useRouter();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [tol, setTol] = useState(28);
@@ -243,6 +244,7 @@ export default function CharacterManager({ emotes, tracks, backgrounds, model, r
           </div>
         )}
         {model && <RigSetup key={model.url} url={model.url} rig={rig ?? null} />}
+        <PartsUploader parts={parts ?? []} />
         <div className="mt-4 rounded-xl border border-dashed border-ink-line p-4">
           <label htmlFor="model-file" className="text-sm font-semibold">{model ? "Replace the model" : "Upload the model"}</label>
           <input id="model-file" type="file" accept="image/*" disabled={modelBusy} onChange={(e) => addModel(e.target.files?.[0] ?? null)} className="field mt-1 w-full" />

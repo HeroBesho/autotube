@@ -4,7 +4,7 @@ import { MUSIC_NAMES, SFX_NAMES, makeMusic, makeSfxFile, musicMenu, sfxMenu } fr
 import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt } from "./codeart";
 import { SPRITE_NAMES } from "./sprites";
 import { ACTIONS, EMOTIONS, prepareAnimScene, type Action } from "./animate";
-import { buildRig, type Rig, type RigInput } from "./rig";
+import { buildRig, buildRigFromParts, type Rig, type RigInput } from "./rig";
 import { execFile } from "child_process";
 import { existsSync } from "fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "fs/promises";
@@ -803,8 +803,10 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     if (!emoteQuery) emoteQuery = ((await db.from("emotes").select("name,path").eq("user_id", video.user_id).order("created_at")).data ?? []) as { name: string; path: string }[];
     const animated = o.pictures === "animated";
     const modelRow = emoteQuery.find((e) => e.name === "__model");
-    const emotes = emoteQuery.filter((e) => e.name !== "__model");
-    if (animated && !modelRow) throw new ProviderError("Animated videos need your full-body character. Upload it on the Character tab.");
+    const emotes = emoteQuery.filter((e) => !e.name.startsWith("__"));
+    const partRows = new Map(emoteQuery.filter((e) => e.name.startsWith("__part_")).map((e) => [e.name.slice(7), e.path]));
+    const hasParts = partRows.has("head") && partRows.has("body");
+    if (animated && !modelRow && !hasParts) throw new ProviderError("Animated videos need your character. Upload the full body, or the head and chest as separate pictures, on the Character tab.");
     if (!animated && emotes.length === 0) throw new ProviderError("You have no emotes. Upload some on the Character tab.");
     const tracks = (trackRows ?? []) as { id: string; name: string; path: string }[];
     const g = GEO[o.format];
@@ -854,9 +856,23 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       if (file) await writeFile(outPath, Buffer.from(await file.arrayBuffer()));
     }
     const emoteFile = new Map<string, string>();
+    const partsRig: { rig: Rig | null } = { rig: null };
     const emoteFor = async (name: string) => {
       const key = animated ? "__model" : name;
       if (emoteFile.has(key)) return emoteFile.get(key)!;
+      if (animated && hasParts) {
+        // the character is made of separate pictures: assemble them into a puppet
+        const files: Record<string, string> = {};
+        for (const [part, path] of partRows) {
+          const f = join(dir, `part-${part}.png`);
+          await download(db.storage.from("characters").getPublicUrl(path).data.publicUrl, f);
+          files[part] = f;
+        }
+        const built = await buildRigFromParts({ head: files.head, body: files.body, arm: files.arm, hand: files.hand, legs: files.legs }, dir, "parts");
+        partsRig.rig = built.rig;
+        emoteFile.set(key, built.model);
+        return built.model;
+      }
       const row = animated ? modelRow! : emotes.find((e) => e.name === name) ?? emotes[0];
       const p = join(dir, `emote-${emoteFile.size}.png`);
       await download(db.storage.from("characters").getPublicUrl(row.path).data.publicUrl, p);
@@ -908,7 +924,10 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const look = await prepareLook(db, video, o, g, dir);
       const rendered: { file: string; sec: number }[] = [];
       let rig: Rig | null = null;
-      if (animated && prefs.rig?.neck) {
+      if (animated && hasParts) {
+        await emoteFor("");
+        rig = partsRig.rig;
+      } else if (animated && prefs.rig?.neck) {
         try {
           rig = await buildRig(await emoteFor(""), prefs.rig ?? {}, dir, "rig");
         } catch (e) {

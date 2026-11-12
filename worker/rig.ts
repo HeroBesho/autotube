@@ -150,3 +150,123 @@ export async function buildRig(modelPath: string, input: RigInput, dir: string, 
   }
   return files;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Puppet from SEPARATE pictures: the person uploads the head, the chest, an arm (and optionally a hand and legs) as their own PNGs.
+// They are assembled here. The head turns about the bottom of the head, the arm about its top end; a second arm is the same arm flipped and kept still.
+export type PartFiles = { head: string; body: string; arm?: string | null; hand?: string | null; legs?: string | null };
+type Img = { w: number; h: number; px: Uint8Array };
+
+function trim(im: Img): Img {
+  let x0 = im.w, y0 = im.h, x1 = -1, y1 = -1;
+  for (let y = 0; y < im.h; y++) for (let x = 0; x < im.w; x++) if (im.px[(y * im.w + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return { w: 1, h: 1, px: new Uint8Array(4) };
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, px = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) px.set(im.px.subarray(((y + y0) * im.w + x0) * 4, ((y + y0) * im.w + x0 + w) * 4), y * w * 4);
+  return { w, h, px };
+}
+function flipX(im: Img): Img {
+  const px = new Uint8Array(im.px.length);
+  for (let y = 0; y < im.h; y++) for (let x = 0; x < im.w; x++) px.set(im.px.subarray((y * im.w + x) * 4, (y * im.w + x) * 4 + 4), (y * im.w + (im.w - 1 - x)) * 4);
+  return { ...im, px };
+}
+function scaleTo(im: Img, k: number): Img {
+  const w = Math.max(1, Math.round(im.w * k)), h = Math.max(1, Math.round(im.h * k)), px = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const sx = Math.min(im.w - 1, Math.floor((x + 0.5) / k)), sy = Math.min(im.h - 1, Math.floor((y + 0.5) / k));
+    px.set(im.px.subarray((sy * im.w + sx) * 4, (sy * im.w + sx) * 4 + 4), (y * w + x) * 4);
+  }
+  return { w, h, px };
+}
+// puts `src` over `dst` with its top-left corner at (ox, oy)
+function over(dst: Img, src: Img, ox: number, oy: number): void {
+  for (let y = 0; y < src.h; y++) for (let x = 0; x < src.w; x++) {
+    const X = x + ox, Y = y + oy;
+    if (X < 0 || Y < 0 || X >= dst.w || Y >= dst.h) continue;
+    const s = (y * src.w + x) * 4, d = (Y * dst.w + X) * 4, a = src.px[s + 3] / 255;
+    if (a <= 0) continue;
+    const da = dst.px[d + 3] / 255, oa = a + da * (1 - a);
+    for (let c = 0; c < 3; c++) dst.px[d + c] = Math.round((src.px[s + c] * a + dst.px[d + c] * da * (1 - a)) / (oa || 1));
+    dst.px[d + 3] = Math.round(oa * 255);
+  }
+}
+const blank = (w: number, h: number): Img => ({ w, h, px: new Uint8Array(w * h * 4) });
+
+export async function buildRigFromParts(parts: PartFiles, dir: string, tag: string): Promise<{ rig: Rig; model: string }> {
+  const load = async (p?: string | null) => (p ? trim(await readRgba(p)) : null);
+  const head0 = (await load(parts.head))!, chest = (await load(parts.body))!;
+  let arm = await load(parts.arm), hand = await load(parts.hand);
+  const legs = await load(parts.legs);
+
+  // Pictures drawn at very different sizes are brought to a believable size: a head is about 0.8 to 1.2 chest widths wide.
+  let head = head0;
+  const hk = chest.w / head0.w;
+  if (hk < 0.5 || hk > 2) head = scaleTo(head0, Math.min(1.1, Math.max(0.7, (chest.w * 0.95) / head0.w)));
+  if (arm && arm.h > chest.h * 1.3) arm = scaleTo(arm, (chest.h * 1.1) / arm.h);
+  if (hand && arm && hand.w > arm.w * 2) hand = scaleTo(hand, (arm.w * 1.4) / hand.w);
+
+  // the arm picture is drawn hanging down; the hand is glued to its bottom end
+  let armFull: Img | null = null;
+  if (arm) {
+    const handH = hand ? hand.h : 0;
+    const overlap = hand ? Math.round(handH * 0.3) : 0;
+    const W = Math.max(arm.w, hand ? hand.w : 0), H = arm.h + handH - overlap;
+    armFull = blank(W, H);
+    over(armFull, arm, Math.round((W - arm.w) / 2), 0);
+    if (hand) over(armFull, hand, Math.round((W - hand.w) / 2), arm.h - overlap);
+  }
+
+  // layout (picture pixels): chest on top of legs, head on the chest, the arm on the right shoulder
+  const legsH = legs ? legs.h : 0, bodyW = Math.max(chest.w, legs ? legs.w : 0);
+  const torsoH = chest.h + legsH - (legs ? Math.round(legs.h * 0.05) : 0);
+  const mx = Math.round(Math.max(bodyW, head.w) * 0.35) + (armFull ? armFull.w : 0); // room to the sides for the arm swing
+  const top = Math.round(head.h * 0.85) + 6;
+  const W = Math.round(Math.max(bodyW, head.w) + mx * 2), cx = Math.round(W / 2);
+  const H = top + torsoH + 6;
+  const chestX = cx - Math.round(chest.w / 2), chestY = top;
+  const bodyLayer = blank(W, H);
+  if (legs) over(bodyLayer, legs, cx - Math.round(legs.w / 2), chestY + chest.h - Math.round(legs.h * 0.05));
+  over(bodyLayer, chest, chestX, chestY);
+
+  const neckX = cx, neckY = chestY + Math.round(chest.h * 0.05); // head turns about here
+  const headX = cx - Math.round(head.w / 2), headY = neckY - head.h + Math.round(head.h * 0.06);
+
+  let sh: Rig["shoulder"] = null;
+  const model = blank(W, H);
+  const shY = chestY + Math.round(chest.h * 0.16);
+  const rightX = chestX + chest.w - Math.round(chest.w * 0.1);
+  if (armFull) {
+    // the other arm: the same arm, flipped, hanging still behind the chest edge
+    const still = flipX(armFull);
+    over(bodyLayer, still, chestX + Math.round(chest.w * 0.1) - Math.round(still.w / 2), shY - Math.round(Math.min(still.w, 20) / 2));
+  }
+  over(model, bodyLayer, 0, 0);
+  over(model, head, headX, headY);
+
+  const files: Rig = { w: W, h: H, body: join(dir, `${tag}-body.png`), head: join(dir, `${tag}-head.png`), arm: null, neck: { x: neckX, y: neckY, r: 0 }, shoulder: null };
+  await writePng(bodyLayer.px, W, H, files.body);
+
+  // head canvas centred on the neck
+  const hr = Math.ceil(Math.hypot(Math.max(headX + head.w - neckX, neckX - headX), neckY - headY) + 6);
+  const hc = blank(hr * 2, hr * 2);
+  over(hc, head, headX - neckX + hr, headY - neckY + hr);
+  await writePng(hc.px, hr * 2, hr * 2, files.head);
+  files.neck.r = hr;
+
+  if (armFull) {
+    const pivotOff = Math.min(Math.round(armFull.w / 2), Math.round(armFull.h * 0.12));
+    const L = armFull.h - pivotOff;
+    const R = Math.ceil(L * 1.15 + armFull.w + 8);
+    const ac = blank(R * 2, R * 2);
+    over(ac, armFull, R - Math.round(armFull.w / 2), R - pivotOff);
+    const armFile = join(dir, `${tag}-arm.png`);
+    await writePng(ac.px, R * 2, R * 2, armFile);
+    files.arm = armFile;
+    sh = { x: rightX, y: shY, r: R, baseAngle: 90, side: 1 };
+    files.shoulder = sh;
+    over(model, { w: R * 2, h: R * 2, px: ac.px }, rightX - R, shY - R);
+  }
+  const modelFile = join(dir, `${tag}-model.png`);
+  await writePng(model.px, W, H, modelFile);
+  return { rig: files, model: modelFile };
+}

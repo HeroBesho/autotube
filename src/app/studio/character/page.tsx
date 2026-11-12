@@ -18,7 +18,8 @@ export default async function CharacterPage() {
   const all = (em.data as { id: string; name: string; path: string; description?: string | null }[] | null) ?? [];
   const modelRow = all.find((e) => e.name === "__model");
   const model = modelRow ? { id: modelRow.id, url: db.storage.from("characters").getPublicUrl(modelRow.path).data.publicUrl } : null;
-  const emotes = all.filter((e) => e.name !== "__model").map((e) => ({
+  const parts = all.filter((e) => e.name.startsWith("__part_")).map((e) => ({ id: e.id, key: e.name.slice(7), url: db.storage.from("characters").getPublicUrl(e.path).data.publicUrl }));
+  const emotes = all.filter((e) => !e.name.startsWith("__")).map((e) => ({
     id: e.id,
     name: e.name,
     description: e.description ?? "",
@@ -32,7 +33,7 @@ export default async function CharacterPage() {
       <h1 className="font-display text-2xl font-bold tracking-tight">Your character</h1>
       <p className="mt-2 max-w-[62ch] text-sm text-mist">Upload your emotes and music once. Character Story videos use them every time.</p>
       <div className="mt-6">
-        <CharacterManager emotes={emotes} tracks={tracks} backgrounds={backgrounds} model={model} rig={(profile.preferences as { rig?: { shoulder?: [number, number]; hand?: [number, number]; neck?: [number, number]; armW?: number } } | null)?.rig ?? null} />
+        <CharacterManager parts={parts} emotes={emotes} tracks={tracks} backgrounds={backgrounds} model={model} rig={(profile.preferences as { rig?: { shoulder?: [number, number]; hand?: [number, number]; neck?: [number, number]; armW?: number } } | null)?.rig ?? null} />
       </div>
       <div className="mt-8">
         <InlineAd planId={profile.plan_id} offset={6} />

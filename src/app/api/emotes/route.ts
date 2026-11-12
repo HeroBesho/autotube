@@ -16,13 +16,14 @@ export async function POST(req: Request) {
   const description = String(form?.get("description") ?? "").replace(/[<>]/g, "").trim().slice(0, 160);
   const file = form?.get("image");
   if (!name || !(file instanceof File)) return NextResponse.json({ error: "Give the emote a name and an image." }, { status: 400 });
-  const isModel = name === "__model";
+  const isPart = /^__part_(head|body|arm|hand|legs)$/.test(name);
+  const isModel = name === "__model" || isPart;
   if (file.type !== "image/png" || file.size > (isModel ? MODEL_BYTES : MAX_BYTES)) return NextResponse.json({ error: `The ${isModel ? "model" : "emote"} must be a PNG under ${isModel ? 5 : 2} MB.` }, { status: 400 });
 
   const db = createAdminClient();
   if (isModel) {
-    // only one model: the new one replaces the old
-    const { data: old } = await db.from("emotes").select("id,path").eq("user_id", auth.profile.id).eq("name", "__model");
+    // only one model (or one of each part): the new one replaces the old
+    const { data: old } = await db.from("emotes").select("id,path").eq("user_id", auth.profile.id).eq("name", name);
     for (const o of (old ?? []) as { id: string; path: string }[]) {
       await db.storage.from("characters").remove([o.path]).catch(() => undefined);
       await db.from("emotes").delete().eq("id", o.id);
