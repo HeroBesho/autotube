@@ -64,8 +64,8 @@ type Geo = {
 const HIDE = 0.14;
 
 export const GEO: Record<"short" | "long", Geo> = {
-  short: { W: 1080, H: 1920, photo: { w: 950, h: 760, x: 52, y: 80 }, withPhoto: { w: 840, h: 920 }, big: { w: 1000, h: 1300 }, margin: 20, capTopPhoto: 905, capTopBig: 130, font: 64, outline: 6, capMarginV: 90, capMarginH: 70, pageWords: 7 },
-  long: { W: 1920, H: 1080, photo: { w: 1080, h: 620, x: 0, y: 60 }, withPhoto: { w: 740, h: 900 }, big: { w: 900, h: 1000 }, margin: 20, capTopPhoto: null, capTopBig: 60, font: 52, outline: 5, capMarginV: 45, capMarginH: 160, pageWords: 12 },
+  short: { W: 1080, H: 1920, photo: { w: 950, h: 760, x: 52, y: 80 }, withPhoto: { w: 840, h: 920 }, big: { w: 1000, h: 1300 }, margin: 20, capTopPhoto: 905, capTopBig: 130, font: 96, outline: 8, capMarginV: 110, capMarginH: 60, pageWords: 4 },
+  long: { W: 1920, H: 1080, photo: { w: 1080, h: 620, x: 0, y: 60 }, withPhoto: { w: 740, h: 900 }, big: { w: 900, h: 1000 }, margin: 20, capTopPhoto: null, capTopBig: 60, font: 78, outline: 7, capMarginV: 55, capMarginH: 140, pageWords: 8 },
 };
 
 const lum = (hex: string) => {
@@ -399,9 +399,11 @@ const assTime = (t: number) => {
 
 // Full lines of text; the word being said is highlighted. Word times follow word length across the real voice length.
 function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark: boolean, place: { top: number | null; left: number; right: number }): string {
-  const base = dark ? "#ffffff" : "#111111";
-  const edge = dark ? "#000000" : "#ffffff";
-  const palette = dark ? ["#ffd400", "#ff5ea8", "#3ee6ff", "#7dff6a", "#ff9a3c"] : ["#e53935", "#8e24aa", "#1e88e5", "#2e7d32", "#ef6c00"];
+  void dark;
+  // white letters, black outline, and a yellow box behind the word that is being said
+  const base = "#ffffff";
+  const edge = "#000000";
+  const boxCol = assColor("#ffd400");
   const words = text.replace(/[{}\\]/g, "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   const weight = words.map((w) => w.length + 2 + (/[.!?,;:؟،]$/.test(w) ? 4 : 0));
   const sum = weight.reduce((a, b) => a + b, 0) || 1;
@@ -425,18 +427,22 @@ function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark:
     page.forEach((_, j) => {
       const idx = i + j;
       const end = idx + 1 < words.length ? starts[idx + 1] : endAll + 0.15;
-      // the word being said pops bigger and takes the next colour, the whole line bounces in when a new page starts
-      const hi = palette[idx % palette.length];
-      const body = page.map((w, k) => (k === j ? `{\\c${assColor(hi)}\\fscx122\\fscy122\\t(0,140,\\fscx100\\fscy100)}${w}{\\c${assColor(base)}\\fscx100\\fscy100}` : w)).join(" ");
-      const enter = j === 0 ? `{\\fad(70,0)\\fscx88\\fscy88\\t(0,150,\\fscx100\\fscy100)}` : "";
-      lines.push(`Dialogue: 0,${assTime(starts[idx])},${assTime(Math.min(end, pageEnd))},Cap,,0,0,0,,${enter}${body}`);
+      const t0 = assTime(starts[idx]);
+      const t1 = assTime(Math.min(end, pageEnd));
+      // layer 0: only the spoken word gets a visible yellow box (its letters are hidden); layer 1: the real white letters
+      const boxBody = page.map((w, k) => (k === j ? `{\\3c${boxCol}\\3a&H00&\\1a&HFF&\\bord16\\shad0}${w}{\\3a&HFF&\\bord0}` : w)).join(" ");
+      const textBody = page.join(" ");
+      const enter = j === 0 ? `{\\fad(60,0)}` : "";
+      lines.push(`Dialogue: 0,${t0},${t1},Box,,0,0,0,,${enter}${boxBody}`);
+      lines.push(`Dialogue: 1,${t0},${t1},Cap,,0,0,0,,${enter}${textBody}`);
     });
   }
   return [
     "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${g.W}`, `PlayResY: ${g.H}`, "WrapStyle: 0", "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H64000000&,1,0,0,0,100,100,0,0,1,${g.outline},${Math.max(2, Math.round(g.outline / 2))},${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
+    `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H00000000&,1,0,0,0,100,100,0,0,1,${g.outline},0,${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
+    `Style: Box,DejaVu Sans,${g.font},&HFF000000&,&HFF000000&,&HFF000000&,&HFF000000&,1,0,0,0,100,100,0,0,3,0,0,${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
     "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", ...lines, "",
   ].join("\n");
 }

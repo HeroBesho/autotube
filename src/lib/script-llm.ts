@@ -41,21 +41,22 @@ export async function writersFor(userId: string): Promise<Llm[]> {
   return out;
 }
 
-async function once(w: Llm, system: string, user: string): Promise<string> {
+async function once(w: Llm, system: string, user: string, timeoutMs = 12000, maxTokens?: number): Promise<string> {
   const res = await fetch(`${w.baseUrl}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${w.key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: w.model,
       temperature: 0.8,
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
       messages: [
         { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
         { role: "user", content: user },
       ],
     }),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(String(res.status));
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text().catch(() => "")).slice(0, 160)}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   return data.choices?.[0]?.message?.content ?? "";
 }
@@ -75,4 +76,27 @@ export async function askJson<T>(writers: Llm[], system: string, user: string): 
     }
   }
   return null;
+}
+
+// Like askJson but with a longer wait and the real reason when every writer fails (used by the Training drawer).
+export async function askJsonDetailed<T>(writers: Llm[], system: string, user: string, timeoutMs = 22000): Promise<{ data: T | null; error: string }> {
+  let error = "";
+  for (const w of writers) {
+    try {
+      const text = await once(w, system, user, timeoutMs, 6000);
+      const clean = text.replace(/```(?:json)?/gi, "");
+      const a = clean.indexOf("{");
+      const b = clean.lastIndexOf("}");
+      const a2 = clean.indexOf("[");
+      const b2 = clean.lastIndexOf("]");
+      // some models answer with a bare list of shapes instead of {name, shapes}
+      if (a2 >= 0 && b2 > a2 && (a < 0 || a2 < a)) return { data: { shapes: JSON.parse(clean.slice(a2, b2 + 1)) } as T, error: "" };
+      if (a >= 0 && b > a) return { data: JSON.parse(clean.slice(a, b + 1)) as T, error: "" };
+      error = `${w.model} did not answer with a drawing.`;
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      error = /timeout|abort/i.test(m) ? `${w.model} took too long to answer.` : `${w.model} said: ${m}`;
+    }
+  }
+  return { data: null, error };
 }

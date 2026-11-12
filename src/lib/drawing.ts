@@ -14,11 +14,27 @@ const num = (v: unknown, lo: number, hi: number, d?: number) => {
 const colour = (v: unknown) => (/^#[0-9a-fA-F]{6}$/.test(String(v ?? "")) ? String(v).toLowerCase() : undefined);
 
 // Keeps only shapes the drawing engine understands, with sane numbers.
-export function cleanShapes(raw: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(raw)) return [];
+const ALIAS: Record<string, string> = { oval: "ellipse", triangle: "tri", polygon: "poly", path: "poly", polyline: "poly", arc: "ring", rectangle: "rect", square: "rect", box: "rect", dot: "circle", disc: "circle", sun: "circle", stroke: "line" };
+const fix = (r: unknown): Record<string, unknown> => {
+  const o = { ...((r ?? {}) as Record<string, unknown>) };
+  const t = String(o.type ?? o.shape ?? o.kind ?? "").toLowerCase();
+  o.type = ALIAS[t] ?? t;
+  if (o.color === undefined) o.color = o.fill ?? o.colour ?? o.fillColor ?? o.fill_color;
+  if (o.x === undefined) o.x = o.cx;
+  if (o.y === undefined) o.y = o.cy;
+  if (o.w === undefined) o.w = o.width ?? (o.r !== undefined ? Number(o.r) * 2 : o.rx !== undefined ? Number(o.rx) * 2 : o.radius_x);
+  if (o.h === undefined) o.h = o.height ?? (o.ry !== undefined ? Number(o.ry) * 2 : undefined);
+  if (o.pts === undefined) o.pts = o.points ?? o.corners;
+  // a corner list given as "x,y x,y ..." text
+  if (typeof o.pts === "string") o.pts = o.pts.trim().split(/\s+/).map((p: string) => p.split(",").map(Number));
+  return o;
+};
+
+export function cleanShapes(input: unknown): Record<string, unknown>[] {
+  const raw = Array.isArray(input) ? input : input && typeof input === "object" && Array.isArray((input as { shapes?: unknown }).shapes) ? (input as { shapes: unknown[] }).shapes : [];
   const out: Record<string, unknown>[] = [];
   for (const r of raw.slice(0, 48)) {
-    const o = (r ?? {}) as Record<string, unknown>;
+    const o = fix(r);
     const type = String(o.type ?? "");
     if (!(PRIMITIVES as readonly string[]).includes(type)) continue;
     const s: Record<string, unknown> = { type, color: colour(o.color) ?? "#cccccc" };
