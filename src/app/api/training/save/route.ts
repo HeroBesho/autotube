@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanName, cleanShapes } from "@/lib/drawing";
 
-const schema = z.object({ name: z.string().trim().min(1).max(40), prompt: z.string().trim().max(300).optional(), shapes: z.array(z.record(z.unknown())).min(3).max(60) });
+const schema = z.object({ name: z.string().trim().min(1).max(40), prompt: z.string().trim().max(300).optional(), shapes: z.array(z.record(z.unknown())).min(3).max(140) });
 
 // "Right": the drawing is kept and the AI can use it in videos by its name.
 export async function POST(req: Request) {

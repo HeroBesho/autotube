@@ -79,11 +79,11 @@ export async function askJson<T>(writers: Llm[], system: string, user: string): 
 }
 
 // Like askJson but with a longer wait and the real reason when every writer fails (used by the Training drawer).
-export async function askJsonDetailed<T>(writers: Llm[], system: string, user: string, timeoutMs = 22000): Promise<{ data: T | null; error: string }> {
+export async function askJsonDetailed<T>(writers: Llm[], system: string, user: string, timeoutMs = 52000): Promise<{ data: T | null; error: string }> {
   let error = "";
   for (const w of writers) {
     try {
-      const text = await once(w, system, user, timeoutMs, 6000);
+      const text = await once(w, system, user, timeoutMs, 10000);
       const clean = text.replace(/```(?:json)?/gi, "");
       const a = clean.indexOf("{");
       const b = clean.lastIndexOf("}");

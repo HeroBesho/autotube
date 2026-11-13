@@ -3,14 +3,20 @@
 // Everything is a list of shapes that is drawn for any moment in time, so the same art works as a still picture and as animation.
 
 export type Shape = {
-  type: "circle" | "rect" | "ellipse" | "tri" | "star" | "ring" | "ellring" | "line" | "poly";
+  type: "circle" | "rect" | "ellipse" | "tri" | "star" | "ring" | "ellring" | "line" | "poly" | "path";
   x: number; // centre, percent of the width
   y: number; // centre, percent of the height
   w: number; // percent of the width (a circle's diameter)
   h?: number; // percent of the width (defaults to w)
   color: string;
   color2?: string; // gradient end
-  grad?: "v" | "radial";
+  grad?: "v" | "h" | "d" | "radial";
+  subs?: { pts: [number, number][]; closed: boolean }[]; // path: curves flattened to lines, relative to the centre, percent of the width
+  stroke?: string; // path outline colour
+  strokeW?: number; // outline width, percent of the width
+  feather?: number; // soft edge, percent of the width (airbrushed shading and highlights)
+  noFill?: boolean; // path: draw only the outline
+  ck?: string; // cache key: the same path at the same size is rasterised once
   glow?: number; // soft halo size, percent of the width
   glowColor?: string;
   opacity?: number;
@@ -61,9 +67,89 @@ let seedState = 1;
 const rnd = () => ((seedState = (Math.imul(seedState, 1664525) + 1013904223) >>> 0) / 4294967296);
 const seeded = (n: number) => { seedState = (n >>> 0) || 1; };
 
+
+// ------------------------------------------------------------------ SVG-style paths (M L H V C S Q T A Z, upper or lower case) flattened to lines
+export type SubPath = { pts: [number, number][]; closed: boolean };
+export function parsePath(d: string): SubPath[] {
+  const tok = d.match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? [];
+  const subs: SubPath[] = [];
+  let cur: SubPath | null = null;
+  let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0, cx2 = 0, cy2 = 0, prev = "";
+  const n = () => { const v = parseFloat(tok[i++]); return isFinite(v) ? v : 0; };
+  const hasNum = () => i < tok.length && !/^[a-zA-Z]$/.test(tok[i]);
+  const add = (px: number, py: number) => { if (!cur) { cur = { pts: [[x, y]], closed: false }; subs.push(cur); } cur.pts.push([px, py]); x = px; y = py; };
+  let guard = 0;
+  while (i < tok.length && guard++ < 6000) {
+    if (/^[a-zA-Z]$/.test(tok[i])) cmd = tok[i++];
+    else if (!cmd) { i++; continue; }
+    const rel = cmd === cmd.toLowerCase();
+    const C = cmd.toUpperCase();
+    const ox = rel ? x : 0, oy = rel ? y : 0;
+    if (C === "Z") { if (cur) { (cur as SubPath).closed = true; x = sx; y = sy; } cur = null; prev = "Z"; cmd = ""; continue; }
+    if (!hasNum()) { cmd = ""; continue; }
+    if (C === "M") {
+      x = ox + n(); y = oy + n(); sx = x; sy = y; cur = { pts: [[x, y]], closed: false }; subs.push(cur);
+      cmd = rel ? "l" : "L"; prev = "M"; continue;
+    }
+    if (C === "L") { add(ox + n(), oy + n()); }
+    else if (C === "H") { add(ox + n(), y); }
+    else if (C === "V") { add(x, oy + n()); }
+    else if (C === "C" || C === "S" || C === "Q" || C === "T") {
+      const x0 = x, y0 = y;
+      let c1x: number, c1y: number, c2x: number, c2y: number, ex: number, ey: number;
+      if (C === "C") { c1x = ox + n(); c1y = oy + n(); c2x = ox + n(); c2y = oy + n(); ex = ox + n(); ey = oy + n(); }
+      else if (C === "S") { c1x = prev === "C" ? 2 * x - cx2 : x; c1y = prev === "C" ? 2 * y - cy2 : y; c2x = ox + n(); c2y = oy + n(); ex = ox + n(); ey = oy + n(); }
+      else {
+        let qx: number, qy: number;
+        if (C === "Q") { qx = ox + n(); qy = oy + n(); } else { qx = prev === "Q" ? 2 * x - cx2 : x; qy = prev === "Q" ? 2 * y - cy2 : y; }
+        ex = ox + n(); ey = oy + n();
+        cx2 = qx; cy2 = qy;
+        c1x = x0 + (2 / 3) * (qx - x0); c1y = y0 + (2 / 3) * (qy - y0); c2x = ex + (2 / 3) * (qx - ex); c2y = ey + (2 / 3) * (qy - ey);
+      }
+      if (C === "C" || C === "S") { cx2 = c2x; cy2 = c2y; }
+      const len = Math.hypot(c1x - x0, c1y - y0) + Math.hypot(c2x - c1x, c2y - c1y) + Math.hypot(ex - c2x, ey - c2y);
+      const steps = Math.max(6, Math.min(40, Math.ceil(len / 2.2)));
+      for (let k = 1; k <= steps; k++) {
+        const u = k / steps, v = 1 - u;
+        add(v * v * v * x0 + 3 * v * v * u * c1x + 3 * v * u * u * c2x + u * u * u * ex, v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * ey);
+      }
+      prev = C === "T" ? "Q" : C === "Q" ? "Q" : "C";
+      continue;
+    }
+    else if (C === "A") {
+      let rx = Math.abs(n()), ry = Math.abs(n());
+      const phi = (n() * Math.PI) / 180, fa = n() ? 1 : 0, fs = n() ? 1 : 0;
+      const ex = ox + n(), ey = oy + n();
+      if (rx < 1e-6 || ry < 1e-6) { add(ex, ey); prev = "A"; continue; }
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      const dx = (x - ex) / 2, dy = (y - ey) / 2;
+      const x1p = cp * dx + sp * dy, y1p = -sp * dx + cp * dy;
+      const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+      if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+      const sgn = fa === fs ? -1 : 1;
+      const num2 = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+      const co = sgn * Math.sqrt(Math.max(0, num2 / (rx * rx * y1p * y1p + ry * ry * x1p * x1p || 1)));
+      const cxp = (co * rx * y1p) / ry, cyp = (-co * ry * x1p) / rx;
+      const ccx = cp * cxp - sp * cyp + (x + ex) / 2, ccy = sp * cxp + cp * cyp + (y + ey) / 2;
+      const ang = (ux: number, uy: number, vx: number, vy: number) => { const a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); return a; };
+      const th1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+      let dth = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+      if (!fs && dth > 0) dth -= Math.PI * 2;
+      if (fs && dth < 0) dth += Math.PI * 2;
+      const steps = Math.max(8, Math.min(48, Math.ceil((Math.abs(dth) * Math.max(rx, ry)) / 2)));
+      for (let k = 1; k <= steps; k++) {
+        const a = th1 + (dth * k) / steps;
+        add(cp * rx * Math.cos(a) - sp * ry * Math.sin(a) + ccx, sp * rx * Math.cos(a) + cp * ry * Math.sin(a) + ccy);
+      }
+    } else { i++; }
+    prev = C;
+  }
+  return subs.filter((q) => q.pts.length >= 2);
+}
+
 // ------------------------------------------------------------------ names the writer may use
 export const PIECES = ["sun", "moon", "planet", "earth", "cloud", "star", "rainbow", "fire", "explosion", "lightning", "glowball", "heart", "mountain", "tree", "house", "building", "wave", "ship", "gear", "crystal", "ball"] as const;
-export const PRIMITIVES = ["circle", "rect", "ellipse", "tri", "star", "ring", "line", "poly"] as const;
+export const PRIMITIVES = ["path", "circle", "rect", "ellipse", "tri", "star", "ring", "line", "poly"] as const;
 export const BACKDROPS = ["city", "mountains", "hills", "forest", "desert", "ocean", "space", "underwater", "road", "none"] as const;
 export const EFFECTS = ["rain", "snow", "stars", "sparkles", "fireworks", "speedlines", "fog", "confetti", "bubbles", "embers", "godrays", "none"] as const;
 
@@ -229,7 +315,7 @@ export function primitive(o: Record<string, unknown>, ar: number): Shape | null 
 // ------------------------------------------------------------------ groups: the writer draws ANY thing (a car, a person, a house, a console) from shapes
 // in a 100x100 box; the engine places it, scales it, flips it and moves it. This is what makes every topic possible.
 export function group(o: Record<string, unknown>, ar: number, t: number): Shape[] {
-  const list = Array.isArray(o.shapes) ? o.shapes.slice(0, 48) : [];
+  const list = Array.isArray(o.shapes) ? o.shapes.slice(0, 150) : [];
   const size = num(o.size ?? o.w, 4, 120, 24);
   const k = size / 100;
   const flip = o.flip === true ? -1 : 1;
@@ -251,6 +337,26 @@ export function group(o: Record<string, unknown>, ar: number, t: number): Shape[
     const r = raw as Record<string, unknown>;
     const type = (PRIMITIVES as readonly string[]).includes(String(r.type)) ? String(r.type) : "";
     if (!type) continue;
+    if (type === "path") {
+      const subs0 = parsePath(String(r.d ?? "").slice(0, 6000));
+      const all = subs0.flatMap((q) => q.pts);
+      if (all.length < 3) continue;
+      const x0b = Math.min(...all.map((q) => q[0])), x1b = Math.max(...all.map((q) => q[0])), y0b = Math.min(...all.map((q) => q[1])), y1b = Math.max(...all.map((q) => q[1]));
+      const mx = (x0b + x1b) / 2, my = (y0b + y1b) / 2;
+      const fillNone = r.noFill === true || r.fill === "none" || r.color === "none";
+      const strokeCol = r.stroke ? col(r.stroke, "#000000") : undefined;
+      out.push({
+        type: "path", x: gx + (mx - 50) * k * flip, y: gy + (my - 50) * k, w: Math.max(0.01, (x1b - x0b) * k), h: Math.max(0.01, (y1b - y0b) * k),
+        subs: subs0.map((q) => ({ pts: q.pts.map(([a, b]) => [(a - mx) * k * flip, (b - my) * k] as [number, number]), closed: q.closed })),
+        color: col(r.color, strokeCol ?? "#cccccc"), color2: r.color2 ? col(r.color2, "#cccccc") : undefined,
+        grad: r.grad === "radial" ? "radial" : r.grad === "v" || r.grad === "h" || r.grad === "d" ? (r.grad === "h" ? "h" : r.grad === "d" ? "d" : "v") : undefined,
+        stroke: strokeCol, strokeW: strokeCol ? num(r.strokeW ?? r.thick, 0.05, 12, 0.8) * k : undefined, feather: r.feather !== undefined ? num(r.feather, 0, 30, 0) * k : undefined,
+        noFill: fillNone || undefined, opacity: num(r.opacity, 0, 1, 1),
+        glow: r.glow !== undefined ? num(r.glow, 0, 100, 0) * k : undefined, glowColor: r.glowColor ? col(r.glowColor, "#ffffff") : undefined,
+        ck: `${String(r.d).length}:${String(r.d).slice(0, 40)}:${String(r.d).slice(-40)}|${k.toFixed(4)}|${flip}`,
+      });
+      continue;
+    }
     const lx = num(r.x, -100, 200, 50), ly = num(r.y, -100, 200, 50);
     const lw = num(r.w ?? r.size, 0.2, 300, 10), lh = num(r.h ?? r.w ?? r.size, 0.2, 300, lw);
     const sh: Shape = {
@@ -454,65 +560,146 @@ function sdPoly(px: number, py: number, pts: [number, number][]): number {
   return inside ? -d : d;
 }
 
+// Paths are rasterised once per size and then copied onto every frame (a drawing of 100 curves would be far too slow to redraw 12 times a second).
+const PATCHES = new Map<string, { w: number; h: number; data: Uint8ClampedArray }>();
+let patchBytes = 0;
+
 // Draws the shapes for moment t onto an RGBA buffer (w x h). `buf` may already hold a sky.
 export function drawShapes(buf: Uint8ClampedArray, w: number, h: number, shapes: (Shape & Orbit)[], t: number): void {
   const U = w / 100; // pixels per percent
   for (const raw of shapes) {
     const s = apply(raw, t);
     if (!s || s.a <= 0.003) continue;
-    const cx = s.x * U, cy = s.y * U;
-    const hw = (s.w * U) / 2, hh = ((s.h ?? s.w) * U) / 2;
-    const glowPx = (s.glow ?? 0) * U;
-    const rad = ((s.rotate ?? 0) * Math.PI) / 180, cs = Math.cos(-rad), sn = Math.sin(-rad);
-    const reach = Math.hypot(hw, hh) + glowPx * 1.6 + 2;
-    const x0 = Math.max(0, Math.floor(cx - reach)), x1 = Math.min(w - 1, Math.ceil(cx + reach));
-    const y0 = Math.max(0, Math.floor(cy - reach)), y1 = Math.min(h - 1, Math.ceil(cy + reach));
-    if (x1 < x0 || y1 < y0) continue;
-    const c1 = rgb(s.color), c2 = rgb(s.color2 ?? s.color), gc = rgb(s.glowColor ?? s.color2 ?? s.color);
-    const th = (s.thick ?? 2) * U;
-    const star = s.type === "star" ? starPts(hw, hh, s.points ?? 5) : null;
-    const polyPts = s.type === "poly" && s.pts ? s.pts.map(([a, b]) => [a * U, b * U] as [number, number]) : s.type === "tri" ? ([[0, -hh], [hw, hh], [-hw, hh]] as [number, number][]) : null;
-    const rr = Math.min(hw, hh, (s.radius ?? 0) * U);
-    for (let y = y0; y <= y1; y++) {
-      if (s.clip === "top" && y > cy) continue;
-      if (s.clip === "bottom" && y < cy) continue;
-      for (let x = x0; x <= x1; x++) {
-        const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-        const lx = dx * cs - dy * sn, ly = dx * sn + dy * cs;
-        let d: number;
-        switch (s.type) {
-          case "circle": d = Math.hypot(lx, ly) - Math.min(hw, hh); break;
-          case "ellipse": d = (Math.hypot(lx / (hw || 1), ly / (hh || 1)) - 1) * Math.min(hw, hh); break;
-          case "ring": d = Math.abs(Math.hypot(lx, ly) - Math.min(hw, hh)) - th / 2; break;
-          case "ellring": d = Math.abs((Math.hypot(lx / (hw || 1), ly / (hh || 1)) - 1) * Math.min(hw, hh)) - th / 2; break;
-          case "rect": { const qx = Math.abs(lx) - hw + rr, qy = Math.abs(ly) - hh + rr; d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr; break; }
-          case "line": { const qx = Math.abs(lx) - hw, qy = Math.abs(ly) - Math.max(0.6, th / 2); d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0); break; }
-          default: d = sdPoly(lx, ly, (star ?? polyPts)!); break;
-        }
-        let cov = Math.max(0, Math.min(1, 0.5 - d));
-        let g = 0;
-        if (glowPx > 0) {
-          const dd = Math.max(0, d);
-          g = Math.exp(-(dd * dd) / (2 * (glowPx * 0.42) * (glowPx * 0.42))) * 0.75;
-          if (d < 0) g = 0.75;
-        }
-        if (s.fill !== undefined) cov *= s.fill;
-        if (cov <= 0 && g < 0.01) continue;
-        const p = (y * w + x) * 4;
-        // glow first (soft halo), then the shape itself on top
-        if (g > 0.01) blend(buf, p, gc[0], gc[1], gc[2], g * s.a * (cov > 0 ? 0.55 : 1));
-        if (cov > 0) {
-          let r = c1[0], gg = c1[1], b = c1[2];
-          if (s.grad === "radial") {
-            const k = Math.min(1, Math.hypot(lx / (hw || 1), ly / (hh || 1)));
-            r = c1[0] + (c2[0] - c1[0]) * k; gg = c1[1] + (c2[1] - c1[1]) * k; b = c1[2] + (c2[2] - c1[2]) * k;
-          } else if (s.grad === "v") {
-            const k = Math.max(0, Math.min(1, (ly + hh) / (2 * hh || 1)));
-            r = c1[0] + (c2[0] - c1[0]) * k; gg = c1[1] + (c2[1] - c1[1]) * k; b = c1[2] + (c2[2] - c1[2]) * k;
-          }
-          blend(buf, p, r, gg, b, cov * s.a);
+    if (s.type === "path") {
+      if (!s.subs?.length) continue;
+      const patch = pathPatch(s, U);
+      const ox = Math.round(s.x * U - patch.w / 2), oy = Math.round(s.y * U - patch.h / 2);
+      for (let py = 0; py < patch.h; py++) {
+        const y = oy + py;
+        if (y < 0 || y >= h) continue;
+        for (let px = 0; px < patch.w; px++) {
+          const x = ox + px;
+          if (x < 0 || x >= w) continue;
+          const q = (py * patch.w + px) * 4;
+          const al = patch.data[q + 3];
+          if (al < 2) continue;
+          blend(buf, (y * w + x) * 4, patch.data[q], patch.data[q + 1], patch.data[q + 2], (al / 255) * s.a);
         }
       }
+      continue;
+    }
+    drawOne(buf, w, h, s, U, s.x * U, s.y * U);
+  }
+}
+
+function pathPatch(s: Shape & { a: number }, U: number): { w: number; h: number; data: Uint8ClampedArray } {
+  const rad = ((s.rotate ?? 0) * Math.PI) / 180;
+  const hw = (s.w * U) / 2, hh = ((s.h ?? s.w) * U) / 2;
+  const pad = (s.glow ?? 0) * U * 1.6 + (s.feather ?? 0) * U * 2 + (s.stroke ? (s.strokeW ?? 0) * U : 0) + 3;
+  const ex = Math.abs(Math.cos(rad)) * hw + Math.abs(Math.sin(rad)) * hh + pad, ey = Math.abs(Math.sin(rad)) * hw + Math.abs(Math.cos(rad)) * hh + pad;
+  const pw = Math.min(2400, Math.ceil(ex * 2)), ph = Math.min(2400, Math.ceil(ey * 2));
+  const key = `${s.ck ?? JSON.stringify(s.subs?.[0]?.pts.slice(0, 3))}|${s.color}|${s.color2 ?? ""}|${s.grad ?? ""}|${s.stroke ?? ""}|${(s.strokeW ?? 0).toFixed(3)}|${(s.feather ?? 0).toFixed(3)}|${s.glow ?? 0}|${s.noFill ? 1 : 0}|${s.w.toFixed(2)}|${(s.rotate ?? 0).toFixed(1)}|${U.toFixed(3)}`;
+  const hit = PATCHES.get(key);
+  if (hit) return hit;
+  const data = new Uint8ClampedArray(pw * ph * 4);
+  drawOne(data, pw, ph, { ...s, a: 1, flicker: 0, opacity: 1 } as Shape & { a: number }, U, pw / 2, ph / 2);
+  const out = { w: pw, h: ph, data };
+  patchBytes += data.length;
+  if (patchBytes > 160e6 || PATCHES.size > 600) { PATCHES.clear(); patchBytes = data.length; }
+  PATCHES.set(key, out);
+  return out;
+}
+
+// distance (px, negative inside) to a set of paths: fill uses every edge (even-odd), stroke only the real segments
+function pathDist(px: number, py: number, E: Float32Array, wantInside: boolean): number {
+  let d = 1e9, inside = false;
+  for (let i = 0; i < E.length; i += 4) {
+    const x1 = E[i], y1 = E[i + 1], x2 = E[i + 2], y2 = E[i + 3];
+    const ex = x2 - x1, ey = y2 - y1, wx = px - x1, wy = py - y1;
+    const tt = Math.max(0, Math.min(1, (wx * ex + wy * ey) / (ex * ex + ey * ey || 1)));
+    const dd = (wx - ex * tt) * (wx - ex * tt) + (wy - ey * tt) * (wy - ey * tt);
+    if (dd < d) d = dd;
+    if (wantInside && (y1 > py) !== (y2 > py) && px < (ex * (py - y1)) / (ey || 1e-9) + x1) inside = !inside;
+  }
+  d = Math.sqrt(d);
+  return wantInside && inside ? -d : d;
+}
+
+function drawOne(buf: Uint8ClampedArray, w: number, h: number, s: Shape & { a: number }, U: number, cx: number, cy: number): void {
+  const hw = (s.w * U) / 2, hh = ((s.h ?? s.w) * U) / 2;
+  const glowPx = (s.glow ?? 0) * U;
+  const rad = ((s.rotate ?? 0) * Math.PI) / 180, cs = Math.cos(-rad), sn = Math.sin(-rad);
+  const featherPx = (s.feather ?? 0) * U * 2;
+  const reach = Math.hypot(hw, hh) + glowPx * 1.6 + featherPx + (s.stroke ? (s.strokeW ?? 0) * U : 0) + 2;
+  const x0 = Math.max(0, Math.floor(cx - reach)), x1 = Math.min(w - 1, Math.ceil(cx + reach));
+  const y0 = Math.max(0, Math.floor(cy - reach)), y1 = Math.min(h - 1, Math.ceil(cy + reach));
+  if (x1 < x0 || y1 < y0) return;
+  const c1 = rgb(s.color), c2 = rgb(s.color2 ?? s.color), gc = rgb(s.glowColor ?? s.color2 ?? s.color);
+  const th = (s.thick ?? 2) * U;
+  const star = s.type === "star" ? starPts(hw, hh, s.points ?? 5) : null;
+  const polyPts = s.type === "poly" && s.pts ? s.pts.map(([a, b]) => [a * U, b * U] as [number, number]) : s.type === "tri" ? ([[0, -hh], [hw, hh], [-hw, hh]] as [number, number][]) : null;
+  const rr = Math.min(hw, hh, (s.radius ?? 0) * U);
+  let fillE: Float32Array | null = null, strokeE: Float32Array | null = null;
+  const sc1 = s.stroke ? rgb(s.stroke) : c1;
+  if (s.type === "path" && s.subs) {
+    const f: number[] = [], k: number[] = [];
+    for (const sub of s.subs) {
+      const P = sub.pts.map(([a, b]) => [a * U, b * U]);
+      for (let i = 0; i + 1 < P.length; i++) { f.push(P[i][0], P[i][1], P[i + 1][0], P[i + 1][1]); k.push(P[i][0], P[i][1], P[i + 1][0], P[i + 1][1]); }
+      const last = P[P.length - 1], first = P[0];
+      f.push(last[0], last[1], first[0], first[1]);
+      if (sub.closed) k.push(last[0], last[1], first[0], first[1]);
+    }
+    fillE = new Float32Array(f); strokeE = new Float32Array(k);
+  }
+  const strokeHalf = ((s.stroke ? s.strokeW ?? 0.8 : 0) * U) / 2;
+  for (let y = y0; y <= y1; y++) {
+    if (s.clip === "top" && y > cy) continue;
+    if (s.clip === "bottom" && y < cy) continue;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      const lx = dx * cs - dy * sn, ly = dx * sn + dy * cs;
+      let d: number;
+      let scov = 0;
+      switch (s.type) {
+        case "circle": d = Math.hypot(lx, ly) - Math.min(hw, hh); break;
+        case "ellipse": d = (Math.hypot(lx / (hw || 1), ly / (hh || 1)) - 1) * Math.min(hw, hh); break;
+        case "ring": d = Math.abs(Math.hypot(lx, ly) - Math.min(hw, hh)) - th / 2; break;
+        case "ellring": d = Math.abs((Math.hypot(lx / (hw || 1), ly / (hh || 1)) - 1) * Math.min(hw, hh)) - th / 2; break;
+        case "rect": { const qx = Math.abs(lx) - hw + rr, qy = Math.abs(ly) - hh + rr; d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr; break; }
+        case "line": { const qx = Math.abs(lx) - hw, qy = Math.abs(ly) - Math.max(0.6, th / 2); d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0); break; }
+        case "path": {
+          d = s.noFill ? 1e9 : pathDist(lx, ly, fillE!, true);
+          if (strokeHalf > 0 && (s.noFill || Math.abs(d) < strokeHalf + featherPx + 2)) scov = Math.max(0, Math.min(1, 0.5 - (pathDist(lx, ly, strokeE!, false) - strokeHalf)));
+          else if (strokeHalf > 0 && d > 0) scov = 0;
+          break;
+        }
+        default: d = sdPoly(lx, ly, (star ?? polyPts)!); break;
+      }
+      let cov: number;
+      if (featherPx > 0) { const q = Math.max(0, Math.min(1, 0.5 - d / featherPx)); cov = q * q * (3 - 2 * q); }
+      else cov = Math.max(0, Math.min(1, 0.5 - d));
+      let g = 0;
+      if (glowPx > 0) {
+        const dd = Math.max(0, d);
+        g = Math.exp(-(dd * dd) / (2 * (glowPx * 0.42) * (glowPx * 0.42))) * 0.75;
+        if (d < 0) g = 0.75;
+      }
+      if (s.fill !== undefined) cov *= s.fill;
+      if (cov <= 0 && g < 0.01 && scov <= 0) continue;
+      const p = (y * w + x) * 4;
+      if (g > 0.01) blend(buf, p, gc[0], gc[1], gc[2], g * s.a * (cov > 0 ? 0.55 : 1));
+      if (cov > 0) {
+        let r = c1[0], gg = c1[1], b = c1[2];
+        let kk = -1;
+        if (s.grad === "radial") kk = Math.min(1, Math.hypot(lx / (hw || 1), ly / (hh || 1)));
+        else if (s.grad === "v") kk = Math.max(0, Math.min(1, (ly + hh) / (2 * hh || 1)));
+        else if (s.grad === "h") kk = Math.max(0, Math.min(1, (lx + hw) / (2 * hw || 1)));
+        else if (s.grad === "d") kk = Math.max(0, Math.min(1, ((lx + hw) / (2 * hw || 1) + (ly + hh) / (2 * hh || 1)) / 2));
+        if (kk >= 0) { r = c1[0] + (c2[0] - c1[0]) * kk; gg = c1[1] + (c2[1] - c1[1]) * kk; b = c1[2] + (c2[2] - c1[2]) * kk; }
+        blend(buf, p, r, gg, b, cov * s.a);
+      }
+      if (scov > 0) blend(buf, p, sc1[0], sc1[1], sc1[2], scov * s.a);
     }
   }
 }

@@ -5,7 +5,7 @@ import { askJsonDetailed, writersFor } from "@/lib/script-llm";
 import { DRAW_SYSTEM, cleanName, cleanShapes } from "@/lib/drawing";
 
 export const maxDuration = 60;
-const schema = z.object({ prompt: z.string().trim().min(2).max(300), fix: z.string().trim().max(300).optional(), previous: z.array(z.record(z.unknown())).max(60).optional() });
+const schema = z.object({ prompt: z.string().trim().min(2).max(300), fix: z.string().trim().max(300).optional(), previous: z.array(z.record(z.unknown())).max(140).optional() });
 
 // Asks the person's own script writer to draw something so they can see it before saving it.
 export async function POST(req: Request) {

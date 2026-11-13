@@ -14,15 +14,17 @@ export default function DrawingPreview({ shapes, size = 360, animate = true, lab
     cv.width = W; cv.height = H;
     const ctx = cv.getContext("2d");
     if (!ctx) return;
+    // drawings made of curves are painted once (a hundred curves per frame would stutter); they float with a CSS animation instead
+    const still = shapes.some((q) => q.type === "path");
     let raf = 0;
     const t0 = performance.now();
     const frame = (now: number) => {
-      const t = animate ? (now - t0) / 1000 : 0.6;
+      const t = animate && !still ? (now - t0) / 1000 : 0.6;
       const buf = new Uint8ClampedArray(W * H * 4);
       fillSky(buf, W, H, SKY_STOPS.day);
-      drawShapes(buf, W, H, group({ type: "group", x: 50, y: 52, size: 72, move: animate ? "bob" : "none", shapes }, ar, t), t);
+      drawShapes(buf, W, H, group({ type: "group", x: 50, y: 52, size: 72, move: animate && !still ? "bob" : "none", shapes }, ar, t), t);
       ctx.putImageData(new ImageData(buf, W, H), 0, 0);
-      if (animate) raf = requestAnimationFrame(frame);
+      if (animate && !still) raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
