@@ -86,14 +86,19 @@ export async function askJson<T>(writers: Llm[], system: string, user: string): 
 
 // Like askJson but with a longer wait and the real reason when every writer fails (used by the Training drawer).
 export async function askJsonDetailed<T>(writers: Llm[], system: string, user: string, timeoutMs = 50000): Promise<{ data: T | null; error: string }> {
-  let error = "";
+  const errors: string[] = [];
   // one shared time budget for all writers, so the whole request ends before the server limit (60 s) cuts the connection
   const deadline = Date.now() + timeoutMs;
-  for (const w of writers) {
+  for (let i = 0; i < writers.length; i++) {
+    const w = writers[i];
     const left = deadline - Date.now();
-    if (left < 5000) { error = error || "The AI took too long to answer."; break; }
+    if (left < 5000) { errors.push("no time left to try the next AI"); break; }
+    // keep ~12 s for the backup writer so a slow main writer cannot use up the whole wait
+    const mine = i < writers.length - 1 && left > 30000 ? left - 12000 : left;
+    // free Groq accounts reject big requests (token-per-minute limit), so ask them for a shorter answer
+    const maxTokens = /groq\.com/.test(w.baseUrl) ? 3200 : 8000;
     try {
-      const text = await once(w, system, user, left, 8000);
+      const text = await once(w, system, user, mine, maxTokens);
       const clean = text.replace(/```(?:json)?/gi, "");
       const a = clean.indexOf("{");
       const b = clean.lastIndexOf("}");
@@ -102,11 +107,11 @@ export async function askJsonDetailed<T>(writers: Llm[], system: string, user: s
       // some models answer with a bare list of shapes instead of {name, shapes}
       if (a2 >= 0 && b2 > a2 && (a < 0 || a2 < a)) return { data: { shapes: JSON.parse(clean.slice(a2, b2 + 1)) } as T, error: "" };
       if (a >= 0 && b > a) return { data: JSON.parse(clean.slice(a, b + 1)) as T, error: "" };
-      error = `${w.model} did not answer with a drawing.`;
+      errors.push(`${w.model} did not answer with a drawing.`);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      error = /timeout|abort/i.test(m) ? `${w.model} took too long to answer.` : `${w.model} said: ${m}`;
+      errors.push(/timeout|abort/i.test(m) ? `${w.model} took too long to answer.` : `${w.model} said: ${m.slice(0, 140)}`);
     }
   }
-  return { data: null, error };
+  return { data: null, error: errors.join(" Then ") };
 }
