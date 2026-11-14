@@ -42,20 +42,26 @@ export async function writersFor(userId: string): Promise<Llm[]> {
 }
 
 async function once(w: Llm, system: string, user: string, timeoutMs = 12000, maxTokens?: number): Promise<string> {
-  const res = await fetch(`${w.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${w.key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: w.model,
-      temperature: 0.8,
-      ...(maxTokens ? { max_tokens: maxTokens } : {}),
-      messages: [
-        { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
-        { role: "user", content: user },
-      ],
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  // Gemini "thinking" models can spend a minute reasoning before they answer; for drawing we ask them to think only a little
+  const quick = !!maxTokens && /generativelanguage|googleapis/.test(w.baseUrl);
+  const send = (withEffort: boolean) =>
+    fetch(`${w.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${w.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: w.model,
+        temperature: 0.8,
+        ...(maxTokens ? { max_tokens: maxTokens } : {}),
+        ...(withEffort ? { reasoning_effort: "low" } : {}),
+        messages: [
+          { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
+          { role: "user", content: user },
+        ],
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  let res = await send(quick);
+  if (quick && res.status === 400) res = await send(false); // this model does not take that setting
   if (!res.ok) throw new Error(`${res.status} ${(await res.text().catch(() => "")).slice(0, 160)}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   return data.choices?.[0]?.message?.content ?? "";
