@@ -27,7 +27,10 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
       setDraft({ name: data.name, shapes: data.shapes, prompt });
       setName(data.name);
       setFix("");
-    } catch (e) { setErr(e instanceof Error ? e.message : "The AI could not draw that."); }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "";
+      setErr(/failed to fetch|networkerror|load failed/i.test(m) ? "The connection dropped before the AI finished (it was too slow). Press Draw again, or pick a faster model on the API keys tab." : m || "The AI could not draw that.");
+    }
     setBusy(false);
   }
 
