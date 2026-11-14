@@ -98,7 +98,16 @@ export async function askJsonDetailed<T>(writers: Llm[], system: string, user: s
     // free Groq accounts reject big requests (token-per-minute limit), so ask them for a shorter answer
     const maxTokens = /groq\.com/.test(w.baseUrl) ? 3200 : 8000;
     try {
-      const text = await once(w, system, user, mine, maxTokens);
+      let text: string;
+      try {
+        text = await once(w, system, user, mine, maxTokens);
+      } catch (e1) {
+        // "high demand" (503) and "slow down" (429) usually pass in a few seconds: wait and try this writer once more
+        if (/^(503|429|500)/.test(e1 instanceof Error ? e1.message : "") && deadline - Date.now() > 18000) {
+          await new Promise((r) => setTimeout(r, 3000));
+          text = await once(w, system, user, Math.max(8000, mine - 3000), maxTokens);
+        } else throw e1;
+      }
       const clean = text.replace(/```(?:json)?/gi, "");
       const a = clean.indexOf("{");
       const b = clean.lastIndexOf("}");
@@ -110,7 +119,7 @@ export async function askJsonDetailed<T>(writers: Llm[], system: string, user: s
       errors.push(`${w.model} did not answer with a drawing.`);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      errors.push(/timeout|abort/i.test(m) ? `${w.model} took too long to answer.` : `${w.model} said: ${m.slice(0, 140)}`);
+      errors.push(/timeout|abort/i.test(m) ? `${w.model} took too long to answer.` : `${w.model} said: ${m.slice(0, 260)}`);
     }
   }
   return { data: null, error: errors.join(" Then ") };
