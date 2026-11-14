@@ -30,5 +30,10 @@ export default function DrawingPreview({ shapes, size = 360, animate = true, lab
     return () => cancelAnimationFrame(raf);
   }, [shapes, size, animate]);
 
-  return <canvas ref={ref} role="img" aria-label={label ?? "Drawing preview"} className="w-full rounded-xl border border-ink-line" style={{ maxWidth: size, aspectRatio: "4 / 3" }} />;
+  return (
+    <>
+      <style>{"@keyframes drawfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}"}</style>
+      <canvas ref={ref} role="img" aria-label={label ?? "Drawing preview"} className="w-full rounded-xl border border-ink-line" style={{ maxWidth: size, aspectRatio: "4 / 3", animation: animate ? "drawfloat 2.8s ease-in-out infinite" : undefined }} />
+    </>
+  );
 }

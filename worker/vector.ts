@@ -312,10 +312,87 @@ export function primitive(o: Record<string, unknown>, ar: number): Shape | null 
   };
 }
 
+
+// ------------------------------------------------------------------ cute building blocks: the writer says WHAT (a face, a blob, a limb, a sparkle), the engine paints it nicely
+export const CUTE = ["blob", "tube", "face", "sparkle"] as const;
+const darker = (c: string, t: number) => mix(c, "#1b1033", t);
+const lighter = (c: string, t: number) => mix(c, "#ffffff", t);
+const f1 = (n: number) => Math.round(n * 10) / 10;
+
+// a smooth curve through points (Catmull-Rom turned into cubic curves)
+function smooth(pts: [number, number][], closed: boolean): string {
+  const n = pts.length;
+  if (n < 2) return "";
+  const at = (i: number) => (closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
+  let d = `M${f1(pts[0][0])} ${f1(pts[0][1])}`;
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    d += ` C${f1(p1[0] + (p2[0] - p0[0]) / 6)} ${f1(p1[1] + (p2[1] - p0[1]) / 6)} ${f1(p2[0] - (p3[0] - p1[0]) / 6)} ${f1(p2[1] - (p3[1] - p1[1]) / 6)} ${f1(p2[0])} ${f1(p2[1])}`;
+  }
+  return closed ? d + " Z" : d;
+}
+const ptsOf = (v: unknown): [number, number][] =>
+  (Array.isArray(v) ? v : []).slice(0, 24).map((q) => (Array.isArray(q) ? ([num(q[0], -50, 150, 50), num(q[1], -50, 150, 50)] as [number, number]) : null)).filter(Boolean) as [number, number][];
+
+export function expandCute(list: Record<string, unknown>[]): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const r of list) {
+    const type = String(r.type);
+    if (type === "blob") {
+      const pts = ptsOf(r.pts);
+      if (pts.length >= 3) out.push({ ...r, type: "path", d: smooth(pts, true) });
+    } else if (type === "tube") {
+      const pts = ptsOf(r.pts);
+      if (pts.length < 2) continue;
+      const c = col(r.color, "#ff9f43"), w = num(r.w ?? r.strokeW, 0.5, 14, 5);
+      const d = smooth(pts, false);
+      out.push({ type: "path", d, fill: "none", stroke: col(r.outline, darker(c, 0.5)), strokeW: w + 1.8, opacity: num(r.opacity, 0, 1, 1) });
+      out.push({ type: "path", d, fill: "none", stroke: c, strokeW: w, opacity: num(r.opacity, 0, 1, 1) });
+      out.push({ type: "path", d, fill: "none", stroke: lighter(c, 0.45), strokeW: Math.max(0.3, w * 0.28), opacity: 0.55, feather: 0.6 });
+    } else if (type === "sparkle") {
+      const x = num(r.x, -50, 150, 50), y = num(r.y, -50, 150, 50), z = num(r.size ?? r.w, 1, 60, 8), c = col(r.color, "#fff3a8");
+      out.push({ type: "path", d: `M${f1(x)} ${f1(y - z)} Q${f1(x)} ${f1(y)} ${f1(x + z)} ${f1(y)} Q${f1(x)} ${f1(y)} ${f1(x)} ${f1(y + z)} Q${f1(x)} ${f1(y)} ${f1(x - z)} ${f1(y)} Q${f1(x)} ${f1(y)} ${f1(x)} ${f1(y - z)} Z`, color: c, color2: "#ffd36b", grad: "radial", glow: z * 0.9, glowColor: c, opacity: num(r.opacity, 0, 1, 0.95), polish: false });
+    } else if (type === "face") {
+      const x = num(r.x, -50, 150, 50), y = num(r.y, -50, 150, 50), z = num(r.size ?? r.w, 6, 90, 30);
+      const mood = String(r.mood ?? "happy").toLowerCase();
+      const ink = col(r.eye, "#2a1c45"), pink = col(r.blush, "#ff8fb0");
+      const ex = z * 0.25, ew = z * 0.15, eh = z * 0.2;
+      const closed = mood === "sleepy" || mood === "happy_closed" || mood === "joy";
+      for (const sd of [-1, 1]) {
+        const cx = x + sd * ex;
+        if (closed || (mood === "wink" && sd === -1)) {
+          out.push({ type: "path", d: `M${f1(cx - ew * 0.55)} ${f1(y + eh * 0.15)} Q${f1(cx)} ${f1(y - eh * 0.75)} ${f1(cx + ew * 0.55)} ${f1(y + eh * 0.15)}`, fill: "none", stroke: ink, strokeW: Math.max(0.6, z * 0.035) });
+        } else if (mood === "love") {
+          const hz = ew * 0.62;
+          out.push({ type: "path", d: `M${f1(cx)} ${f1(y + hz * 1.1)} C${f1(cx - hz * 2.2)} ${f1(y - hz * 0.2)} ${f1(cx - hz * 0.9)} ${f1(y - hz * 1.5)} ${f1(cx)} ${f1(y - hz * 0.4)} C${f1(cx + hz * 0.9)} ${f1(y - hz * 1.5)} ${f1(cx + hz * 2.2)} ${f1(y - hz * 0.2)} ${f1(cx)} ${f1(y + hz * 1.1)} Z`, color: "#ff4d79", color2: "#c2185b", grad: "v", polish: false });
+          out.push({ type: "ellipse", x: cx - hz * 0.55, y: y - hz * 0.55, w: hz * 0.5, h: hz * 0.4, color: "#ffffff", opacity: 0.85, rotate: -30 });
+        } else {
+          const bigger = mood === "surprised" ? 1.2 : 1;
+          out.push({ type: "ellipse", x: cx, y, w: ew * 2 * bigger, h: eh * 2 * bigger, color: ink, color2: "#4b3a7d", grad: "radial", opacity: 1 });
+          out.push({ type: "circle", x: cx - ew * 0.3, y: y - eh * 0.32, w: ew * 0.82, color: "#ffffff", opacity: 0.98 });
+          out.push({ type: "circle", x: cx + ew * 0.35, y: y + eh * 0.34, w: ew * 0.38, color: "#ffffff", opacity: 0.9 });
+          if (mood === "angry") out.push({ type: "path", d: `M${f1(cx - sd * ew * 1.3)} ${f1(y - eh * 1.5)} L${f1(cx + sd * ew * 1.1)} ${f1(y - eh * 0.95)}`, fill: "none", stroke: ink, strokeW: z * 0.04 });
+          if (mood === "sad") out.push({ type: "path", d: `M${f1(cx - sd * ew * 1.1)} ${f1(y - eh * 1.0)} L${f1(cx + sd * ew * 1.2)} ${f1(y - eh * 1.5)}`, fill: "none", stroke: ink, strokeW: z * 0.04 });
+        }
+      }
+      for (const sd of [-1, 1]) out.push({ type: "ellipse", x: x + sd * z * 0.4, y: y + z * 0.15, w: z * 0.16, h: z * 0.09, color: pink, opacity: 0.6, feather: 1.4 });
+      const my = y + z * 0.2, m = z * 0.075;
+      if (mood === "surprised") out.push({ type: "ellipse", x, y: my + m * 0.4, w: m * 1.6, h: m * 2, color: "#5a1a3a" });
+      else if (mood === "sad") out.push({ type: "path", d: `M${f1(x - m)} ${f1(my + m * 0.6)} Q${f1(x)} ${f1(my - m * 0.7)} ${f1(x + m)} ${f1(my + m * 0.6)}`, fill: "none", stroke: ink, strokeW: Math.max(0.5, z * 0.03) });
+      else if (mood === "happy" || mood === "joy" || mood === "wink" || mood === "love") {
+        out.push({ type: "path", d: `M${f1(x - m * 1.5)} ${f1(my)} Q${f1(x)} ${f1(my + m * 3.2)} ${f1(x + m * 1.5)} ${f1(my)} Z`, color: "#6b1736", color2: "#a82a55", grad: "v", stroke: ink, strokeW: Math.max(0.4, z * 0.025), polish: false });
+        out.push({ type: "ellipse", x, y: my + m * 1.35, w: m * 1.7, h: m * 0.9, color: "#ff7a9c", opacity: 0.95 });
+      } else out.push({ type: "path", d: `M${f1(x - m)} ${f1(my)} Q${f1(x - m * 0.5)} ${f1(my + m * 1.2)} ${f1(x)} ${f1(my)} Q${f1(x + m * 0.5)} ${f1(my + m * 1.2)} ${f1(x + m)} ${f1(my)}`, fill: "none", stroke: ink, strokeW: Math.max(0.5, z * 0.03) });
+    } else out.push(r);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ groups: the writer draws ANY thing (a car, a person, a house, a console) from shapes
 // in a 100x100 box; the engine places it, scales it, flips it and moves it. This is what makes every topic possible.
 export function group(o: Record<string, unknown>, ar: number, t: number): Shape[] {
-  const list = Array.isArray(o.shapes) ? o.shapes.slice(0, 150) : [];
+  const list = expandCute(Array.isArray(o.shapes) ? (o.shapes.slice(0, 150) as Record<string, unknown>[]) : []).slice(0, 500);
   const size = num(o.size ?? o.w, 4, 120, 24);
   const k = size / 100;
   const flip = o.flip === true ? -1 : 1;
@@ -344,13 +421,17 @@ export function group(o: Record<string, unknown>, ar: number, t: number): Shape[
       const x0b = Math.min(...all.map((q) => q[0])), x1b = Math.max(...all.map((q) => q[0])), y0b = Math.min(...all.map((q) => q[1])), y1b = Math.max(...all.map((q) => q[1]));
       const mx = (x0b + x1b) / 2, my = (y0b + y1b) / 2;
       const fillNone = r.noFill === true || r.fill === "none" || r.color === "none";
-      const strokeCol = r.stroke ? col(r.stroke, "#000000") : undefined;
+      const base0 = col(r.color, r.stroke ? col(r.stroke, "#cccccc") : "#cccccc");
+      const solid = !fillNone && num(r.opacity, 0, 1, 1) >= 0.85 && r.feather === undefined && r.polish !== false;
+      // polish: every solid shape gets a darker outline and a light-to-dark shade, so even plain colours look finished
+      const strokeCol = r.stroke ? col(r.stroke, "#000000") : solid ? darker(base0, 0.5) : undefined;
+      const polishGrad = solid && !r.color2 && !r.grad;
       out.push({
         type: "path", x: gx + (mx - 50) * k * flip, y: gy + (my - 50) * k, w: Math.max(0.01, (x1b - x0b) * k), h: Math.max(0.01, (y1b - y0b) * k),
         subs: subs0.map((q) => ({ pts: q.pts.map(([a, b]) => [(a - mx) * k * flip, (b - my) * k] as [number, number]), closed: q.closed })),
-        color: col(r.color, strokeCol ?? "#cccccc"), color2: r.color2 ? col(r.color2, "#cccccc") : undefined,
-        grad: r.grad === "radial" ? "radial" : r.grad === "v" || r.grad === "h" || r.grad === "d" ? (r.grad === "h" ? "h" : r.grad === "d" ? "d" : "v") : undefined,
-        stroke: strokeCol, strokeW: strokeCol ? num(r.strokeW ?? r.thick, 0.05, 12, 0.8) * k : undefined, feather: r.feather !== undefined ? num(r.feather, 0, 30, 0) * k : undefined,
+        color: polishGrad ? lighter(base0, 0.14) : col(r.color, strokeCol ?? "#cccccc"), color2: polishGrad ? darker(base0, 0.2) : r.color2 ? col(r.color2, "#cccccc") : undefined,
+        grad: polishGrad ? "d" : r.grad === "radial" ? "radial" : r.grad === "v" || r.grad === "h" || r.grad === "d" ? (r.grad === "h" ? "h" : r.grad === "d" ? "d" : "v") : undefined,
+        stroke: strokeCol, strokeW: strokeCol ? num(r.strokeW ?? r.thick, 0.05, 14, 0.9) * k : undefined, feather: r.feather !== undefined ? num(r.feather, 0, 30, 0) * k : undefined,
         noFill: fillNone || undefined, opacity: num(r.opacity, 0, 1, 1),
         glow: r.glow !== undefined ? num(r.glow, 0, 100, 0) * k : undefined, glowColor: r.glowColor ? col(r.glowColor, "#ffffff") : undefined,
         ck: `${String(r.d).length}:${String(r.d).slice(0, 40)}:${String(r.d).slice(-40)}|${k.toFixed(4)}|${flip}`,
