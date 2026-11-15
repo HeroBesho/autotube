@@ -42,9 +42,9 @@ export async function writersFor(userId: string): Promise<Llm[]> {
 }
 
 async function once(w: Llm, system: string, user: string, timeoutMs = 12000, maxTokens?: number): Promise<string> {
-  // Gemini "thinking" models can spend a minute reasoning before they answer; for drawing we ask them to think only a little
-  const quick = !!maxTokens && /generativelanguage|googleapis/.test(w.baseUrl);
-  const send = (withEffort: boolean) =>
+  // Gemini "thinking" models can spend a minute reasoning before they answer; for drawing we ask them to think as little as possible
+  const gemini = !!maxTokens && /generativelanguage|googleapis/.test(w.baseUrl);
+  const send = (effort: string | null) =>
     fetch(`${w.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${w.key}`, "Content-Type": "application/json" },
@@ -52,7 +52,7 @@ async function once(w: Llm, system: string, user: string, timeoutMs = 12000, max
         model: w.model,
         temperature: 0.8,
         ...(maxTokens ? { max_tokens: maxTokens } : {}),
-        ...(withEffort ? { reasoning_effort: "low" } : {}),
+        ...(effort ? { reasoning_effort: effort } : {}),
         messages: [
           { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
           { role: "user", content: user },
@@ -60,9 +60,13 @@ async function once(w: Llm, system: string, user: string, timeoutMs = 12000, max
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-  let res = await send(quick);
-  if (quick && res.status === 400) res = await send(false); // this model does not take that setting
-  if (!res.ok) throw new Error(`${res.status} ${(await res.text().catch(() => "")).slice(0, 160)}`);
+  // different Gemini models accept different settings: try the lowest thinking first, then the next, then none
+  let res: Response | null = null;
+  for (const effort of gemini ? ["minimal", "low", null] : [null]) {
+    res = await send(effort);
+    if (res.status !== 400) break;
+  }
+  if (!res || !res.ok) throw new Error(`${res?.status} ${(await res?.text().catch(() => "") ?? "").slice(0, 260)}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   return data.choices?.[0]?.message?.content ?? "";
 }
@@ -90,7 +94,8 @@ export async function askJsonDetailed<T>(writers: Llm[], system: string, user: s
   // one shared time budget for all writers, so the whole request ends before the server limit (60 s) cuts the connection
   const deadline = Date.now() + timeoutMs;
   for (let i = 0; i < writers.length; i++) {
-    const w = writers[i];
+    // "safeguard" models only check content for safety (and have tiny free limits): use a real writing model from the same account instead
+    const w = /safeguard/i.test(writers[i].model) && /groq\.com/.test(writers[i].baseUrl) ? { ...writers[i], model: "openai/gpt-oss-120b" } : writers[i];
     const left = deadline - Date.now();
     if (left < 5000) { errors.push("no time left to try the next AI"); break; }
     // keep ~12 s for the backup writer so a slow main writer cannot use up the whole wait
