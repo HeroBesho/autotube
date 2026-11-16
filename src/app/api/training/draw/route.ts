@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { askJsonDetailed, writersFor } from "@/lib/script-llm";
 import { DRAW_SYSTEM, cleanName, cleanShapes } from "@/lib/drawing";
+import { masterFor } from "../../../../../worker/masters";
 
 export const maxDuration = 60;
 const schema = z.object({ prompt: z.string().trim().min(2).max(300), fix: z.string().trim().max(300).optional(), previous: z.array(z.record(z.unknown())).max(140).optional() });
@@ -13,6 +14,9 @@ export async function POST(req: Request) {
   if ("error" in auth) return auth.error;
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Describe what to draw." }, { status: 400 });
+  // very common simple things (sun, moon, star, heart, cloud, fire, tree, rainbow) have a hand-finished version: instant and always good
+  const ready = !parsed.data.fix ? masterFor(parsed.data.prompt) : null;
+  if (ready) return NextResponse.json({ name: ready.name, shapes: cleanShapes(ready.shapes), ready: true });
   const writers = await writersFor(auth.profile.id);
   if (writers.length === 0) return NextResponse.json({ error: "Add a script writer key on the API keys tab first." }, { status: 400 });
   const { prompt, fix, previous } = parsed.data;

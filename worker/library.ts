@@ -1,3 +1,4 @@
+import { MASTERS } from "./masters";
 // Ready-drawn things, made of shapes in a 100x100 box. The writer can use them by name ({"type":"car","x":30,"y":75,"size":28})
 // and the person's saved drawings from the Training tab are added to the same list.
 type S = Record<string, unknown>;
@@ -28,8 +29,8 @@ export const KITS: Record<string, S[]> = {
   pizza: [p([[50, 94], [6, 22], [94, 22]], "#ffc66b", { color2: "#f0a030", grad: "v" }), r(50, 25, 88, 9, "#c77a1f", { radius: 4 }), c(38, 44, 12, "#e53935"), c(60, 40, 12, "#e53935"), c(50, 62, 11, "#e53935"), c(46, 30, 6, "#3fa34d"), c(66, 54, 6, "#3fa34d")],
 };
 
-export const KIT_NAMES = Object.keys(KITS);
+export const KIT_NAMES = [...new Set([...Object.keys(MASTERS), ...Object.keys(KITS)])];
 let userKits: Record<string, S[]> = {};
 export function setUserKits(k: Record<string, S[]>): void { userKits = k; }
 export const allKitNames = (): string[] => [...KIT_NAMES, ...Object.keys(userKits)];
-export const kitShapes = (name: string): S[] | undefined => userKits[name] ?? KITS[name];
+export const kitShapes = (name: string): S[] | undefined => userKits[name] ?? MASTERS[name] ?? KITS[name];

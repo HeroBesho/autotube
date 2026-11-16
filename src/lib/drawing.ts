@@ -47,7 +47,11 @@ export function cleanShapes(input: unknown): Record<string, unknown>[] {
       if (o.size !== undefined || o.w !== undefined) c.size = num(o.size ?? o.w, 0.5, 90, 10);
       if (type === "tube") c.w = num(o.w ?? o.strokeW, 0.3, 14, 5);
       if (typeof o.mood === "string") c.mood = o.mood.toLowerCase().replace(/[^a-z_]/g, "").slice(0, 14);
-      for (const k of ["color", "eye", "blush", "outline"]) if (colour(o[k])) c[k] = colour(o[k]);
+      for (const k of ["color", "color2", "eye", "blush", "outline", "stroke", "glowColor"]) if (colour(o[k])) c[k] = colour(o[k]);
+      if (o.grad === "v" || o.grad === "h" || o.grad === "d" || o.grad === "radial") c.grad = o.grad;
+      if (o.glow !== undefined) c.glow = num(o.glow, 0, 100, 0);
+      if (o.strokeW !== undefined) c.strokeW = num(o.strokeW, 0.05, 14, 0.9);
+      if (o.polish === false) c.polish = false;
       if (Array.isArray(o.pts)) c.pts = o.pts.slice(0, 24).filter((q) => Array.isArray(q) && q.length >= 2).map((q) => [num(q[0], -50, 150, 50), num(q[1], -50, 150, 50)]);
       if (o.opacity !== undefined) c.opacity = num(o.opacity, 0, 1, 1);
       if (o.feather !== undefined) c.feather = num(o.feather, 0, 30, 0);
