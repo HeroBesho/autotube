@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import DrawingPreview from "@/components/DrawingPreview";
 
-export type FixItem = { id: string; area: string; verdict: string; item_ref: string | null; prompt: string | null; note: string | null; status: string; user_email: string | null; created_at: string; payload: { shapes?: Record<string, unknown>[] } | null };
+export type FixItem = { id: string; area: string; verdict: string; item_ref: string | null; prompt: string | null; note: string | null; status: string; user_email: string | null; created_at: string; payload: { shapes?: Record<string, unknown>[]; image?: string; style?: string } | null };
 
 // The admin's list of everything people pressed Wrong on, to fix whenever there is time.
 export default function FixList({ items }: { items: FixItem[] }) {
@@ -35,6 +35,12 @@ export default function FixList({ items }: { items: FixItem[] }) {
             <li key={i.id} className={`rounded-xl border p-4 ${i.status === "fixed" ? "border-emerald-400/30 opacity-70" : "border-rose-400/30"}`}>
               <div className="flex flex-wrap items-start gap-4">
                 {i.payload?.shapes && i.payload.shapes.length > 0 && <div className="w-56 shrink-0"><DrawingPreview shapes={i.payload.shapes} size={224} animate={false} label="The drawing marked wrong" /></div>}
+                {typeof i.payload?.image === "string" && i.payload.image.startsWith("data:image/") && (
+                  <div className="w-56 shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={i.payload.image} alt="The painted picture marked wrong" className="w-full rounded-xl border border-ink-line" />
+                  </div>
+                )}
                 <div className="min-w-0 flex-1 text-sm">
                   <p className="font-semibold">{i.area === "training" ? "Drawing" : "Video"}{i.item_ref ? `: ${i.item_ref}` : ""}</p>
                   {i.prompt && <p className="mt-1 text-mist">Asked for: {i.prompt}</p>}

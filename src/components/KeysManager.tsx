@@ -16,15 +16,15 @@ import {
 } from "@/lib/providers";
 
 
-type Form = { key: string; baseUrl: string; model: string; voice: string };
+type Form = { key: string; baseUrl: string; model: string; voice: string; account: string };
 type Msg = { kind: "ok" | "error"; text: string };
 
 const blank = (kindId: string): Form => {
   const d = getKind(kindId)?.defaults ?? {};
-  return { key: "", baseUrl: d.baseUrl ?? "", model: d.model ?? "", voice: d.voice ?? "" };
+  return { key: "", baseUrl: d.baseUrl ?? "", model: d.model ?? "", voice: d.voice ?? "", account: "" };
 };
 
-const FIELD_LABEL: Record<Field, string> = { baseUrl: "Provider address (https://...)", model: "Model name", voice: "Voice name" };
+const FIELD_LABEL: Record<Field, string> = { baseUrl: "Provider address (https://...)", model: "Model name", voice: "Voice name", account: "Cloudflare Account ID (32 letters and numbers)" };
 
 export default function KeysManager({ status, youtubeFlag, redirectUri }: { status: SlotStatus; youtubeFlag?: string; redirectUri: string }) {
   const router = useRouter();
@@ -92,6 +92,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
         baseUrl: info.fields.includes("baseUrl") ? f.baseUrl.trim() : undefined,
         model: info.fields.includes("model") ? f.model.trim() : undefined,
         voice: info.fields.includes("voice") ? f.voice.trim() : undefined,
+        account: info.fields.includes("account") ? f.account.trim() : undefined,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -106,7 +107,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
     setBusy(slot);
     await fetch(`/api/keys?slot=${slot}`, { method: "DELETE" });
     setBusy(null);
-    setMsg(slot, "ok", slot === "youtube" ? "Channel disconnected." : "Removed. The free default will be used.");
+    setMsg(slot, "ok", slot === "youtube" ? "Channel disconnected." : slot === "art" ? "Removed." : "Removed. The free default will be used.");
     router.refresh();
   }
 
@@ -167,7 +168,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
               >
                 {saved
                   ? `Using ${savedName}${saved.last4 ? `, key ends in ${saved.last4}` : ""}`
-                  : slot === "script"
+                  : slot === "script" || slot === "art"
                   ? "Not set"
                   : "Using the free default"}
               </span>

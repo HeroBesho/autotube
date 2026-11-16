@@ -19,7 +19,7 @@ export async function getKeyStatus(userId: string): Promise<KeyStatus> {
   }
   for (const row of data ?? []) {
     const provider = row.provider as string;
-    if (provider === "script" || provider === "voice" || provider === "video") {
+    if (provider === "script" || provider === "voice" || provider === "video" || provider === "art") {
       const [kind, backup] = String(row.label ?? "").split("+");
       out[provider] = { kind: kind || null, last4: row.last4 as string | null, label: null, backup: backup || null };
     } else if (provider === "ytapp") {

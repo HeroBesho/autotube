@@ -15,6 +15,7 @@ const saveSchema = z.object({
   baseUrl: z.string().trim().max(300).optional(),
   model: z.string().trim().max(120).optional(),
   voice: z.string().trim().max(80).optional(),
+  account: z.string().trim().max(60).optional(),
 });
 
 // Save (or replace) the provider for one slot. The key is checked, encrypted, and never sent back to the browser.

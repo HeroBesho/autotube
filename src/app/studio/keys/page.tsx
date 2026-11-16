@@ -17,7 +17,7 @@ export default async function KeysPage({ searchParams }: { searchParams: { youtu
     <div className="max-w-3xl">
       <h1 className="font-display text-2xl font-bold tracking-tight">API keys</h1>
       <p className="mt-2 max-w-[60ch] text-sm text-mist">
-        Pick any provider for each of the three jobs. Free options are marked. Keys are checked when
+        Pick any provider for each job. Free options are marked. Keys are checked when
         you save them, stored encrypted, and are never shown again after saving.
       </p>
       <div className="mt-6">

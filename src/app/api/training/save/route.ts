@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanName, cleanShapes } from "@/lib/drawing";
+import { imagePath } from "@/lib/art-ai";
 
 const schema = z.object({ name: z.string().trim().min(1).max(40), prompt: z.string().trim().max(300).optional(), shapes: z.array(z.record(z.unknown())).min(3).max(140) });
 
@@ -28,6 +29,10 @@ export async function DELETE(req: Request) {
   if ("error" in auth) return auth.error;
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Bad id." }, { status: 400 });
-  await createAdminClient().from("drawings").delete().eq("id", id).eq("user_id", auth.profile.id);
+  const db = createAdminClient();
+  const { data: row } = await db.from("drawings").select("shapes").eq("id", id).eq("user_id", auth.profile.id).maybeSingle();
+  await db.from("drawings").delete().eq("id", id).eq("user_id", auth.profile.id);
+  const file = imagePath(row?.shapes, auth.profile.id);
+  if (file) await db.storage.from("characters").remove([file]).catch(() => undefined);
   return NextResponse.json({ ok: true });
 }

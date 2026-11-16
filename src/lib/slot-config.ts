@@ -1,6 +1,6 @@
 import { getKind, safeBaseUrl, type SlotConfig } from "@/lib/providers";
 
-export type ConfigInput = { kind: string; key?: string; baseUrl?: string; model?: string; voice?: string };
+export type ConfigInput = { kind: string; key?: string; baseUrl?: string; model?: string; voice?: string; account?: string };
 
 // Turns what the form sent into a clean, checked config. Returns an error message for the person when something is wrong.
 export function buildConfig(slot: string, input: ConfigInput): { cfg: SlotConfig } | { error: string } {
@@ -21,6 +21,11 @@ export function buildConfig(slot: string, input: ConfigInput): { cfg: SlotConfig
     const m = (info.fields.includes("model") ? input.model || info.defaults.model : info.defaults.model) ?? "";
     if (!/^[\w.\-:\/]{1,120}$/.test(m)) return { error: "Enter a valid model name." };
     cfg.model = m;
+  }
+  if (info.fields.includes("account")) {
+    const a = (input.account ?? "").trim();
+    if (!/^[a-f0-9]{32}$/i.test(a)) return { error: "The Account ID is the 32-character code of letters and numbers shown on the Cloudflare Workers AI page (under Get Account ID)." };
+    cfg.account = a.toLowerCase();
   }
   if (info.defaults.voice !== undefined || info.fields.includes("voice")) {
     const v = (info.fields.includes("voice") ? input.voice || info.defaults.voice : info.defaults.voice) ?? "";

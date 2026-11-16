@@ -19,7 +19,14 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Bad feedback." }, { status: 400 });
   const d = parsed.data;
-  const payload = d.payload === undefined ? null : JSON.parse(JSON.stringify(d.payload).slice(0, 60000) || "null");
+  // A payload that is too big is dropped instead of cut in the middle (a cut-off JSON text cannot be read back).
+  let payload: unknown = null;
+  try {
+    const text = d.payload === undefined ? "" : JSON.stringify(d.payload) ?? "";
+    if (text && text.length <= 60000) payload = JSON.parse(text);
+  } catch {
+    payload = null;
+  }
   const { error } = await createAdminClient().from("feedback").insert({
     user_id: auth.profile.id, user_email: auth.profile.email, area: d.area, verdict: d.verdict, item_ref: d.itemRef ?? null, prompt: d.prompt ?? null, note: d.note ?? null, payload,
   });

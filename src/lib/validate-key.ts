@@ -14,12 +14,22 @@ export async function validateKey(cfg: SlotConfig): Promise<string | null> {
       case "openai":
       case "custom-llm":
       case "openai-tts":
-      case "images-api": {
+      case "images-api":
+      case "art-api": {
         const base = safeBaseUrl(cfg.baseUrl ?? "");
         if (!base) return "Enter a valid https address for the provider.";
         const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${key}` } });
         // Some providers have no /models list, so only a clear "wrong key" answer counts as a failure.
         return r.status === 401 || r.status === 403 ? `${info.name} did not accept this key. Check that you copied all of it.` : null;
+      }
+      case "cloudflare": {
+        // Lists the AI models of that account: costs nothing, and fails clearly when the token or the Account ID is wrong.
+        const acc = cfg.account ?? "";
+        const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(acc)}/ai/models/search?per_page=1`, {
+          headers: { Authorization: `Bearer ${key}` },
+        });
+        if (r.status === 401 || r.status === 403) return "Cloudflare did not accept this token with that Account ID. Copy both again from the Workers AI page (Use REST API).";
+        return null;
       }
       case "elevenlabs": {
         const r = await fetch("https://api.elevenlabs.io/v1/user", { headers: { "xi-api-key": key } });

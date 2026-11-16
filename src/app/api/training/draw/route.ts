@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     const want = new Set(prompt.toLowerCase().split(/[^a-z]+/).filter((x) => x.length > 2));
     const best = (mine ?? [])
       .map((d) => ({ d, score: `${d.name} ${d.prompt ?? ""}`.toLowerCase().split(/[^a-z]+/).filter((x) => want.has(x)).length }))
-      .filter((x) => x.score > 0 && JSON.stringify(x.d.shapes).length < 5000)
+      .filter((x) => x.score > 0 && JSON.stringify(x.d.shapes).length < 5000 && (x.d.shapes as { type?: unknown }[] | null)?.[0]?.type !== "image")
       .sort((a, b) => b.score - a.score)[0];
     if (best) system += ` Example 3, a drawing this person approved (${best.d.name}); match its style and quality: ${JSON.stringify({ name: best.d.name, shapes: best.d.shapes })}`;
   } catch { /* examples are optional */ }

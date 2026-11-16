@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import DrawingPreview from "@/components/DrawingPreview";
 import FeedbackButtons from "@/components/FeedbackButtons";
 import { drawingToJpeg } from "@/lib/drawing-image";
+import ArtPainter from "@/components/ArtPainter";
 
 type Shapes = Record<string, unknown>[];
-export type SavedDrawing = { id: string; name: string; prompt: string | null; shapes: Shapes };
+export type SavedDrawing = { id: string; name: string; prompt: string | null; shapes: Shapes; imageUrl?: string };
 
-export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
+export default function TrainingBoard({ saved, artReady }: { saved: SavedDrawing[]; artReady: boolean }) {
   const router = useRouter();
+  const [mode, setMode] = useState<"art" | "shapes">("art");
   const [prompt, setPrompt] = useState("");
   const [fix, setFix] = useState("");
   const [busy, setBusy] = useState(false);
@@ -91,6 +93,14 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
 
   return (
     <div className="space-y-6">
+      <div role="group" aria-label="How to draw" className="flex flex-wrap gap-2">
+        <button onClick={() => setMode("art")} aria-pressed={mode === "art"} className={mode === "art" ? "btn-tally" : "btn-ghost"}>Paint real art (image AI)</button>
+        <button onClick={() => setMode("shapes")} aria-pressed={mode === "shapes"} className={mode === "shapes" ? "btn-tally" : "btn-ghost"}>Draw with shapes (text AI)</button>
+      </div>
+
+      {mode === "art" && <ArtPainter ready={artReady} />}
+
+      {mode === "shapes" && (
       <section className="panel p-6">
         <h2 className="font-display text-xl font-bold tracking-tight">Ask the AI to draw</h2>
         <p className="mt-1 max-w-[62ch] text-sm text-mist">Describe a thing and the AI draws it with smooth shapes. If it looks right, press Right and it is saved: the AI will use it in your videos whenever it fits. If it looks wrong, press Wrong and it goes to the fix list for the admin.</p>
@@ -124,6 +134,7 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
           </div>
         )}
       </section>
+      )}
 
       <section className="panel p-6">
         <h2 className="font-display text-xl font-bold tracking-tight">Your saved drawings ({saved.length})</h2>
@@ -134,7 +145,14 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
           <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {saved.map((d) => (
               <li key={d.id} className="rounded-xl border border-ink-line p-3">
-                <DrawingPreview shapes={d.shapes} size={260} animate={false} label={d.name} />
+                {d.imageUrl ? (
+                  <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-ink-line p-2" style={{ background: "repeating-conic-gradient(#2b2f40 0% 25%, #1d2030 0% 50%) 50% / 22px 22px" }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={d.imageUrl} alt={d.name} loading="lazy" className="max-h-full max-w-full object-contain" />
+                  </div>
+                ) : (
+                  <DrawingPreview shapes={d.shapes} size={260} animate={false} label={d.name} />
+                )}
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <span className="truncate text-sm font-semibold">{d.name}</span>
                   <button onClick={() => remove(d.id)} className="btn-ghost px-3 py-1 text-xs">Delete</button>

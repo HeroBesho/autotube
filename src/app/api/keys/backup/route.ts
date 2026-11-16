@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decrypt, encrypt } from "@/lib/crypto";
-import { SLOT_INFO, isKeySlot, type KeySlot, type SlotConfig } from "@/lib/providers";
+import { SLOT_INFO, isBackupSlot, type BackupSlot, type SlotConfig } from "@/lib/providers";
 import { buildConfig } from "@/lib/slot-config";
 import { validateKey } from "@/lib/validate-key";
 
@@ -16,7 +16,7 @@ const schema = z.object({
   voice: z.string().trim().max(80).optional(),
 });
 
-async function loadPrimary(userId: string, which: KeySlot): Promise<SlotConfig | null> {
+async function loadPrimary(userId: string, which: BackupSlot): Promise<SlotConfig | null> {
   const db = createAdminClient();
   const { data } = await db.from("api_keys").select("provider,ciphertext").eq("user_id", userId).in("provider", [which, "openai"]);
   const rows = data ?? [];
@@ -38,7 +38,7 @@ async function loadPrimary(userId: string, which: KeySlot): Promise<SlotConfig |
   return null;
 }
 
-async function store(userId: string, which: KeySlot, cfg: SlotConfig) {
+async function store(userId: string, which: BackupSlot, cfg: SlotConfig) {
   return createAdminClient()
     .from("api_keys")
     .upsert(
@@ -62,7 +62,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Check the details and try again." }, { status: 400 });
 
   const which = parsed.data.slot;
-  if (!isKeySlot(which)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
+  if (!isBackupSlot(which)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
   const primary = await loadPrimary(auth.profile.id, which);
   if (!primary) return NextResponse.json({ error: "Save your main script writer first." }, { status: 400 });
 
@@ -83,7 +83,7 @@ export async function DELETE(req: Request) {
   const auth = await requireUser();
   if ("error" in auth) return auth.error;
   const which = new URL(req.url).searchParams.get("slot") ?? "script";
-  if (!isKeySlot(which)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
+  if (!isBackupSlot(which)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
   const primary = await loadPrimary(auth.profile.id, which);
   if (primary?.backup) {
     delete primary.backup;

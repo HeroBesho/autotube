@@ -79,7 +79,7 @@ create trigger on_auth_user_created after insert on auth.users
 create table if not exists api_keys (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references profiles(id) on delete cascade,
-  provider    text not null check (provider in ('openai','fal','replicate','elevenlabs','youtube','script','voice','video','ytapp')),
+  provider    text not null check (provider in ('openai','fal','replicate','elevenlabs','youtube','script','voice','video','ytapp','art')),
   ciphertext  text not null,
   last4       text,
   label       text,                         -- e.g. YouTube channel name
@@ -641,3 +641,7 @@ alter table public.feedback enable row level security;
 drop policy if exists "feedback insert own" on public.feedback;
 create policy "feedback insert own" on public.feedback for insert with check (auth.uid() = user_id);
 create index if not exists feedback_status_idx on public.feedback (status, created_at desc);
+-- Update 15: the "Drawing AI" key slot used by the Training tab to paint real pictures. Safe to run again.
+alter table api_keys drop constraint if exists api_keys_provider_check;
+alter table api_keys add constraint api_keys_provider_check
+  check (provider in ('openai','fal','replicate','elevenlabs','youtube','script','voice','video','ytapp','art'));

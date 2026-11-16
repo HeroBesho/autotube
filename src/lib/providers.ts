@@ -1,9 +1,13 @@
-// The site has three "slots" the creator fills with any provider they like, plus the YouTube connection.
-export type Slot = "script" | "voice" | "video" | "youtube";
-export const KEY_SLOTS = ["script", "voice", "video"] as const;
+// The site has four "slots" the creator fills with any provider they like, plus the YouTube connection.
+export type Slot = "script" | "voice" | "video" | "art" | "youtube";
+export const KEY_SLOTS = ["script", "voice", "video", "art"] as const;
 export type KeySlot = (typeof KEY_SLOTS)[number];
+// Only these can have a backup provider (the drawing AI has none).
+export const BACKUP_SLOTS = ["script", "voice", "video"] as const;
+export type BackupSlot = (typeof BACKUP_SLOTS)[number];
+export const isBackupSlot = (v: string): v is BackupSlot => (BACKUP_SLOTS as readonly string[]).includes(v);
 
-export type Field = "baseUrl" | "model" | "voice";
+export type Field = "baseUrl" | "model" | "voice" | "account";
 
 export type SlotConfig = {
   kind: string;
@@ -11,6 +15,7 @@ export type SlotConfig = {
   baseUrl?: string;
   model?: string;
   voice?: string;
+  account?: string; // Cloudflare account id (drawing AI)
   backup?: SlotConfig; // script writer only: used when the main writer fails
 };
 
@@ -44,6 +49,11 @@ export const SLOT_INFO: Record<Slot, { title: string; desc: string; defaultKind?
     title: "3. Video clips",
     desc: "Makes the visuals for each scene. The first option is free, needs no key and always works. If your chosen provider fails, it is used automatically.",
     defaultKind: "motion",
+  },
+  art: {
+    title: "4. Drawing AI",
+    desc: "Paints real pictures (props, items, creatures, anything) for the Training tab, so your videos can use proper art. The free option makes about 170 pictures a day.",
+    defaultKind: "cloudflare",
   },
   youtube: { title: "YouTube", desc: "Publishes finished videos to your channel." },
 };
@@ -306,6 +316,41 @@ export const KINDS: KindInfo[] = [
     linkLabel: "Open Replicate tokens",
     placeholder: "r8_...",
     steps: ["Create an account at replicate.com and add billing.", "Open Account, then API tokens.", "Create a token and paste it here."],
+  },
+  // ---- drawing AI (Training tab)
+  {
+    id: "cloudflare",
+    slot: "art",
+    name: "Cloudflare FLUX",
+    free: true,
+    needsKey: true,
+    note: "The best free option. FLUX paints clean, colourful pictures of almost anything. About 170 free pictures a day, no card needed.",
+    fields: ["account"],
+    defaults: {},
+    link: "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
+    linkLabel: "Open Cloudflare Workers AI",
+    placeholder: "Your Workers AI API token",
+    steps: [
+      "Create a free account at cloudflare.com (an email and a password, no card).",
+      "Open the Workers AI page (the button below), then press Use REST API.",
+      "Press Create a Workers AI API Token, then Create API Token, then Copy API Token.",
+      "Copy the Account ID shown under Get Account ID on the same page.",
+      "Paste the Account ID and the token below and press Save key.",
+    ],
+  },
+  {
+    id: "art-api",
+    slot: "art",
+    name: "Any image API (OpenAI-style)",
+    free: false,
+    needsKey: true,
+    note: "OpenAI, Together AI or any provider with an /images/generations endpoint.",
+    fields: ["baseUrl", "model"],
+    defaults: { baseUrl: "https://api.together.xyz/v1", model: "black-forest-labs/FLUX.1-schnell-Free" },
+    link: "https://api.together.ai/settings/api-keys",
+    linkLabel: "Open Together AI keys",
+    placeholder: "Your API key",
+    steps: ["Get a key from your image provider.", "Check the provider address and the image model name below.", "Paste your key and save."],
   },
 ];
 
