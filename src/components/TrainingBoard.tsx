@@ -30,6 +30,7 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
 
   const friendly = (e: unknown) => {
     const m = e instanceof Error ? e.message : "";
+    if (/429|quota|rate.?limit|resource.?exhausted/i.test(m)) return "Your free AI quota is used up for the moment (Google limits how many requests a free key can make per minute and per day). Wait about a minute and press the button again, or switch the model on the API keys tab to gemini-2.5-flash-lite, which has a bigger free allowance.";
     return /failed to fetch|networkerror|load failed/i.test(m) ? "The connection dropped before the AI finished (it was too slow). Press Draw again, or pick a faster model on the API keys tab." : m || "The AI could not draw that.";
   };
 
@@ -62,7 +63,7 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
       setDraft({ name: data.name, shapes: data.shapes, prompt });
       setName(data.name);
       setFix("");
-      if (auto && !data.ready) await improveLoop(data.shapes, data.name, prompt, withFix ? 1 : 2);
+      if (auto && !data.ready) await improveLoop(data.shapes, data.name, prompt, 1);
       else if (data.ready) setNote("Ready-made, hand-finished drawing.");
     } catch (e) { setErr(friendly(e)); }
     setBusy(false);
@@ -99,7 +100,7 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
           <button onClick={() => draw()} disabled={busy} className="btn-tally">{busy ? "Drawing..." : "Draw it"}</button>
         </div>
         {err && <p role="alert" className="mt-2 text-sm text-rose-300">{err}</p>}
-        <label className="mt-2 flex items-center gap-2 text-sm text-mist"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Let the AI check its own drawing and improve it (slower, much better)</label>
+        <label className="mt-2 flex items-center gap-2 text-sm text-mist"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Let the AI check its own drawing and improve it once (uses one extra request of your free AI quota)</label>
         {note && <p role="status" className="mt-2 text-sm text-mist">{note}</p>}
 
         {draft && (
