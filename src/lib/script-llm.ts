@@ -73,7 +73,10 @@ export function parseLoose(text: string): Record<string, unknown> | null {
   return shapes.length ? { name: nm?.[1], shapes } : null;
 }
 
-async function once(w: Llm, system: string, user: string, timeoutMs = 12000, maxTokens?: number): Promise<string> {
+// Can this writer look at a picture? (Gemini, OpenAI, OpenRouter and the vision models can; most small Groq models cannot.)
+export const canSee = (w: Llm): boolean => /generativelanguage|googleapis|openai\.com|openrouter|anthropic/.test(w.baseUrl) || /vision|llama-4|scout|maverick|gpt-4o|gpt-4\.1|gemini|pixtral|qwen.*vl/i.test(w.model);
+
+async function once(w: Llm, system: string, user: string, timeoutMs = 12000, maxTokens?: number, image?: string): Promise<string> {
   // Gemini "thinking" models can spend a minute reasoning before they answer; for drawing we ask them to think as little as possible
   const gemini = !!maxTokens && /generativelanguage|googleapis/.test(w.baseUrl);
   const stream = !!maxTokens; // drawings are streamed, so an answer that is not finished in time can still be used
@@ -91,7 +94,7 @@ async function once(w: Llm, system: string, user: string, timeoutMs = 12000, max
         ...(stream ? { stream: true } : {}),
         messages: [
           { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
-          { role: "user", content: user },
+          { role: "user", content: image ? [{ type: "text", text: user }, { type: "image_url", image_url: { url: image } }] : user },
         ],
       }),
       signal: ctl.signal,
@@ -154,7 +157,7 @@ export async function askJson<T>(writers: Llm[], system: string, user: string): 
 }
 
 // Like askJson but with a longer wait and the real reason when every writer fails (used by the Training drawer).
-export async function askJsonDetailed<T>(writers: Llm[], system: string, user: string, timeoutMs = 50000): Promise<{ data: T | null; error: string }> {
+export async function askJsonDetailed<T>(writers: Llm[], system: string, user: string, timeoutMs = 50000, image?: string): Promise<{ data: T | null; error: string }> {
   const errors: string[] = [];
   // one shared time budget for all writers, so the whole request ends before the server limit (60 s) cuts the connection
   const deadline = Date.now() + timeoutMs;
@@ -170,12 +173,12 @@ export async function askJsonDetailed<T>(writers: Llm[], system: string, user: s
     try {
       let text: string;
       try {
-        text = await once(w, system, user, mine, maxTokens);
+        text = await once(w, system, user, mine, maxTokens, image);
       } catch (e1) {
         // "high demand" (503) and "slow down" (429) usually pass in a few seconds: wait and try this writer once more
         if (/^(503|429|500)/.test(e1 instanceof Error ? e1.message : "") && deadline - Date.now() > 18000) {
           await new Promise((r) => setTimeout(r, 3000));
-          text = await once(w, system, user, Math.max(8000, mine - 3000), maxTokens);
+          text = await once(w, system, user, Math.max(8000, mine - 3000), maxTokens, image);
         } else throw e1;
       }
       const parsed = parseLoose(text);

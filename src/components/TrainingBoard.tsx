@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import DrawingPreview from "@/components/DrawingPreview";
 import FeedbackButtons from "@/components/FeedbackButtons";
+import { drawingToJpeg } from "@/lib/drawing-image";
 
 type Shapes = Record<string, unknown>[];
 export type SavedDrawing = { id: string; name: string; prompt: string | null; shapes: Shapes };
@@ -17,20 +18,60 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
   const [draft, setDraft] = useState<{ name: string; shapes: Shapes; prompt: string } | null>(null);
   const [name, setName] = useState("");
 
+  const [auto, setAuto] = useState(true);
+  const [note, setNote] = useState("");
+
+  async function call(body: Record<string, unknown>) {
+    const res = await fetch("/api/training/draw", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? "The AI could not draw that.");
+    return data as { name: string; shapes: Shapes; ready?: boolean; critique?: string };
+  }
+
+  const friendly = (e: unknown) => {
+    const m = e instanceof Error ? e.message : "";
+    return /failed to fetch|networkerror|load failed/i.test(m) ? "The connection dropped before the AI finished (it was too slow). Press Draw again, or pick a faster model on the API keys tab." : m || "The AI could not draw that.";
+  };
+
+  // The AI looks at a picture of its own drawing, says what is wrong, and draws it again better.
+  async function improveLoop(start: Shapes, nm: string, text: string, rounds: number) {
+    let shapes = start;
+    for (let i = 1; i <= rounds; i++) {
+      setNote(`The AI is looking at its own drawing and improving it (round ${i} of ${rounds})...`);
+      try {
+        const img = drawingToJpeg(shapes);
+        if (!img) break;
+        const data = await call({ prompt: text, improve: true, image: img, previous: shapes });
+        if (data.shapes.length >= 3) {
+          shapes = data.shapes;
+          setDraft({ name: nm, shapes, prompt: text });
+          setNote(data.critique ? `Round ${i}: it noticed "${data.critique}" and fixed it.` : `Round ${i} done.`);
+        }
+      } catch (e) {
+        setNote(`Could not improve it further: ${friendly(e)}`);
+        return;
+      }
+    }
+  }
+
   async function draw(withFix = false) {
     if (prompt.trim().length < 2) return setErr("Describe what you want drawn.");
-    setBusy(true); setErr("");
+    setBusy(true); setErr(""); setNote("");
     try {
-      const res = await fetch("/api/training/draw", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, ...(withFix && draft ? { fix, previous: draft.shapes } : {}) }) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "The AI could not draw that.");
+      const data = await call({ prompt, ...(withFix && draft ? { fix, previous: draft.shapes } : {}) });
       setDraft({ name: data.name, shapes: data.shapes, prompt });
       setName(data.name);
       setFix("");
-    } catch (e) {
-      const m = e instanceof Error ? e.message : "";
-      setErr(/failed to fetch|networkerror|load failed/i.test(m) ? "The connection dropped before the AI finished (it was too slow). Press Draw again, or pick a faster model on the API keys tab." : m || "The AI could not draw that.");
-    }
+      if (auto && !data.ready) await improveLoop(data.shapes, data.name, prompt, withFix ? 1 : 2);
+      else if (data.ready) setNote("Ready-made, hand-finished drawing.");
+    } catch (e) { setErr(friendly(e)); }
+    setBusy(false);
+  }
+
+  async function improveNow() {
+    if (!draft) return;
+    setBusy(true); setErr("");
+    await improveLoop(draft.shapes, draft.name, draft.prompt, 1);
     setBusy(false);
   }
 
@@ -58,6 +99,8 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
           <button onClick={() => draw()} disabled={busy} className="btn-tally">{busy ? "Drawing..." : "Draw it"}</button>
         </div>
         {err && <p role="alert" className="mt-2 text-sm text-rose-300">{err}</p>}
+        <label className="mt-2 flex items-center gap-2 text-sm text-mist"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Let the AI check its own drawing and improve it (slower, much better)</label>
+        {note && <p role="status" className="mt-2 text-sm text-mist">{note}</p>}
 
         {draft && (
           <div className="mt-5 grid gap-5 md:grid-cols-[auto_1fr]">
@@ -68,6 +111,7 @@ export default function TrainingBoard({ saved }: { saved: SavedDrawing[] }) {
                 <input id="draw-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} className="field mt-1 w-full max-w-xs" />
               </div>
               <FeedbackButtons key={draft.shapes.length + draft.name + draft.prompt} area="training" itemRef={name || draft.name} prompt={draft.prompt} payload={{ shapes: draft.shapes }} rightLabel="Right, save it" onRight={keep} />
+              <button onClick={improveNow} disabled={busy} className="btn-ghost">Look again and improve it</button>
               <div>
                 <label htmlFor="draw-fix" className="text-sm text-mist">Almost? Ask for a change and the AI redraws it</label>
                 <div className="mt-1 flex flex-wrap gap-2">
