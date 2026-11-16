@@ -41,9 +41,44 @@ export async function writersFor(userId: string): Promise<Llm[]> {
   return out;
 }
 
+// Reads a model's answer even when it is slightly broken: trailing commas, one bad element, or an answer cut off in the middle.
+export function parseLoose(text: string): Record<string, unknown> | null {
+  const clean = text.replace(/```(?:json)?/gi, "");
+  const a = clean.indexOf("{");
+  const a2 = clean.indexOf("[");
+  const start = a >= 0 && (a2 < 0 || a < a2) ? a : a2;
+  if (start < 0) return null;
+  const body = clean.slice(start);
+  const tryParse = (t: string): unknown => { try { return JSON.parse(t.replace(/,\s*([}\]])/g, "$1")); } catch { return undefined; } };
+  const whole = tryParse(body.slice(0, body.lastIndexOf(body[0] === "{" ? "}" : "]") + 1));
+  if (whole && typeof whole === "object") return Array.isArray(whole) ? { shapes: whole } : (whole as Record<string, unknown>);
+  // salvage: pull out every complete {...} object inside the "shapes" list one by one
+  const si = body.search(/"shapes"\s*:\s*\[/);
+  const from = si >= 0 ? body.indexOf("[", si) + 1 : body[0] === "[" ? 1 : -1;
+  if (from < 1) return null;
+  const shapes: unknown[] = [];
+  let depth = 0, begin = -1, inStr = false, esc = false;
+  for (let i = from; i < body.length; i++) {
+    const c = body[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{") { if (depth++ === 0) begin = i; }
+    else if (c === "}" && depth > 0 && --depth === 0 && begin >= 0) {
+      const o = tryParse(body.slice(begin, i + 1));
+      if (o && typeof o === "object") shapes.push(o);
+      begin = -1;
+    } else if (c === "]" && depth === 0) break;
+  }
+  const nm = body.match(/"name"\s*:\s*"([^"]{1,40})"/);
+  return shapes.length ? { name: nm?.[1], shapes } : null;
+}
+
 async function once(w: Llm, system: string, user: string, timeoutMs = 12000, maxTokens?: number): Promise<string> {
   // Gemini "thinking" models can spend a minute reasoning before they answer; for drawing we ask them to think as little as possible
   const gemini = !!maxTokens && /generativelanguage|googleapis/.test(w.baseUrl);
+  const stream = !!maxTokens; // drawings are streamed, so an answer that is not finished in time can still be used
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   const send = (effort: string | null) =>
     fetch(`${w.baseUrl}/chat/completions`, {
       method: "POST",
@@ -53,22 +88,52 @@ async function once(w: Llm, system: string, user: string, timeoutMs = 12000, max
         temperature: 0.8,
         ...(maxTokens ? { max_tokens: maxTokens } : {}),
         ...(effort ? { reasoning_effort: effort } : {}),
+        ...(stream ? { stream: true } : {}),
         messages: [
           { role: "system", content: `${system}\nReply with one JSON object and nothing else.` },
           { role: "user", content: user },
         ],
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: ctl.signal,
     });
-  // different Gemini models accept different settings: try the lowest thinking first, then the next, then none
-  let res: Response | null = null;
-  for (const effort of gemini ? ["minimal", "low", null] : [null]) {
-    res = await send(effort);
-    if (res.status !== 400) break;
+  let acc = "";
+  try {
+    // different Gemini models accept different settings: try the lowest thinking first, then the next, then none
+    let res: Response | null = null;
+    for (const effort of gemini ? ["minimal", "low", null] : [null]) {
+      res = await send(effort);
+      if (res.status !== 400) break;
+    }
+    if (!res || !res.ok) throw new Error(`${res?.status} ${(await res?.text().catch(() => "") ?? "").slice(0, 260)}`);
+    if (!stream || !res.body) {
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      return data.choices?.[0]?.message?.content ?? "";
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        try { acc += (JSON.parse(payload) as { choices?: { delta?: { content?: string } }[] }).choices?.[0]?.delta?.content ?? ""; } catch { /* partial line */ }
+      }
+    }
+    return acc;
+  } catch (e) {
+    // out of time: use what has arrived so far if it holds a few finished shapes
+    if (stream && acc.length > 400 && (parseLoose(acc)?.shapes as unknown[] | undefined)?.length) return acc;
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res || !res.ok) throw new Error(`${res?.status} ${(await res?.text().catch(() => "") ?? "").slice(0, 260)}`);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return data.choices?.[0]?.message?.content ?? "";
 }
 
 // Tries the main writer, then the backup. Short timeouts keep this inside a serverless time limit.
@@ -113,14 +178,8 @@ export async function askJsonDetailed<T>(writers: Llm[], system: string, user: s
           text = await once(w, system, user, Math.max(8000, mine - 3000), maxTokens);
         } else throw e1;
       }
-      const clean = text.replace(/```(?:json)?/gi, "");
-      const a = clean.indexOf("{");
-      const b = clean.lastIndexOf("}");
-      const a2 = clean.indexOf("[");
-      const b2 = clean.lastIndexOf("]");
-      // some models answer with a bare list of shapes instead of {name, shapes}
-      if (a2 >= 0 && b2 > a2 && (a < 0 || a2 < a)) return { data: { shapes: JSON.parse(clean.slice(a2, b2 + 1)) } as T, error: "" };
-      if (a >= 0 && b > a) return { data: JSON.parse(clean.slice(a, b + 1)) as T, error: "" };
+      const parsed = parseLoose(text);
+      if (parsed) return { data: parsed as T, error: "" };
       errors.push(`${w.model} did not answer with a drawing.`);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
