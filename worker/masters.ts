@@ -99,11 +99,13 @@ export const MASTERS: Record<string, S[]> = { sun: sun(), star: star(), heart: h
 
 const WORDS: Record<string, string> = { sun: "sun", sunshine: "sun", sunny: "sun", star: "star", stars: "star", heart: "heart", hearts: "heart", love: "heart", cloud: "cloud", clouds: "cloud", moon: "moon", crescent: "moon", fire: "fire", flame: "fire", flames: "fire", campfire: "fire", tree: "tree", trees: "tree", rainbow: "rainbow" };
 
-// "a sun", "draw the moon", "star": a request that is just one of these things gets the hand-finished version
+// Any simple request for one of these things ("sun", "a big shining sun", "draw me a cute moon", "sun with rays") gets the hand-finished version.
+// Only a request that adds a character, an action or a second subject ("sun wearing sunglasses", "sun and moon") goes to the AI.
+const COMPLEX = new Set(["wearing", "holding", "riding", "playing", "next", "beside", "behind", "and", "plus", "eating", "sleeping", "dancing", "face", "character", "cartoon", "person", "girl", "boy", "cat", "dog", "house", "castle", "mountain", "sunglasses", "hat", "smiling", "smile", "happy", "sad"]);
 export function masterFor(prompt: string): { name: string; shapes: S[] } | null {
-  const w = prompt.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter((x) => x && !["a", "an", "the", "draw", "me", "please", "of", "cute", "big", "small", "little", "nice", "beautiful", "shiny", "yellow", "red", "pretty", "simple", "and"].includes(x));
-  if (w.length === 0 || w.length > 2) return null;
-  const hit = w.map((x) => WORDS[x]).filter(Boolean);
-  if (hit.length !== w.length || new Set(hit).size !== 1) return null;
+  const w = prompt.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  if (w.length === 0 || w.length > 7 || w.some((x) => COMPLEX.has(x))) return null;
+  const hit = [...new Set(w.map((x) => WORDS[x]).filter(Boolean))];
+  if (hit.length !== 1) return null;
   return { name: hit[0], shapes: MASTERS[hit[0]] };
 }
