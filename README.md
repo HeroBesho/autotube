@@ -99,3 +99,9 @@ Run `supabase/update-10-plans-credits.sql` once in the Supabase SQL editor, then
 - Captions: the spoken word pops and changes colour, lines bounce in, soft shadow.
 - Sound: 64 sound effects (`worker/audio.ts`) the AI chooses from, and 8 soft music tracks made by code; the Story form can pick one or let the AI choose.
 - Training tab: ask the AI to draw, preview with the same engine, Right saves it (used in videos by name), Wrong sends it to the admin Fix list. Library videos have Good video / Wrong buttons too.
+
+## Update 15 – paint real art with a Drawing AI
+- Run `supabase/update-15-art-slot.sql` once (lets the API keys tab save the new "4. Drawing AI" slot). It has already been applied to the live project.
+- API keys tab, slot 4 "Drawing AI": free Cloudflare Workers AI (FLUX.1-schnell, about 170 pictures a day, no card) with an Account ID + API token, or any OpenAI-style image API. The key is checked on save and stored encrypted like the others.
+- Training tab, "Paint real art": the image AI paints one subject on white, the browser cuts the background out (strength slider), and Right saves the cut-out picture to the `characters` bucket (`<user>/art/<id>.webp`) with a `drawings` row `[{"type":"image","path","w","h"}]`. Wrong goes to the admin Fix list with a thumbnail. The old shape drawer is still there as a second mode.
+- Videos: saved paintings are placed by name like any other drawing. The worker downloads only the paintings a video uses (`worker/kitimages.ts`, decoded by ffmpeg) and the drawing engine draws them as `bitmap` shapes (`worker/vector.ts`): scaled, mirrored, turned and faded without white halos.

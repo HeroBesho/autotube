@@ -34,3 +34,11 @@ let userKits: Record<string, S[]> = {};
 export function setUserKits(k: Record<string, S[]>): void { userKits = k; }
 export const allKitNames = (): string[] => [...KIT_NAMES, ...Object.keys(userKits)];
 export const kitShapes = (name: string): S[] | undefined => userKits[name] ?? MASTERS[name] ?? KITS[name];
+// The person's painted drawings (Training tab, "Paint real art"): a stored picture instead of shapes.
+export type ImageKit = { name: string; path: string; w: number; h: number };
+export const imageKits = (): ImageKit[] =>
+  Object.entries(userKits).flatMap(([name, shapes]) => {
+    const f = shapes[0] as { type?: unknown; path?: unknown; w?: unknown; h?: unknown } | undefined;
+    if (!f || f.type !== "image" || typeof f.path !== "string") return [];
+    return [{ name, path: f.path, w: Math.max(8, Math.min(2048, Math.round(Number(f.w)) || 512)), h: Math.max(8, Math.min(2048, Math.round(Number(f.h)) || 512)) }];
+  });

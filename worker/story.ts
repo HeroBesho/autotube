@@ -1,5 +1,6 @@
-import { BACKDROPS, EFFECTS, PIECES } from "./vector";
+import { BACKDROPS, EFFECTS, PIECES, clearBitmaps } from "./vector";
 import { allKitNames, setUserKits } from "./library";
+import { loadKitImages } from "./kitimages";
 import { MUSIC_NAMES, SFX_NAMES, makeMusic, makeSfxFile, musicMenu, sfxMenu } from "./audio";
 import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt } from "./codeart";
 import { SPRITE_NAMES } from "./sprites";
@@ -783,6 +784,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
   try {
     const cfg = await loadConfig(db, video.user_id);
     // The person's saved drawings (Training tab) join the ready-drawn library for this video.
+    clearBitmaps();
     try {
       const { data: dr } = await db.from("drawings").select("name,shapes").eq("user_id", video.user_id).limit(150);
       const kits: Record<string, Record<string, unknown>[]> = {};
@@ -875,6 +877,11 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       step = "rendering";
       await setStatus(db, video.id, "rendering");
       const scenes = plan.scenes;
+
+      // Painted drawings (Training tab) that the scenes place by name are loaded once, before any scene is drawn.
+      const usedKits = new Set<string>();
+      for (const sc of scenes) if (sc.art?.kind === "pixel") for (const ob of sc.art.objects) usedKits.add(String(ob.raw.type));
+      if (usedKits.size > 0) await loadKitImages(db, usedKits, dir);
 
       // Pictures (a limited number of free AI pictures, so long videos finish).
       const state = { ai: wide ? 45 : 14 };

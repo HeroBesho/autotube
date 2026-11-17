@@ -3,7 +3,9 @@
 // Everything is a list of shapes that is drawn for any moment in time, so the same art works as a still picture and as animation.
 
 export type Shape = {
-  type: "circle" | "rect" | "ellipse" | "tri" | "star" | "ring" | "ellring" | "line" | "poly" | "path";
+  type: "circle" | "rect" | "ellipse" | "tri" | "star" | "ring" | "ellring" | "line" | "poly" | "path" | "bitmap";
+  bmp?: string; // bitmap: the key of a painted picture that was registered with registerBitmap
+  flipX?: boolean; // bitmap: mirrored left to right
   x: number; // centre, percent of the width
   y: number; // centre, percent of the height
   w: number; // percent of the width (a circle's diameter)
@@ -412,6 +414,19 @@ export function group(o: Record<string, unknown>, ar: number, t: number): Shape[
   const out: Shape[] = [];
   for (const raw of list) {
     const r = raw as Record<string, unknown>;
+    if (r.type === "image") {
+      // a painted picture (Training tab, "Paint real art"): it fills the 100x100 box as far as its shape allows, centred like every other drawing
+      const key = typeof r.path === "string" ? r.path : "";
+      const bm = key ? BITMAPS.get(key) : undefined;
+      if (!bm) continue;
+      const m = Math.max(bm.w, bm.h);
+      out.push({
+        type: "bitmap", bmp: key, flipX: flip < 0 || undefined, x: gx, y: gy, w: Math.max(0.05, (bm.w / m) * 100 * k), h: Math.max(0.05, (bm.h / m) * 100 * k),
+        color: "#ffffff", opacity: num(r.opacity, 0, 1, 1), rotate: num(r.rotate, -360, 360, 0) * flip,
+        pulse: r.pulse !== undefined ? num(r.pulse, 0, 1, 0) : undefined, spin: r.spin !== undefined ? num(r.spin, -720, 720, 0) : undefined,
+      });
+      continue;
+    }
     const type = (PRIMITIVES as readonly string[]).includes(String(r.type)) ? String(r.type) : "";
     if (!type) continue;
     if (type === "path") {
@@ -651,6 +666,10 @@ export function drawShapes(buf: Uint8ClampedArray, w: number, h: number, shapes:
   for (const raw of shapes) {
     const s = apply(raw, t);
     if (!s || s.a <= 0.003) continue;
+    if (s.type === "bitmap") {
+      drawBitmap(buf, w, h, s, U);
+      continue;
+    }
     if (s.type === "path") {
       if (!s.subs?.length) continue;
       const patch = pathPatch(s, U);
@@ -803,6 +822,99 @@ function blend(buf: Uint8ClampedArray, p: number, r: number, g: number, b: numbe
   buf[p + 1] = (g * a + buf[p + 1] * da * (1 - a)) / oa;
   buf[p + 2] = (b * a + buf[p + 2] * da * (1 - a)) / oa;
   buf[p + 3] = oa * 255;
+}
+
+// ------------------------------------------------------------------ painted pictures
+// A picture made by the Drawing AI (see-through background already cut away). It is kept with premultiplied alpha and a chain of
+// half-size copies, so it stays clean when it is scaled, turned or mirrored, at any size, on every frame.
+type MipLevel = { w: number; h: number; d: Uint8ClampedArray };
+export type Bitmap = { w: number; h: number; levels: MipLevel[] };
+const BITMAPS = new Map<string, Bitmap>();
+
+export const hasBitmap = (key: string): boolean => BITMAPS.has(key);
+export const clearBitmaps = (): void => BITMAPS.clear();
+
+// `rgba` is straight (not premultiplied) 8-bit RGBA, w x h, as ffmpeg writes it.
+export function registerBitmap(key: string, w: number, h: number, rgba: Uint8Array | Uint8ClampedArray): boolean {
+  if (!(w >= 1 && h >= 1 && w <= 4096 && h <= 4096) || rgba.length < w * h * 4) return false;
+  const base = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h * 4; i += 4) {
+    const a = rgba[i + 3];
+    base[i] = (rgba[i] * a + 127) / 255;
+    base[i + 1] = (rgba[i + 1] * a + 127) / 255;
+    base[i + 2] = (rgba[i + 2] * a + 127) / 255;
+    base[i + 3] = a;
+  }
+  const levels: MipLevel[] = [{ w, h, d: base }];
+  while (levels.length < 7) {
+    const p = levels[levels.length - 1];
+    if (p.w <= 2 && p.h <= 2) break;
+    const nw = Math.max(1, p.w >> 1), nh = Math.max(1, p.h >> 1);
+    const d = new Uint8ClampedArray(nw * nh * 4);
+    for (let y = 0; y < nh; y++) {
+      const ya = Math.min(p.h - 1, y * 2), yb = Math.min(p.h - 1, y * 2 + 1);
+      for (let x = 0; x < nw; x++) {
+        const xa = Math.min(p.w - 1, x * 2), xb = Math.min(p.w - 1, x * 2 + 1);
+        const a = (ya * p.w + xa) * 4, b = (ya * p.w + xb) * 4, c = (yb * p.w + xa) * 4, e = (yb * p.w + xb) * 4, o = (y * nw + x) * 4;
+        d[o] = (p.d[a] + p.d[b] + p.d[c] + p.d[e] + 2) >> 2;
+        d[o + 1] = (p.d[a + 1] + p.d[b + 1] + p.d[c + 1] + p.d[e + 1] + 2) >> 2;
+        d[o + 2] = (p.d[a + 2] + p.d[b + 2] + p.d[c + 2] + p.d[e + 2] + 2) >> 2;
+        d[o + 3] = (p.d[a + 3] + p.d[b + 3] + p.d[c + 3] + p.d[e + 3] + 2) >> 2;
+      }
+    }
+    levels.push({ w: nw, h: nh, d });
+  }
+  // many drawings in one video are fine, but a runaway list must not fill the memory
+  if (BITMAPS.size >= 40) BITMAPS.delete(BITMAPS.keys().next().value as string);
+  BITMAPS.set(key, { w, h, levels });
+  return true;
+}
+
+function drawBitmap(buf: Uint8ClampedArray, w: number, h: number, s: Shape & { a: number }, U: number): void {
+  const bm = s.bmp ? BITMAPS.get(s.bmp) : undefined;
+  if (!bm) return;
+  const hw = (s.w * U) / 2, hh = ((s.h ?? s.w) * U) / 2;
+  if (hw < 0.5 || hh < 0.5) return;
+  const cx = s.x * U, cy = s.y * U;
+  const rad = ((s.rotate ?? 0) * Math.PI) / 180, cs = Math.cos(-rad), sn = Math.sin(-rad);
+  const reach = Math.hypot(hw, hh) + 2;
+  const x0 = Math.max(0, Math.floor(cx - reach)), x1 = Math.min(w - 1, Math.ceil(cx + reach));
+  const y0 = Math.max(0, Math.floor(cy - reach)), y1 = Math.min(h - 1, Math.ceil(cy + reach));
+  if (x1 < x0 || y1 < y0) return;
+  // the half-size copy that is still at least as sharp as the screen needs
+  const ratio = Math.max(bm.w / (2 * hw), bm.h / (2 * hh));
+  let li = 0;
+  while (li + 1 < bm.levels.length && ratio / 2 ** (li + 1) >= 1) li++;
+  const L = bm.levels[li], D = L.d, LW = L.w, LH = L.h;
+  const flip = s.flipX === true;
+  for (let y = y0; y <= y1; y++) {
+    const dy = y + 0.5 - cy;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x + 0.5 - cx;
+      const lx = dx * cs - dy * sn, ly = dx * sn + dy * cs;
+      if (lx < -hw - 1 || lx > hw + 1 || ly < -hh - 1 || ly > hh + 1) continue;
+      let u = (lx + hw) / (2 * hw);
+      if (flip) u = 1 - u;
+      const tx = u * LW - 0.5, ty = ((ly + hh) / (2 * hh)) * LH - 0.5;
+      const ix = Math.floor(tx), iy = Math.floor(ty), fx = tx - ix, fy = ty - iy;
+      let r = 0, g = 0, b = 0, a = 0;
+      // bilinear, with everything outside the picture counted as see-through (that softens the picture's own edge)
+      for (let j = 0; j < 2; j++) {
+        const yy = iy + j;
+        if (yy < 0 || yy >= LH) continue;
+        const wy = j ? fy : 1 - fy;
+        for (let i = 0; i < 2; i++) {
+          const xx = ix + i;
+          if (xx < 0 || xx >= LW) continue;
+          const wgt = wy * (i ? fx : 1 - fx);
+          const q = (yy * LW + xx) * 4;
+          r += D[q] * wgt; g += D[q + 1] * wgt; b += D[q + 2] * wgt; a += D[q + 3] * wgt;
+        }
+      }
+      if (a < 1) continue;
+      blend(buf, (y * w + x) * 4, (r * 255) / a, (g * 255) / a, (b * 255) / a, (a / 255) * s.a);
+    }
+  }
 }
 
 // A smooth vertical sky. Fast: one colour per row.
