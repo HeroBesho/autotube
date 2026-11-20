@@ -39,7 +39,7 @@ function Radio<T extends string | number>({ name, value, cur, set, children }: {
 type Saved = Partial<{
   format: "short" | "long"; durationSec: number; categories: string[]; bg: string; music: string; musicVolume: "low" | "medium" | "high"; sfx: boolean;
   captions: "highlight" | "plain" | "none"; transition: "cut" | "fade"; zoom: boolean; moveCharacter: boolean;
-  pictures: "ai" | "stock" | "mix" | "code" | "animated"; bgStyle: string; bgImage: string | null; viral: boolean;
+  pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn"; bgStyle: string; bgImage: string | null; viral: boolean;
 }>;
 
 export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
@@ -57,7 +57,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
   const [transition, setTransition] = useState<"cut" | "fade">(sv.transition ?? "cut");
   const [zoom, setZoom] = useState(sv.zoom !== false);
   const [moveCharacter, setMove] = useState(sv.moveCharacter !== false);
-  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated">(sv.pictures ?? "ai");
+  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated" | "drawn">(sv.pictures ?? "ai");
   const [bgStyle, setBgStyle] = useState<BgStyle>((sv.bgStyle as BgStyle) ?? "shapes");
   const [bgImage, setBgImage] = useState<string>(sv.bgImage && backgrounds.some((b) => b.id === sv.bgImage) ? sv.bgImage : "");
   const [viral, setViral] = useState(sv.viral !== false);
@@ -378,9 +378,14 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
             <Radio name="pic" value="code" cur={pictures} set={setPictures}>Pixel art + shapes</Radio>
             <Radio name="pic" value="stock" cur={pictures} set={setPictures}>Stock photos</Radio>
             <Radio name="pic" value="animated" cur={pictures} set={setPictures}>Animated pixel cartoon (full body)</Radio>
+            <Radio name="pic" value="drawn" cur={pictures} set={setPictures}>Fully drawn + real photos + character</Radio>
           </div>
           <p className="mt-1 text-xs text-mist">
-            {pictures === "animated"
+            {pictures === "drawn"
+              ? hasModel
+                ? "Every scene is drawn by the cloud worker with slight movement, about one scene in three is a real photo with a slow zoom, and your character (moving piece by piece) acts on top. Free."
+                : "Upload your full-body model, or a head and a chest, on the Character tab first."
+              : pictures === "animated"
               ? hasModel
                 ? "A fully animated pixel cartoon made by code: moving scenes, and your full-body character acts every emotion by itself. Free and never fails. Your background choice is not used in this mode."
                 : "Upload your full-body model on the Character tab first."

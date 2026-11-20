@@ -4,25 +4,31 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { layoutParts, flipImg, resizeImg, PART_KEYS, type Img, type PartImgs, type PartKey, type Place } from "./parts-layout";
 
 const run = promisify(execFile);
 
 export type RigInput = { shoulder?: [number, number]; hand?: [number, number]; neck?: [number, number]; armW?: number }; // fractions of the picture (0-1)
+// One moving arm (an arm, or an arm with its hand): a square picture centred on the shoulder, turned around its middle.
+export type Limb = { file: string; x: number; y: number; r: number; baseAngle: number; side: 1 | -1 };
 export type Rig = {
+  limbs?: Limb[]; // the arms of a character that was uploaded in separate parts (instead of `arm` and `shoulder`)
+  preview?: string; // a still of the whole assembled character, same canvas as the rig
+
   w: number; h: number; // the full picture
   body: string; head: string; arm: string | null; // png files, all the same size as the picture except head and arm (see canvas sizes)
   neck: { x: number; y: number; r: number }; // pivot of the head, in picture pixels, and the half size of the head canvas
   shoulder: { x: number; y: number; r: number; baseAngle: number; side: 1 | -1 } | null; // pivot of the arm; baseAngle = direction shoulder->hand, degrees clockwise from "right"
 };
 
-async function readRgba(path: string): Promise<{ w: number; h: number; px: Uint8Array }> {
+export async function readRgba(path: string): Promise<{ w: number; h: number; px: Uint8Array }> {
   const probe = await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", path]);
   const [w, h] = probe.stdout.trim().split("x").map(Number);
   const { stdout } = await run("ffmpeg", ["-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { encoding: "buffer", maxBuffer: 1 << 28 });
   return { w, h, px: new Uint8Array(stdout as unknown as Buffer) };
 }
 
-async function writePng(px: Uint8Array, w: number, h: number, out: string): Promise<void> {
+export async function writePng(px: Uint8Array, w: number, h: number, out: string): Promise<void> {
   const raw = out + ".raw";
   await writeFile(raw, px);
   await run("ffmpeg", ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${w}x${h}`, "-i", raw, out]);
@@ -149,4 +155,80 @@ export async function buildRig(modelPath: string, input: RigInput, dir: string, 
     files.arm = armFile;
   }
   return files;
+}
+
+
+// ------------------------------------------------------------------ a character uploaded as separate parts
+function compose(dst: Uint8Array, dw: number, dh: number, src: Img, p: Place, offX: number, offY: number): void {
+  const r = resizeImg(p.flip ? flipImg(src) : src, Math.max(1, Math.round(p.w)), Math.max(1, Math.round(p.h)));
+  const ox = Math.round(p.x + offX), oy = Math.round(p.y + offY);
+  for (let y = 0; y < r.h; y++) {
+    const Y = oy + y;
+    if (Y < 0 || Y >= dh) continue;
+    for (let x = 0; x < r.w; x++) {
+      const X = ox + x;
+      if (X < 0 || X >= dw) continue;
+      const s = (y * r.w + x) * 4, d = (Y * dw + X) * 4;
+      const sa = r.px[s + 3] / 255;
+      if (sa <= 0) continue;
+      const da = dst[d + 3] / 255, oa = sa + da * (1 - sa);
+      for (let c = 0; c < 3; c++) dst[d + c] = (r.px[s + c] * sa + dst[d + c] * da * (1 - sa)) / oa;
+      dst[d + 3] = oa * 255;
+    }
+  }
+}
+
+// Builds the puppet from the separate pieces (head, chest, arms, hands, legs). Where each piece goes comes from parts-layout (found in the
+// full picture when there is one). The head turns around the neck, every arm (with its hand) around its shoulder; the rest stays still.
+export async function buildPartsRig(files: Partial<Record<PartKey, string>>, modelFile: string | null, dir: string, tag: string): Promise<Rig> {
+  const parts: PartImgs = {};
+  for (const k of PART_KEYS) {
+    const f = files[k];
+    if (!f) continue;
+    try { const im = await readRgba(f); parts[k] = { w: im.w, h: im.h, px: im.px }; } catch { /* a piece that cannot be read is left out */ }
+  }
+  if (!parts.body && !parts.head) throw new Error("Upload at least the head and the chest.");
+  let model: Img | null = null;
+  if (modelFile) { try { const m = await readRgba(modelFile); model = { w: m.w, h: m.h, px: m.px }; } catch { model = null; } }
+  const L = layoutParts(parts, model);
+  const W = L.w, H = L.h;
+  const place = (k: PartKey) => L.places.find((p) => p.key === k);
+
+  // the still part: legs and chest, plus any hand that has no arm to belong to
+  const body = new Uint8Array(W * H * 4);
+  for (const k of ["legs", "body"] as const) { const p = place(k); if (p && parts[k]) compose(body, W, H, parts[k]!, p, 0, 0); }
+  const moving = new Set<PartKey>(L.shoulders.flatMap((s) => s.keys));
+  for (const k of ["hand_l", "hand_r"] as const) { const p = place(k); if (p && parts[k] && !moving.has(k)) compose(body, W, H, parts[k]!, p, 0, 0); }
+  const bodyFile = join(dir, `${tag}-body.png`);
+  await writePng(body, W, H, bodyFile);
+
+  // the head: a square picture centred on the neck, so turning the picture turns the head around the neck
+  const neck = L.neck ?? { x: W / 2, y: H * 0.2 };
+  const hp = place("head");
+  const reach = (p: Place, cx: number, cy: number) => Math.max(...[[p.x, p.y], [p.x + p.w, p.y], [p.x, p.y + p.h], [p.x + p.w, p.y + p.h]].map(([x, y]) => Math.hypot(x - cx, y - cy)));
+  const hr = hp ? Math.ceil(reach(hp, neck.x, neck.y)) + 4 : 2;
+  const headPx = new Uint8Array(hr * 2 * hr * 2 * 4);
+  if (hp && parts.head) compose(headPx, hr * 2, hr * 2, parts.head, hp, hr - neck.x, hr - neck.y);
+  const headFile = join(dir, `${tag}-head.png`);
+  await writePng(headPx, hr * 2, hr * 2, headFile);
+
+  const limbs: Limb[] = [];
+  for (let i = 0; i < L.shoulders.length; i++) {
+    const sh = L.shoulders[i];
+    const ps = sh.keys.map((k) => place(k)).filter((p): p is Place => Boolean(p));
+    const R = Math.ceil(Math.max(...ps.map((p) => reach(p, sh.x, sh.y)))) + 4;
+    const px = new Uint8Array(R * 2 * R * 2 * 4);
+    for (const k of sh.keys) { const p = place(k); if (p && parts[k]) compose(px, R * 2, R * 2, parts[k]!, p, R - sh.x, R - sh.y); }
+    const file = join(dir, `${tag}-limb${i}.png`);
+    await writePng(px, R * 2, R * 2, file);
+    limbs.push({ file, x: sh.x, y: sh.y, r: R, baseAngle: (Math.atan2(sh.tipY - sh.y, sh.tipX - sh.x) * 180) / Math.PI, side: sh.side });
+  }
+
+  // a still of everything in place (used for the character's size and as the picture when no full-body model was uploaded)
+  const all = new Uint8Array(W * H * 4);
+  for (const p of L.places) if (parts[p.key]) compose(all, W, H, parts[p.key]!, p, 0, 0);
+  const preview = join(dir, `${tag}-preview.png`);
+  await writePng(all, W, H, preview);
+
+  return { w: W, h: H, body: bodyFile, head: headFile, arm: null, neck: { x: neck.x, y: neck.y, r: hr }, shoulder: null, limbs, preview };
 }

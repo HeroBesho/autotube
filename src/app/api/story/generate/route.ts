@@ -23,9 +23,11 @@ export async function POST(req: Request) {
 
   const { count: modelCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("name", "__model");
   const { count: allCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id);
-  if (o.pictures === "animated") {
-    if (!modelCount) return NextResponse.json({ error: "Upload your full-body model on the Character tab first." }, { status: 400 });
-  } else if (!allCount || allCount - (modelCount ?? 0) <= 0) {
+  const { count: partCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).in("name", ["__part_head", "__part_body"]);
+  const { count: hiddenCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).like("name", "\\_\\_%");
+  if (o.pictures === "animated" || o.pictures === "drawn") {
+    if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Upload your full-body model, or at least a head and a chest, on the Character tab first." }, { status: 400 });
+  } else if (!allCount || allCount - (hiddenCount ?? 0) <= 0) {
     return NextResponse.json({ error: "Upload at least one emote on the Character tab first." }, { status: 400 });
   }
 

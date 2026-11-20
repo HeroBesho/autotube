@@ -5,7 +5,8 @@ import { MUSIC_NAMES, SFX_NAMES, makeMusic, makeSfxFile, musicMenu, sfxMenu } fr
 import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt } from "./codeart";
 import { SPRITE_NAMES } from "./sprites";
 import { ACTIONS, EMOTIONS, prepareAnimScene, type Action } from "./animate";
-import { buildRig, type Rig, type RigInput } from "./rig";
+import { buildRig, buildPartsRig, type Rig, type RigInput } from "./rig";
+import { PART_KEYS, type PartKey } from "./parts-layout";
 import { execFile } from "child_process";
 import { existsSync } from "fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "fs/promises";
@@ -150,13 +151,13 @@ const animHelp = () =>
   "The character's emotion is one of the emote names; choose the one that matches the exact feeling of the line, vary it, and never use one emotion more than twice in a row (a drawn emoji face pops up beside him showing it). Change the side now and then so the character walks to a new place. Never put text in the picture. " +
   'The character acts, he never just stands: give every scene an "action": "enter" (he pops in small and waves hello: use it in the first scene only), "wave" (waves his hand: greetings and the goodbye in the last scene), "point" (he points a finger at something in the picture; also give "point": {"x": 0-100, "y": 0-100} = where that thing is in the picture, for example the centre of the object you drew; use it whenever the line talks about something you drew), "present" (he shrinks and steps to the corner so the picture is big while he explains a topic; use it for 1 scene in 4), or "none". Mix them, and prefer point and present for explaining. ' + vectorHelp();
 
-const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated") =>
+const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "drawn" ? '"visual": "pixel"|"photo", "art": object (when visual is pixel, see the picture rules), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
-  (mode !== "code" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
-  (mode === "animated" ? "" : '"graphic": {"kind": "stat"|"bars"|"timeline"|"versus"|"list", "title": string (max 5 words), "items": [{"label": string, "value": string}]} (only when visual is graphic), ' +
+  (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
+  (mode === "animated" || mode === "drawn" ? "" : '"graphic": {"kind": "stat"|"bars"|"timeline"|"versus"|"list", "title": string (max 5 words), "items": [{"label": string, "value": string}]} (only when visual is graphic), ' +
     '"text": string (at most 6 words shown big, when visual is card), ') +
   '"sfx": a sound effect name from the library or "none"}';
 
@@ -178,12 +179,14 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     "Never include hateful, sexual, graphically violent or misleading content. " +
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
-    (mode === "animated"
+    (mode === "drawn"
+      ? `Every scene is a moving picture drawn by code, and about one scene in three shows a REAL photo behind the character instead (visual photo) when the line is about a real place, building, object, machine, animal or product that people recognise; never a photo of a person. The photo scenes still need a "search" and the drawn scenes need an "art". ${animHelp()} `
+      : mode === "animated"
       ? `Every scene is an animated picture. ${animHelp()} `
       : mode === "code"
       ? `Show a drawn picture (visual pixel or shapes) for about half of the scenes: it must clearly show the subject of the line. ${codeHelp()} `
       : `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. `) +
-    (mode === "animated" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
+    (mode === "animated" || mode === "drawn" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
     ` Sound effects library (pick the one that fits the moment, about one scene in two, never the same one twice in a row): ${sfxMenu()}.`;
   const avoid = history.length
     ? ` Videos this channel already made (never repeat these topics, characters, facts or close variations; choose something clearly different): ${history.slice(0, 70).join(" | ")}.`
@@ -319,7 +322,7 @@ async function normalizePicture(raw: string, dest: string, w: number, h: number)
 }
 
 // ------------------------------------------------------------------ pictures
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated"): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn"): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     const q = scene.search || scene.prompt || scene.text;
     // The person's chosen photo sources first (best quality first), then the free real-photo search, which needs no key and always runs last.
@@ -696,7 +699,7 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const side = o.moveCharacter ? scene.side : "right";
   const art = clearOfCharacter(scene.art && scene.art.kind === "pixel" ? scene.art : EMPTY_ART, side, long);
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig });
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: scene.visual === "photo" ? p.picture : null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) inputs.push("-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", img);
@@ -810,10 +813,13 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     const tone = TONES.find((t) => t.id === prefs.tone)?.name ?? TONES[0].name;
     let emoteQuery = emoteRows as { name: string; path: string; description?: string | null }[] | null;
     if (!emoteQuery) emoteQuery = ((await db.from("emotes").select("name,path").eq("user_id", video.user_id).order("created_at")).data ?? []) as { name: string; path: string }[];
-    const animated = o.pictures === "animated";
+    const animated = o.pictures === "animated" || o.pictures === "drawn";
     const modelRow = emoteQuery.find((e) => e.name === "__model");
-    const emotes = emoteQuery.filter((e) => e.name !== "__model");
-    if (animated && !modelRow) throw new ProviderError("Animated videos need your full-body character. Upload it on the Character tab.");
+    // a character uploaded in separate pieces (head, chest, arms, hands, legs) is stored as emotes named __part_<piece>
+    const partRows = emoteQuery.filter((e) => e.name.startsWith("__part_") && (PART_KEYS as readonly string[]).includes(e.name.slice(7)));
+    const hasParts = partRows.some((e) => e.name === "__part_head" || e.name === "__part_body");
+    const emotes = emoteQuery.filter((e) => e.name !== "__model" && !e.name.startsWith("__part_"));
+    if (animated && !modelRow && !hasParts) throw new ProviderError("Animated videos need your character. Upload the full body, or the separate pieces, on the Character tab.");
     if (!animated && emotes.length === 0) throw new ProviderError("You have no emotes. Upload some on the Character tab.");
     const tracks = (trackRows ?? []) as { id: string; name: string; path: string }[];
     const g = GEO[o.format];
@@ -886,7 +892,15 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       // Pictures (a limited number of free AI pictures, so long videos finish).
       const state = { ai: wide ? 45 : 14 };
       const pictures = await mapLimit(scenes, 2, async (s, i) => {
-        if (animated) return null;
+        if (animated) {
+          // "drawn" videos: a photo scene gets a real photo that fills the whole frame; the character is animated on top of it
+          if (o.pictures !== "drawn" || s.visual !== "photo") return null;
+          const buf = await fetchPicture(s, cfg, wide, state, "stock");
+          if (!buf) return null;
+          const raw = join(dir, `pic${i}.img`);
+          await writeFile(raw, buf);
+          return normalizePicture(raw, join(dir, `pic${i}.png`), g.W, g.H);
+        }
         if (s.art && (s.visual === "pixel" || s.visual === "shapes")) {
           try {
             const f = join(dir, `code${i}.png`);
@@ -915,14 +929,31 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
 
       step = "rendering";
       await setStatus(db, video.id, "rendering");
+      // A character made of separate pieces: assembled once, then every arm and the head move on their own.
+      let rig: Rig | null = null;
+      if (animated && hasParts) {
+        try {
+          const files: Partial<Record<PartKey, string>> = {};
+          for (const r of partRows) {
+            const key = r.name.slice(7) as PartKey;
+            const f = join(dir, `part-${key}.png`);
+            await download(db.storage.from("characters").getPublicUrl(r.path).data.publicUrl, f);
+            files[key] = f;
+          }
+          rig = await buildPartsRig(files, modelRow ? await emoteFor("") : null, dir, "prig");
+          if (!modelRow && rig.preview) emoteFile.set("__model", rig.preview);
+        } catch (e) {
+          console.log(`Character parts skipped: ${e instanceof Error ? e.message.slice(0, 160) : "error"}`);
+          if (!modelRow) throw new ProviderError("The character pieces could not be put together. Check the head and chest on the Character tab, or upload the full-body picture.");
+        }
+      }
       const prepared: Prepared[] = [];
       for (let i = 0; i < scenes.length; i++) {
         prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
       }
       const look = await prepareLook(db, video, o, g, dir);
       const rendered: { file: string; sec: number }[] = [];
-      let rig: Rig | null = null;
-      if (animated && prefs.rig?.neck) {
+      if (animated && !rig && modelRow && prefs.rig?.neck) {
         try {
           rig = await buildRig(await emoteFor(""), prefs.rig ?? {}, dir, "rig");
         } catch (e) {

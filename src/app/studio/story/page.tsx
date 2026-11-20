@@ -15,8 +15,8 @@ export default async function StoryPage() {
     getKeyStatus(profile.id),
     db.from("backgrounds").select("id,name,path").eq("user_id", profile.id).order("created_at"),
   ]);
-  const hasModel = (em.data ?? []).some((e) => e.name === "__model");
-  const emotes = (em.data ?? []).filter((e) => e.name !== "__model").map((e) => ({
+  const hasModel = (em.data ?? []).some((e) => e.name === "__model" || e.name === "__part_head" || e.name === "__part_body");
+  const emotes = (em.data ?? []).filter((e) => !e.name.startsWith("__")).map((e) => ({
     id: e.id as string,
     name: e.name as string,
     description: "",

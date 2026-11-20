@@ -17,19 +17,21 @@ export async function POST(req: Request) {
   const file = form?.get("image");
   if (!name || !(file instanceof File)) return NextResponse.json({ error: "Give the emote a name and an image." }, { status: 400 });
   const isModel = name === "__model";
+  const isPart = /^__part_(head|body|arm_l|arm_r|hand_l|hand_r|legs)$/.test(name);
+  if (name.startsWith("__") && !isModel && !isPart) return NextResponse.json({ error: "That name is reserved." }, { status: 400 });
   if (file.type !== "image/png" || file.size > (isModel ? MODEL_BYTES : MAX_BYTES)) return NextResponse.json({ error: `The ${isModel ? "model" : "emote"} must be a PNG under ${isModel ? 5 : 2} MB.` }, { status: 400 });
 
   const db = createAdminClient();
-  if (isModel) {
-    // only one model: the new one replaces the old
-    const { data: old } = await db.from("emotes").select("id,path").eq("user_id", auth.profile.id).eq("name", "__model");
+  if (isModel || isPart) {
+    // only one model and one of each part: the new one replaces the old
+    const { data: old } = await db.from("emotes").select("id,path").eq("user_id", auth.profile.id).eq("name", name);
     for (const o of (old ?? []) as { id: string; path: string }[]) {
       await db.storage.from("characters").remove([o.path]).catch(() => undefined);
       await db.from("emotes").delete().eq("id", o.id);
     }
   }
-  const { count } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id);
-  if ((count ?? 0) >= MAX_EMOTES) return NextResponse.json({ error: `You can keep up to ${MAX_EMOTES} emotes.` }, { status: 400 });
+  const { count } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).not("name", "like", "\\_\\_%");
+  if (!isModel && !isPart && (count ?? 0) >= MAX_EMOTES) return NextResponse.json({ error: `You can keep up to ${MAX_EMOTES} emotes.` }, { status: 400 });
 
   const path = `${auth.profile.id}/${randomUUID()}.png`;
   const up = await db.storage.from("characters").upload(path, Buffer.from(await file.arrayBuffer()), { contentType: "image/png" });

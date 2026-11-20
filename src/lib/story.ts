@@ -51,7 +51,7 @@ export const storyOptionsSchema = z.object({
   transition: z.enum(["cut", "fade"]).default("cut"),
   zoom: z.boolean().default(true),
   moveCharacter: z.boolean().default(true),
-  pictures: z.enum(["ai", "stock", "mix", "code", "animated"]).default("ai"),
+  pictures: z.enum(["ai", "stock", "mix", "code", "animated", "drawn"]).default("ai"),
   bgStyle: z.enum(["plain", "gradient", "dots", "shapes", "rays", "grid"]).default("shapes"),
   bgImage: z.string().uuid().nullable().default(null),
   viral: z.boolean().default(true),

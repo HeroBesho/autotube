@@ -105,3 +105,11 @@ Run `supabase/update-10-plans-credits.sql` once in the Supabase SQL editor, then
 - API keys tab, slot 4 "Drawing AI": free Cloudflare Workers AI (FLUX.1-schnell, about 170 pictures a day, no card) with an Account ID + API token, or any OpenAI-style image API. The key is checked on save and stored encrypted like the others.
 - Training tab, "Paint real art": the image AI paints one subject on white, the browser cuts the background out (strength slider), and Right saves the cut-out picture to the `characters` bucket (`<user>/art/<id>.webp`) with a `drawings` row `[{"type":"image","path","w","h"}]`. Wrong goes to the admin Fix list with a thumbnail. The old shape drawer is still there as a second mode.
 - Videos: saved paintings are placed by name like any other drawing. The worker downloads only the paintings a video uses (`worker/kitimages.ts`, decoded by ffmpeg) and the drawing engine draws them as `bitmap` shapes (`worker/vector.ts`): scaled, mirrored, turned and faded without white halos.
+
+## Update 16: build the character from separate pieces, and "Fully drawn" videos
+
+No SQL to run and nothing new to set up.
+
+- **Character tab, "Build the character from separate pieces"**: upload head, chest, left arm (shoulder), right arm, left hand, right hand and legs, each on its own, plus the whole character in the model box. White backgrounds are removed. With the whole picture present, every piece is found inside it and placed exactly there; without it the pieces are attached the way a body goes together. A live preview with a Wave button shows the result. Head and chest are the minimum.
+- In animated videos the head nods and turns, and each arm (with its hand) rotates around its own shoulder to wave and point.
+- **Story form, new picture mode "Fully drawn + real photos + character"**: every scene is drawn by the cloud worker with slight movement, about one scene in three is a real photo with a slow zoom (never people), and your character acts on top. Costs the same as other modes. Needs a model or at least a head and a chest.
