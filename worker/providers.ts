@@ -74,9 +74,9 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
   if (/safeguard|guard/i.test(cfg.model) && /groq\.com/.test(cfg.baseUrl)) cfg = { ...cfg, model: "llama-3.3-70b-versatile" };
   const cacheKey = `${cfg.baseUrl}|${cfg.model}`;
   const isGroq = /groq\.com/.test(cfg.baseUrl);
+  let cap = 8000;
 
   // Free providers are often busy for a minute or two, so busy answers are retried before giving up.
-  let cap = isGroq ? 4500 : 8000; // free Groq accounts count the answer size against a per-minute limit
   async function send(model: string): Promise<Response | null> {
     const body = JSON.stringify({
       model,
@@ -107,34 +107,54 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
     return res;
   }
 
-  const model = resolvedModel.get(cacheKey) ?? cfg.model;
-  let res = await send(model);
-  // Groq: "Request too large ... Limit 8000, Requested 9576". Ask for a shorter answer first, then try a model with a bigger limit.
-  if (res && res.status === 413) {
-    const msg = await res.clone().text().catch(() => "");
-    const m = /Limit (\d+), Requested (\d+)/.exec(msg);
-    if (m) {
-      const smaller = cap - (Number(m[2]) - Number(m[1])) - 300;
-      if (smaller >= 3500) {
-        cap = smaller;
-        console.log(`The request was too large for this plan, asking for a shorter answer (${cap} tokens).`);
-        res = await send(model);
-      }
-    }
-    if (res && res.status === 413) {
-      for (const alt of ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"]) {
-        if (alt === model) continue;
-        cap = 4000;
-        console.log(`Still too large, trying "${alt}".`);
-        const r2 = await send(alt);
-        if (r2 && r2.status !== 413 && r2.status !== 404 && r2.status !== 400) { resolvedModel.set(cacheKey, alt); res = r2; break; }
-      }
-    }
+  // Free Groq accounts allow only a few thousand tokens a minute per model. The models below have the biggest limits;
+  // the small ones (gpt-oss, 8b, ...) can never fit a whole script, so they go last.
+  const small = /gpt-oss|safeguard|guard|-8b|qwen3-32b|compound/i;
+  function candidates(): string[] {
+    const first = resolvedModel.get(cacheKey) ?? cfg.model;
+    if (!isGroq) return [first];
+    const big = ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.3-70b-versatile"];
+    return [...new Set(small.test(first) ? [...big, first] : [first, ...big, "openai/gpt-oss-120b"])];
   }
-  if (res && [404, 400].includes(res.status)) {
-    const alt = await pickModel(cfg, model);
+
+  // Sends the request; when a model refuses it (too large for the plan, not available), the next model is tried.
+  async function attempt(): Promise<Response | null> {
+    let firstFail: Response | null = null;
+    for (const model of candidates()) {
+      cap = 8000;
+      let res = await send(model);
+      if (res && res.status === 413) {
+        // Groq: "Request too large ... Limit 12000, Requested 13076": ask for a shorter answer if it still leaves room for a script
+        const msg = await res.clone().text().catch(() => "");
+        const m = /Limit (\d+), Requested (\d+)/.exec(msg);
+        const smaller = m ? cap - (Number(m[2]) - Number(m[1])) - 300 : 0;
+        if (smaller >= 5000) {
+          cap = smaller;
+          console.log(`The request is too large for "${model}" on this plan, asking for a shorter answer (${cap} tokens).`);
+          res = await send(model);
+        }
+      }
+      if (!res) continue;
+      if (res.ok) {
+        if (isGroq) resolvedModel.set(cacheKey, model);
+        return res;
+      }
+      if ([413, 404, 400, 403].includes(res.status) && candidates().length > 1) {
+        console.log(`"${model}" cannot be used here (${res.status}), trying the next model.`);
+        firstFail = firstFail ?? res;
+        continue;
+      }
+      return res;
+    }
+    return firstFail;
+  }
+
+  let res = await attempt();
+  if (res && !res.ok && [404, 400].includes(res.status)) {
+    const bad = resolvedModel.get(cacheKey) ?? cfg.model;
+    const alt = await pickModel(cfg, bad);
     if (alt) {
-      console.log(`Model "${model}" is not available, using "${alt}" instead.`);
+      console.log(`Model "${bad}" is not available, using "${alt}" instead.`);
       resolvedModel.set(cacheKey, alt);
       res = await send(alt);
     }
@@ -142,16 +162,16 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
   if (!res) throw new ProviderError("The script writer could not be reached. Try again later.");
 
   // An answer that cannot be read (cut off, or wrapped in extra text) is asked for again a couple of times.
-  for (let attempt = 0; ; attempt++) {
+  for (let attempt2 = 0; ; attempt2++) {
     await ok(res!, "The script writer");
-    const data = (await res!.json()) as { choices?: { message?: { content?: string } }[] };
+    const data = (await res!.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
     const text = data.choices?.[0]?.message?.content ?? "";
     try {
       return extractJson<T>(text);
     } catch (e) {
-      console.log(`Unreadable answer from the script writer: ${text.slice(0, 200).replace(/\s+/g, " ")}`);
-      if (attempt >= 2) throw e;
-      res = await send(resolvedModel.get(cacheKey) ?? model);
+      console.log(`Unreadable answer from the script writer (${data.choices?.[0]?.finish_reason ?? "?"}): ${text.slice(0, 200).replace(/\s+/g, " ")}`);
+      if (attempt2 >= 2) throw e;
+      res = await attempt();
       if (!res) throw new ProviderError("The script writer could not be reached. Try again later.");
     }
   }
