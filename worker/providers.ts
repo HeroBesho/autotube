@@ -70,14 +70,17 @@ export async function chatJson<T>(cfg: LlmCfg, system: string, user: string, tem
 }
 
 async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperature: number, waits: number[]): Promise<T> {
+  // "safeguard"/"guard" models only check content for safety and have tiny limits (2000 tokens a minute): never write scripts with them
+  if (/safeguard|guard/i.test(cfg.model) && /groq\.com/.test(cfg.baseUrl)) cfg = { ...cfg, model: "openai/gpt-oss-120b" };
   const cacheKey = `${cfg.baseUrl}|${cfg.model}`;
+  const isGroq = /groq\.com/.test(cfg.baseUrl);
 
   // Free providers are often busy for a minute or two, so busy answers are retried before giving up.
   async function send(model: string): Promise<Response | null> {
     const body = JSON.stringify({
       model,
       temperature,
-      max_tokens: 8000,
+      max_tokens: isGroq ? 4500 : 8000, // free Groq accounts count the answer size against a per-minute limit
       messages: [
         { role: "system", content: `${system}\nReply with one JSON object and nothing else. Do not use markdown.` },
         { role: "user", content: user },
@@ -105,7 +108,7 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
 
   const model = resolvedModel.get(cacheKey) ?? cfg.model;
   let res = await send(model);
-  if (res && (res.status === 404 || res.status === 400)) {
+  if (res && [404, 400, 413].includes(res.status)) {
     const alt = await pickModel(cfg, model);
     if (alt) {
       console.log(`Model "${model}" is not available, using "${alt}" instead.`);
