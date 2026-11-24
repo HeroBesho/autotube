@@ -71,16 +71,17 @@ export async function chatJson<T>(cfg: LlmCfg, system: string, user: string, tem
 
 async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperature: number, waits: number[]): Promise<T> {
   // "safeguard"/"guard" models only check content for safety and have tiny limits (2000 tokens a minute): never write scripts with them
-  if (/safeguard|guard/i.test(cfg.model) && /groq\.com/.test(cfg.baseUrl)) cfg = { ...cfg, model: "openai/gpt-oss-120b" };
+  if (/safeguard|guard/i.test(cfg.model) && /groq\.com/.test(cfg.baseUrl)) cfg = { ...cfg, model: "llama-3.3-70b-versatile" };
   const cacheKey = `${cfg.baseUrl}|${cfg.model}`;
   const isGroq = /groq\.com/.test(cfg.baseUrl);
 
   // Free providers are often busy for a minute or two, so busy answers are retried before giving up.
+  let cap = isGroq ? 4500 : 8000; // free Groq accounts count the answer size against a per-minute limit
   async function send(model: string): Promise<Response | null> {
     const body = JSON.stringify({
       model,
       temperature,
-      max_tokens: isGroq ? 4500 : 8000, // free Groq accounts count the answer size against a per-minute limit
+      max_tokens: cap,
       messages: [
         { role: "system", content: `${system}\nReply with one JSON object and nothing else. Do not use markdown.` },
         { role: "user", content: user },
@@ -108,7 +109,29 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
 
   const model = resolvedModel.get(cacheKey) ?? cfg.model;
   let res = await send(model);
-  if (res && [404, 400, 413].includes(res.status)) {
+  // Groq: "Request too large ... Limit 8000, Requested 9576". Ask for a shorter answer first, then try a model with a bigger limit.
+  if (res && res.status === 413) {
+    const msg = await res.clone().text().catch(() => "");
+    const m = /Limit (\d+), Requested (\d+)/.exec(msg);
+    if (m) {
+      const smaller = cap - (Number(m[2]) - Number(m[1])) - 300;
+      if (smaller >= 3500) {
+        cap = smaller;
+        console.log(`The request was too large for this plan, asking for a shorter answer (${cap} tokens).`);
+        res = await send(model);
+      }
+    }
+    if (res && res.status === 413) {
+      for (const alt of ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"]) {
+        if (alt === model) continue;
+        cap = 4000;
+        console.log(`Still too large, trying "${alt}".`);
+        const r2 = await send(alt);
+        if (r2 && r2.status !== 413 && r2.status !== 404 && r2.status !== 400) { resolvedModel.set(cacheKey, alt); res = r2; break; }
+      }
+    }
+  }
+  if (res && [404, 400].includes(res.status)) {
     const alt = await pickModel(cfg, model);
     if (alt) {
       console.log(`Model "${model}" is not available, using "${alt}" instead.`);
