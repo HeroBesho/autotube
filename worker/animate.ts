@@ -132,7 +132,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const gw = g.long ? 112 : 72;
   const gh = Math.round((gw * g.H) / g.W);
   const cell = g.W / gw;
-  const fps = 12.5;
+  const fps = 30;
   const frames = Math.max(2, Math.ceil(sec * fps) + 1);
   const em = emotionByName(emotion);
   const rig = act.rig ?? null;
@@ -223,15 +223,21 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const shakeLen = emotion === "shocked" ? 0.5 : emotion === "laughing" || emotion === "excited" ? 99 : 1.6;
   const shakeX = shakeAmp ? `${shakeAmp}*sin(t*55)*max(0,1-t/${shakeLen})` : "0";
   const shakeY = shakeAmp ? `${shakeAmp}*cos(t*47)*max(0,1-t/${shakeLen})` : "0";
+  const N = Math.max(2, Math.ceil(sec * 30) + 1);
+  const zoomOut = i % 2 === 1, driftDir = i % 3 === 0 ? 1 : -1;
   const chain = (b: number, px: number, fr: number, f: number, m: number, base: string) => {
     const L = `a${i}`;
     const filters = [
       ...(act.photo
-        ? // a real photo: it drifts slowly closer and is a little darker so the caption and the character stand out
-          [`[${m + (rig ? limbs.length + 2 : 1)}:v]fps=25,scale=w='trunc(${g.W}*(1+0.07*t/${sec.toFixed(2)})/2)*2':h='trunc(${g.H}*(1+0.07*t/${sec.toFixed(2)})/2)*2':eval=frame,crop=${g.W}:${g.H},eq=brightness=-0.05,format=rgba[${L}bg]`]
+        ? // a picture behind the character: one slow, eased camera move (zoom + drift) made from a double-size copy so it never jitters
+          [
+            `[${m + (rig ? limbs.length + 2 : 1)}:v]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgb24,` +
+              `zoompan=z='${zoomOut ? "1.11-0.11" : "1+0.11"}*(on/${N})*(on/${N})*(3-2*on/${N})':x='iw/2-iw/zoom/2+${driftDir}*(on/${N}-0.5)*iw*0.035':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30,` +
+              `eq=brightness=-0.04:saturation=1.05,format=rgba[${L}bg]`,
+          ]
         : [
-            `[${b}:v]fps=25,scale=${g.W}:${g.H}:flags=${smooth ? "bilinear" : "neighbor"},format=rgba[${L}b]`,
-            `[${px}:v]fps=25,format=rgba,${SMOOTH_SPRITES(g.W, g.H)},format=rgba[${L}p]`,
+            `[${b}:v]fps=30,scale=${g.W}:${g.H}:flags=${smooth ? "bilinear" : "neighbor"},format=rgba[${L}b]`,
+            `[${px}:v]fps=30,format=rgba,${SMOOTH_SPRITES(g.W, g.H)},format=rgba[${L}p]`,
             `[${L}b][${L}p]overlay=0:0:eval=frame:shortest=0[${L}bg]`,
           ]),
       ...(rig
@@ -249,11 +255,13 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
         `scale=w='trunc(${a0}*${G}*(${em.sx})/2)*2':h='trunc(${b0}*${G}*(${em.sy})/2)*2':eval=frame,crop=${cwP}:${chP}:(iw-ow)/2:ih-oh,` +
         `rotate=a='(${em.rot})*PI/180':ow=${cwP}:oh=${chP}:c=none` + (S === "1" ? "" : `,scale=w='max(2,trunc(${cwP}*${S}/2)*2)':h='max(2,trunc(${chP}*${S}/2)*2)':eval=frame`) + `[${L}ch]`,
       `[${L}bg][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}o]`,
-      `[${f}:v]fps=25,scale=${g.W}:${g.H}:flags=neighbor,format=rgba[${L}fx]`,
-      ...(hasFront ? [`[${fr}:v]fps=25,scale=${g.W}:${g.H}:flags=bilinear,format=rgba[${L}fr]`, `[${L}o][${L}fr]overlay=0:0:eval=frame[${L}o2]`] : []),
+      `[${f}:v]fps=30,scale=${g.W}:${g.H}:flags=neighbor,format=rgba[${L}fx]`,
+      ...(hasFront ? [`[${fr}:v]fps=30,scale=${g.W}:${g.H}:flags=bilinear,format=rgba[${L}fr]`, `[${L}o][${L}fr]overlay=0:0:eval=frame[${L}o2]`] : []),
       `[${hasFront ? L + "o2" : L + "o"}][${L}fx]overlay=0:0:eval=frame[${L}z]`,
-      // slow camera push-in and a shake on big feelings
-      `[${L}z]scale=w='trunc(${g.W}*(1.03+0.05*t/${sec.toFixed(2)})/2)*2':h='trunc(${g.H}*(1.03+0.05*t/${sec.toFixed(2)})/2)*2':eval=frame,crop=${g.W}:${g.H}:'(iw-ow)/2+${shakeX}':'(ih-oh)/2+${shakeY}'[${base}]`,
+      // a shake on big feelings only (whole-pixel steps are fine at this size); no per-frame zoom, which rounds to whole pixels and jitters
+      shakeAmp
+        ? `[${L}z]pad=${g.W + 40}:${g.H + 40}:20:20:color=black,crop=${g.W}:${g.H}:'20+${shakeX}':'20+${shakeY}'[${base}]`
+        : `[${L}z]null[${base}]`,
     ];
     return { filters, out: `[${base}]` };
   };

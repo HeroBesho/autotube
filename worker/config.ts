@@ -1,6 +1,7 @@
 import { decrypt } from "../src/lib/crypto";
 import { getKind, type SlotConfig } from "../src/lib/providers";
 import type { Db } from "./pipeline";
+import type { ArtCfg } from "./artpaint";
 
 export type LlmCfg = { baseUrl: string; model: string; key: string; backup?: LlmCfg };
 export type VoiceCfg =
@@ -25,6 +26,7 @@ export type Resolved = {
   video: VideoCfg;
   voices: VoiceCfg[]; // main voice, then its backup
   videos: VideoCfg[]; // main visuals, then their backup
+  art?: ArtCfg; // the Drawing AI: paints the pictures of "drawn" videos
   youtube?: string;
   google?: { clientId: string; clientSecret: string };
 };
@@ -120,5 +122,12 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
     google = { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET };
   }
 
-  return { script, voice, video, voices, videos, youtube: raw.youtube, google };
+  let art: ArtCfg | undefined;
+  const ac = parse(raw.art);
+  if (ac?.key) {
+    if (ac.kind === "cloudflare" && ac.account && /^[a-f0-9]{32}$/i.test(ac.account)) art = { kind: "cloudflare", account: ac.account.toLowerCase(), key: ac.key };
+    else if (ac.kind === "art-api" && ac.baseUrl && ac.model) art = { kind: "api", baseUrl: ac.baseUrl.replace(/\/+$/, ""), model: ac.model, key: ac.key };
+  }
+
+  return { script, voice, video, voices, videos, art, youtube: raw.youtube, google };
 }

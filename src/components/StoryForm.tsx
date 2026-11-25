@@ -383,7 +383,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           <p className="mt-1 text-xs text-mist">
             {pictures === "drawn"
               ? hasModel
-                ? "Every scene is drawn by the cloud worker with slight movement, about one scene in three is a real photo with a slow zoom, and your character (moving piece by piece) acts on top. Free."
+                ? "Every scene is a painted picture (made by your free Drawing AI from Cloudflare, or a free picture service if you have not set it up) with a slow, smooth camera move. About one scene in three is a real photo, and your character moves on top. Free."
                 : "Upload your full-body model, or a head and a chest, on the Character tab first."
               : pictures === "animated"
               ? hasModel

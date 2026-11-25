@@ -17,6 +17,7 @@ import {
   ProviderError, apiImage, chatJson, edgeVoice, freeImage, hordeImage, pexelsPhotoUrl, pixabayPhotoUrl, unsplashPhotoUrl, webPhotoUrl, safetyCheck,
   youtubeAccessToken, youtubeThumbnailFile, youtubeUpload,
 } from "./providers";
+import { paintArt } from "./artpaint";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, setStatus, type Db } from "./pipeline";
 import { TONES, languageFor } from "../src/lib/languages";
@@ -153,7 +154,7 @@ const animHelp = () =>
 
 const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "drawn" ? '"visual": "pixel"|"photo", "art": object (when visual is pixel, see the picture rules), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "drawn" ? '"visual": "ai"|"photo", "prompt": string (when visual is ai: the painting to make, see the picture rules), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
   (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
@@ -180,7 +181,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
     (mode === "drawn"
-      ? `Every scene is a moving picture drawn by code, and about one scene in three shows a REAL photo behind the character instead (visual photo) when the line is about a real place, building, object, machine, animal or product that people recognise; never a photo of a person. The photo scenes still need a "search" and the drawn scenes need an "art". ${animHelp()} `
+      ? `Every scene has a picture behind the character. About one scene in three shows a REAL photo (visual photo, with a "search") when the line is about a real place, building, object, machine, animal or product that people recognise; never a photo of a person. All other scenes are visual ai: a beautiful painted illustration, and the "prompt" must describe exactly what to paint: the specific subject, setting, colours and mood (for example "a glowing green electric hybrid car driving along a sunny European coastal road, mountains behind, golden light"). Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture) or "none". Vary the emotion to match each line and never use one emotion more than twice in a row. `
       : mode === "animated"
       ? `Every scene is an animated picture. ${animHelp()} `
       : mode === "code"
@@ -311,9 +312,9 @@ export async function directEmotes(cfg: Resolved, scenes: Scene[], emotes: Emote
 }
 
 // Turns whatever the picture source returned into a clean PNG of the exact size needed. A broken, blank or tiny picture is rejected.
-async function normalizePicture(raw: string, dest: string, w: number, h: number): Promise<string | null> {
+async function normalizePicture(raw: string, dest: string, w: number, h: number, sharpen = false): Promise<string | null> {
   try {
-    await run("ffmpeg", ["-y", "-i", raw, "-vf", `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},format=rgb24`, "-frames:v", "1", dest]);
+    await run("ffmpeg", ["-y", "-i", raw, "-vf", `scale=${w}:${h}:flags=lanczos:force_original_aspect_ratio=increase,crop=${w}:${h}${sharpen ? ",unsharp=5:5:0.7:5:5:0.0" : ""},format=rgb24`, "-frames:v", "1", dest]);
     const { size } = await stat(dest);
     return size > 8000 ? dest : null; // a flat or empty picture compresses to almost nothing
   } catch {
@@ -322,7 +323,7 @@ async function normalizePicture(raw: string, dest: string, w: number, h: number)
 }
 
 // ------------------------------------------------------------------ pictures
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn"): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     const q = scene.search || scene.prompt || scene.text;
     // The person's chosen photo sources first (best quality first), then the free real-photo search, which needs no key and always runs last.
@@ -349,7 +350,16 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
     state.ai--;
     const prompt = scene.prompt || scene.search || scene.text;
     if (!prompt) return null;
-    const style = "colorful detailed illustration, clean composition, no text, no watermark";
+    const style = drawnStyle
+      ? "beautiful flat vector cartoon illustration, bold clean shapes, rich vibrant colours, soft gradients, cohesive children's-book art style, vertical composition, the main subject in the upper two thirds with open space at the bottom, no text, no letters, no watermark, no people"
+      : "colorful detailed illustration, clean composition, no text, no watermark";
+    if (cfg.art) {
+      try {
+        return await paintArt(cfg.art, `${prompt}, ${style}`);
+      } catch (e) {
+        console.log(`The Drawing AI could not paint a scene: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+      }
+    }
     const main = cfg.videos.find((v) => v.kind === "horde" || v.kind === "imageapi" || v.kind === "images");
     try {
       if (main?.kind === "horde") return await hordeImage(`${prompt}, ${style}`, wide);
@@ -668,8 +678,8 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
   chain.push(`[${audioIdx}:a]adelay=200:all=1,apad=whole_dur=${sec.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo[a]`);
 
   await run("ffmpeg", [
-    "-y", ...inputs, "-filter_complex", chain.join(";"), "-map", "[v]", "-map", "[a]", "-t", sec.toFixed(2), "-r", "25",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", long ? "26" : "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k", out,
+    "-y", ...inputs, "-filter_complex", chain.join(";"), "-map", "[v]", "-map", "[a]", "-t", sec.toFixed(2), "-r", "30",
+    "-c:v", "libx264", "-preset", "faster", "-crf", long ? "22" : "18", "-profile:v", "high", "-movflags", "+faststart", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k", out,
   ], { maxBuffer: 1 << 26 });
   return { file: out, sec };
 }
@@ -699,10 +709,10 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const side = o.moveCharacter ? scene.side : "right";
   const art = clearOfCharacter(scene.art && scene.art.kind === "pixel" ? scene.art : EMPTY_ART, side, long);
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: scene.visual === "photo" ? p.picture : null });
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
-  for (const img of a.images) inputs.push("-loop", "1", "-framerate", "25", "-t", sec.toFixed(2), "-i", img);
+  for (const img of a.images) inputs.push("-loop", "1", "-framerate", "30", "-t", sec.toFixed(2), "-i", img);
   const built = a.chain(0, 1, 2, 3, 4, `m${i}`);
   const chain = [...built.filters];
   let cur = built.out;
@@ -718,8 +728,8 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   inputs.push("-i", p.voice);
   chain.push(`[${4 + a.images.length}:a]adelay=200:all=1,apad=whole_dur=${sec.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo[a]`);
   await run("ffmpeg", [
-    "-y", ...inputs, "-filter_complex", chain.join(";"), "-map", "[v]", "-map", "[a]", "-t", sec.toFixed(2), "-r", "25",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", long ? "26" : "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k", out,
+    "-y", ...inputs, "-filter_complex", chain.join(";"), "-map", "[v]", "-map", "[a]", "-t", sec.toFixed(2), "-r", "30",
+    "-c:v", "libx264", "-preset", "faster", "-crf", long ? "22" : "18", "-profile:v", "high", "-movflags", "+faststart", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k", out,
   ], { maxBuffer: 1 << 26 });
   await Promise.all(a.raws.map((r) => rm(r.path, { force: true })));
   return { file: out, sec };
@@ -894,12 +904,16 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const pictures = await mapLimit(scenes, 2, async (s, i) => {
         if (animated) {
           // "drawn" videos: a photo scene gets a real photo that fills the whole frame; the character is animated on top of it
-          if (o.pictures !== "drawn" || s.visual !== "photo") return null;
-          const buf = await fetchPicture(s, cfg, wide, state, "stock");
+          if (o.pictures !== "drawn") return null;
+          // painted scenes (the Drawing AI) and real photos both fall back to the other kind when one is not available
+          const first = s.visual === "photo" ? "stock" : "ai";
+          let buf = await fetchPicture(s, cfg, wide, state, first, true);
+          if (!buf) buf = await fetchPicture({ ...s, prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
           if (!buf) return null;
           const raw = join(dir, `pic${i}.img`);
           await writeFile(raw, buf);
-          return normalizePicture(raw, join(dir, `pic${i}.png`), g.W, g.H);
+          // double size, so the slow camera move is sampled smoothly
+          return normalizePicture(raw, join(dir, `pic${i}.png`), g.W * 2, g.H * 2, true);
         }
         if (s.art && (s.visual === "pixel" || s.visual === "shapes")) {
           try {

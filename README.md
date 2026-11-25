@@ -113,3 +113,11 @@ No SQL to run and nothing new to set up.
 - **Character tab, "Build the character from separate pieces"**: upload head, chest, left arm (shoulder), right arm, left hand, right hand and legs, each on its own, plus the whole character in the model box. White backgrounds are removed. With the whole picture present, every piece is found inside it and placed exactly there; without it the pieces are attached the way a body goes together. A live preview with a Wave button shows the result. Head and chest are the minimum.
 - In animated videos the head nods and turns, and each arm (with its hand) rotates around its own shoulder to wave and point.
 - **Story form, new picture mode "Fully drawn + real photos + character"**: every scene is drawn by the cloud worker with slight movement, about one scene in three is a real photo with a slow zoom (never people), and your character acts on top. Costs the same as other modes. Needs a model or at least a head and a chest.
+
+## Update 17: smooth, good-looking "Fully drawn" videos
+
+- **Every scene is a real painted picture** in "Fully drawn" videos. If you saved the Drawing AI (Cloudflare) on the API keys tab, the worker paints each scene with it in one consistent style; without it, the free picture service paints them. About one scene in three stays a real photo. No more scenes built from a few coloured shapes.
+- **Smooth camera:** each scene has one slow, eased zoom and drift, made from a double-size copy of the picture so it never jitters. The old whole-frame zoom (rounded to whole pixels every frame) is gone.
+- **30 frames per second everywhere**, including the character's face popup and the sparkles (they were drawn only 12.5 times a second, which looked choppy).
+- **Better quality:** encoded at 30 fps with higher quality settings (CRF 18 for Shorts), smooth Lanczos scaling and a little sharpening on the painted pictures.
+- The script writer now describes what to paint for each scene instead of listing coloured shapes.
