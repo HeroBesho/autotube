@@ -147,3 +147,39 @@ export async function paint(cfg: ArtConfig, prompt: string): Promise<Painted> {
 }
 
 export const toDataUrl = (p: Painted): string => `data:${p.mime};base64,${p.bytes.toString("base64")}`;
+
+// Edits a picture of the character (FLUX.2 on Cloudflare takes a reference picture): same character, new face.
+export async function editImage(cfg: ArtConfig, prompt: string, ref: Buffer, width: number, height: number): Promise<Painted> {
+  if (cfg.kind !== "cloudflare") throw new ArtError("Making faces needs the Cloudflare Drawing AI (free). Add it on the API keys tab.", 400);
+  const url = `https://api.cloudflare.com/client/v4/accounts/${cfg.account}/ai/run/@cf/black-forest-labs/flux-2-klein-9b`;
+  let last: ArtError | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const form = new FormData();
+    form.append("prompt", prompt.slice(0, 1800));
+    form.append("input_image_0", new Blob([new Uint8Array(ref)], { type: "image/png" }), "ref.png");
+    form.append("width", String(width));
+    form.append("height", String(height));
+    let res: Response;
+    try {
+      res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${cfg.key}` }, body: form, signal: AbortSignal.timeout(50000) });
+    } catch {
+      last = new ArtError("Cloudflare took too long to answer. Press the button again.", 504);
+      continue;
+    }
+    const type = res.headers.get("content-type") ?? "";
+    if (res.ok && type.startsWith("image/")) {
+      const bytes = Buffer.from(await res.arrayBuffer());
+      return { bytes, mime: sniff(bytes) || type.split(";")[0] };
+    }
+    const body = (await res.json().catch(() => null)) as { success?: boolean; result?: { image?: string } | null; errors?: unknown[] } | null;
+    const b64 = body?.result?.image;
+    if (res.ok && body?.success !== false && typeof b64 === "string" && b64.length > 100) {
+      const bytes = Buffer.from(b64.replace(/^data:[^,]+,/, ""), "base64");
+      return { bytes, mime: sniff(bytes) || "image/png" };
+    }
+    last = cloudflareProblem(res.status, body);
+    if (res.status >= 500 || last.status === 429) await sleep(1500);
+    else break;
+  }
+  throw last ?? new ArtError("Cloudflare could not make that face.");
+}

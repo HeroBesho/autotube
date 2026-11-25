@@ -13,6 +13,7 @@ export type RigInput = { shoulder?: [number, number]; hand?: [number, number]; n
 export type Limb = { file: string; x: number; y: number; r: number; baseAngle: number; side: 1 | -1 };
 export type Rig = {
   limbs?: Limb[]; // the arms of a character that was uploaded in separate parts (instead of `arm` and `shoulder`)
+  faceHeads?: Record<string, string>; // a head picture for each feeling (same canvas as `head`): the face changes with the emotion
   preview?: string; // a still of the whole assembled character, same canvas as the rig
 
   w: number; h: number; // the full picture
@@ -180,7 +181,7 @@ function compose(dst: Uint8Array, dw: number, dh: number, src: Img, p: Place, of
 
 // Builds the puppet from the separate pieces (head, chest, arms, hands, legs). Where each piece goes comes from parts-layout (found in the
 // full picture when there is one). The head turns around the neck, every arm (with its hand) around its shoulder; the rest stays still.
-export async function buildPartsRig(files: Partial<Record<PartKey, string>>, modelFile: string | null, dir: string, tag: string): Promise<Rig> {
+export async function buildPartsRig(files: Partial<Record<PartKey, string>>, modelFile: string | null, dir: string, tag: string, faces: Record<string, string> = {}): Promise<Rig> {
   const parts: PartImgs = {};
   for (const k of PART_KEYS) {
     const f = files[k];
@@ -212,6 +213,21 @@ export async function buildPartsRig(files: Partial<Record<PartKey, string>>, mod
   const headFile = join(dir, `${tag}-head.png`);
   await writePng(headPx, hr * 2, hr * 2, headFile);
 
+  // one head per feeling: each saved face is fitted into the same place as the normal head, so only the face changes
+  const faceHeads: Record<string, string> = {};
+  if (hp) {
+    for (const [emotion, file] of Object.entries(faces)) {
+      try {
+        const im = await readRgba(file);
+        const px = new Uint8Array(hr * 2 * hr * 2 * 4);
+        compose(px, hr * 2, hr * 2, { w: im.w, h: im.h, px: im.px }, hp, hr - neck.x, hr - neck.y);
+        const out = join(dir, `${tag}-face-${emotion}.png`);
+        await writePng(px, hr * 2, hr * 2, out);
+        faceHeads[emotion] = out;
+      } catch { /* a face that cannot be read is skipped */ }
+    }
+  }
+
   const limbs: Limb[] = [];
   for (let i = 0; i < L.shoulders.length; i++) {
     const sh = L.shoulders[i];
@@ -230,5 +246,5 @@ export async function buildPartsRig(files: Partial<Record<PartKey, string>>, mod
   const preview = join(dir, `${tag}-preview.png`);
   await writePng(all, W, H, preview);
 
-  return { w: W, h: H, body: bodyFile, head: headFile, arm: null, neck: { x: neck.x, y: neck.y, r: hr }, shoulder: null, limbs, preview };
+  return { w: W, h: H, body: bodyFile, head: headFile, arm: null, neck: { x: neck.x, y: neck.y, r: hr }, shoulder: null, limbs, preview, faceHeads };
 }

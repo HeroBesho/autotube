@@ -290,6 +290,6 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       { path: bgPath, w: smooth ? vw : gw, h: smooth ? vh : gh }, { path: pxPath, w: gw, h: gh },
       { path: frPath, w: hasFront ? vw : 16, h: hasFront ? vh : 16 }, { path: fxPath, w: gw, h: gh },
     ],
-    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), rig.head] : [modelPath]), ...(act.photo ? [act.photo] : [])], fps, chain,
+    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : [])], fps, chain,
   };
 }

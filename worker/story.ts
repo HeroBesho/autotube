@@ -828,7 +828,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     // a character uploaded in separate pieces (head, chest, arms, hands, legs) is stored as emotes named __part_<piece>
     const partRows = emoteQuery.filter((e) => e.name.startsWith("__part_") && (PART_KEYS as readonly string[]).includes(e.name.slice(7)));
     const hasParts = partRows.some((e) => e.name === "__part_head" || e.name === "__part_body");
-    const emotes = emoteQuery.filter((e) => e.name !== "__model" && !e.name.startsWith("__part_"));
+    const emotes = emoteQuery.filter((e) => !e.name.startsWith("__"));
     if (animated && !modelRow && !hasParts) throw new ProviderError("Animated videos need your character. Upload the full body, or the separate pieces, on the Character tab.");
     if (!animated && emotes.length === 0) throw new ProviderError("You have no emotes. Upload some on the Character tab.");
     const tracks = (trackRows ?? []) as { id: string; name: string; path: string }[];
@@ -954,7 +954,13 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             await download(db.storage.from("characters").getPublicUrl(r.path).data.publicUrl, f);
             files[key] = f;
           }
-          rig = await buildPartsRig(files, modelRow ? await emoteFor("") : null, dir, "prig");
+          // faces the person made in the emote studio: the head changes to match each scene's feeling
+          const faces: Record<string, string> = {};
+          for (const r of emoteQuery.filter((e) => e.name.startsWith("__face_"))) {
+            const f = join(dir, `${r.name}.png`);
+            try { await download(db.storage.from("characters").getPublicUrl(r.path).data.publicUrl, f); faces[r.name.slice(7)] = f; } catch { /* skipped */ }
+          }
+          rig = await buildPartsRig(files, modelRow ? await emoteFor("") : null, dir, "prig", faces);
           if (!modelRow && rig.preview) emoteFile.set("__model", rig.preview);
         } catch (e) {
           console.log(`Character parts skipped: ${e instanceof Error ? e.message.slice(0, 160) : "error"}`);
