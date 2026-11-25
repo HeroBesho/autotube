@@ -481,8 +481,9 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
       if (thumb) await youtubeThumbnailFile(token, ytId, thumb).catch(() => undefined);
     }
 
-    await setStatus(db, video.id, "published", { title, description, youtube_video_id: ytId, error: null, render_path: null });
-    if (video.render_path) await db.storage.from("renders").remove([video.render_path]).catch(() => undefined);
+    // the finished video stays in the person's storage, so the library can play it without YouTube
+    await setStatus(db, video.id, "published", { title, description, youtube_video_id: ytId, error: null });
+    await pruneRenders(db, video.user_id);
   } catch (e) {
     const base =
       e instanceof ProviderError ? e.message : e instanceof Error ? `Something went wrong: ${e.message}` : "Something went wrong.";
@@ -500,4 +501,18 @@ export async function blocked(db: Db, id: string, categories: string[]) {
     p_status: "blocked",
     p_error: `The safety check stopped this video (${categories.join(", ") || "policy"}). Your credits were returned.`,
   });
+}
+
+
+// Free storage is small: only the newest videos stay playable in the library, older files are removed.
+export async function pruneRenders(db: Db, userId: string, keep = 12): Promise<void> {
+  try {
+    const { data } = await db.from("videos").select("id,render_path").eq("user_id", userId).eq("status", "published").not("render_path", "is", null).order("created_at", { ascending: false });
+    const old = (data ?? []).slice(keep) as { id: string; render_path: string }[];
+    if (!old.length) return;
+    await db.storage.from("renders").remove(old.map((v) => v.render_path)).catch(() => undefined);
+    await db.from("videos").update({ render_path: null }).in("id", old.map((v) => v.id));
+  } catch {
+    /* tidying up is a convenience only */
+  }
 }

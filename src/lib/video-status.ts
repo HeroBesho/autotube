@@ -37,4 +37,5 @@ export type VideoRow = {
   created_at: string;
   has_plan?: boolean;
   has_render?: boolean;
+  watch_url?: string | null; // a temporary link to the finished video, for the library player
 };

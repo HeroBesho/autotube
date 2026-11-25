@@ -261,12 +261,12 @@ export default function CharacterManager({ emotes, tracks, backgrounds, model, p
         </p>
 
         {emotes.length > 0 && (
-          <ul className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5">
+          <ul className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {emotes.map((e) => (
               <li key={e.id} className="rounded-xl border border-ink-line p-2 text-center">
-                <div className="flex h-24 items-center justify-center rounded-lg" style={{ background: CHECKER }}>
+                <div className="flex h-52 items-center justify-center rounded-lg" style={{ background: CHECKER }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={e.url} alt={e.name} className="max-h-24 max-w-full object-contain" />
+                  <img src={e.url} alt={e.name} className="max-h-52 max-w-full object-contain" />
                 </div>
                 <p className="mt-1 truncate text-xs font-semibold">{e.name}</p>
                 <textarea

@@ -19,7 +19,7 @@ import {
 } from "./providers";
 import { paintArt } from "./artpaint";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
-import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, setStatus, type Db } from "./pipeline";
+import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
 import { TONES, languageFor } from "../src/lib/languages";
 import { LONG_CATEGORIES, SHORT_CATEGORIES, ytCategoryFor, type StoryOptions } from "../src/lib/story";
 import { fetchTrends } from "../src/lib/trends";
@@ -1079,8 +1079,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       if (thumb) await youtubeThumbnailFile(token, ytId, thumb).catch(() => undefined);
     }
 
-    await setStatus(db, video.id, "published", { title: clean(plan.title, 100), description, youtube_video_id: ytId, error: null, render_path: null });
-    if (video.render_path) await db.storage.from("renders").remove([video.render_path]).catch(() => undefined);
+    // the finished video stays in the person's storage, so the library can play it without YouTube
+    await setStatus(db, video.id, "published", { title: clean(plan.title, 100), description, youtube_video_id: ytId, error: null });
+    await pruneRenders(db, video.user_id);
   } catch (e) {
     const base = e instanceof ProviderError ? e.message : e instanceof Error ? `Something went wrong: ${e.message}` : "Something went wrong.";
     const message = `Stopped while ${STEP_LABEL[step] ?? step}. ${base}`;

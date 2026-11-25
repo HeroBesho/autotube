@@ -158,7 +158,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const ch = Math.round((size.h * sc) / 2) * 2;
   const cw = Math.round((size.w * sc) / 2) * 2;
   const cxFrac = side === "left" ? (g.long ? 0.24 : 0.27) : side === "right" ? (g.long ? 0.76 : 0.73) : 0.5;
-  const cx = Math.round(g.W * cxFrac);
+  let cx = Math.round(g.W * cxFrac);
   const feet = Math.round((art.ground === "none" ? 0.86 : GROUND_AT + 0.045) * g.H);
 
   const smooth = isSmooth(art);
@@ -168,8 +168,18 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const limbs: Limb[] = rig ? rig.limbs ?? (rig.arm && rig.shoulder ? [{ file: rig.arm, x: rig.shoulder.x, y: rig.shoulder.y, r: rig.shoulder.r, baseAngle: rig.shoulder.baseAngle, side: rig.shoulder.side }] : []) : [];
   let headDeg = HEAD[emotion] ?? "0";
   const limbDeg: string[] = [];
+  let actor = -1; // the arm that waves or points; it is drawn in front of the head
   if (rig && limbs.length) {
-    let actor = 0;
+    // keep the whole character, including a raised arm, inside the picture
+    const half = [cw / 2, ...limbs.flatMap((l) => { const mid = (l.x / rig.w - 0.5) * cw, rs = (l.r * cw) / rig.w; return [mid - rs, mid + rs].map(Math.abs); })];
+    const lo = Math.min(...limbs.map((l) => (l.x / rig.w - 0.5) * cw - (l.r * cw) / rig.w), -cw / 2);
+    const hi = Math.max(...limbs.map((l) => (l.x / rig.w - 0.5) * cw + (l.r * cw) / rig.w), cw / 2);
+    void half;
+    const loC = 12 - lo, hiC = g.W - 12 - hi;
+    cx = loC <= hiC ? Math.round(Math.min(hiC, Math.max(loC, cx))) : Math.round(g.W / 2);
+  }
+  if (rig && limbs.length) {
+    actor = 0;
     const shoulderX = (l: Limb) => cx + (l.x / rig.w - 0.5) * cw;
     if (action === "wave" || action === "enter") actor = Math.max(0, limbs.findIndex((l) => l.side === 1));
     else if (action === "point" && act.point) {
@@ -194,7 +204,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   if (action === "wave" || action === "enter") headDeg = `(${headDeg})+4*sin(2*PI*t*1.3)`;
   const bgPath = join(dir, `anim${i}.bg`), pxPath = join(dir, `anim${i}.px`), frPath = join(dir, `anim${i}.fr`), fxPath = join(dir, `anim${i}.fx`);
   const bgS = createWriteStream(bgPath), pxS = createWriteStream(pxPath), frS = createWriteStream(frPath), fxS = createWriteStream(fxPath);
-  const emptyBg = Buffer.alloc(gw * gh * 4), emptyFr = Buffer.alloc(16 * 16 * 4);
+  const emptyBg = Buffer.alloc(gw * gh * 4), emptyFr = Buffer.alloc(vw * vh * 4); // no popup layer without emoji: an empty picture of the same size
   const write = (s: ReturnType<typeof createWriteStream>, b: Buffer) => new Promise<void>((res) => (s.write(b) ? res() : s.once("drain", () => res())));
   for (let f = 0; f < frames; f++) {
     const t = f / fps;
@@ -203,7 +213,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     const hx = (cx + dxF(t) * ch + slide * g.W) / cell;
     const top = (feet - ch * sy + dyF(t) * ch) / cell;
     const hxPct = (hx / gw) * 100;
-    const ex = expressionShapes(emotion, t, { x: hxPct, top: (top / gw) * 100, w: ((cw * Sf(t)) / g.W) * 100 * 0.85, dir: hxPct < 50 ? 1 : -1 }, art.seed);
+    const ex: ReturnType<typeof expressionShapes> = []; // no emoji bubbles: the face itself shows the feeling
     const L = sceneLayers(art, vw, vh, gw, gh, t, sec, true, ex);
     await write(bgS, Buffer.from(L.back.buffer));
     await write(pxS, Buffer.from(L.pix));
@@ -223,6 +233,26 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const shakeLen = emotion === "shocked" ? 0.5 : emotion === "laughing" || emotion === "excited" ? 99 : 1.6;
   const shakeX = shakeAmp ? `${shakeAmp}*sin(t*55)*max(0,1-t/${shakeLen})` : "0";
   const shakeY = shakeAmp ? `${shakeAmp}*cos(t*47)*max(0,1-t/${shakeLen})` : "0";
+  // the puppet: body, resting arms, head, and last the arm that waves or points, so the head never hides the hand
+  const front = rig && (action === "wave" || action === "enter" || action === "point") ? actor : -1;
+  const rigFilters = (m: number, L: string): string[] => {
+    if (!rig) return [`[${m}:v]format=rgba[${L}M]`];
+    const out: string[] = [`[${m}:v]format=rgba[${L}rb]`];
+    let cur = `${L}rb`;
+    const limbStep = (idx: number, to: string) => {
+      const lb = limbs[idx];
+      out.push(`[${m + 1 + idx}:v]format=rgba,rotate=a='(${limbDeg[idx]})*PI/180':ow=${lb.r * 2}:oh=${lb.r * 2}:c=none[${L}ra${idx}]`);
+      out.push(`[${cur}][${L}ra${idx}]overlay=x=${Math.round(lb.x - lb.r)}:y=${Math.round(lb.y - lb.r)}:eval=frame[${to}]`);
+      cur = to;
+    };
+    limbs.forEach((_, idx) => { if (idx !== front) limbStep(idx, `${L}rc${idx}`); });
+    out.push(`[${m + 1 + limbs.length}:v]format=rgba,rotate=a='(${headDeg})*PI/180':ow=${rig.neck.r * 2}:oh=${rig.neck.r * 2}:c=none[${L}rh]`);
+    const afterHead = front >= 0 ? `${L}rhd` : `${L}M`;
+    out.push(`[${cur}][${L}rh]overlay=x=${Math.round(rig.neck.x - rig.neck.r)}:y=${Math.round(rig.neck.y - rig.neck.r)}:eval=frame[${afterHead}]`);
+    cur = afterHead;
+    if (front >= 0) limbStep(front, `${L}M`);
+    return out;
+  };
   const N = Math.max(2, Math.ceil(sec * 30) + 1);
   const zoomOut = i % 2 === 1, driftDir = i % 3 === 0 ? 1 : -1;
   const chain = (b: number, px: number, fr: number, f: number, m: number, base: string) => {
@@ -240,17 +270,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
             `[${px}:v]fps=30,format=rgba,${SMOOTH_SPRITES(g.W, g.H)},format=rgba[${L}p]`,
             `[${L}b][${L}p]overlay=0:0:eval=frame:shortest=0[${L}bg]`,
           ]),
-      ...(rig
-        ? [
-            `[${m}:v]format=rgba[${L}rb]`,
-            ...limbs.flatMap((lb, idx) => [
-              `[${m + 1 + idx}:v]format=rgba,rotate=a='(${limbDeg[idx]})*PI/180':ow=${lb.r * 2}:oh=${lb.r * 2}:c=none[${L}ra${idx}]`,
-              `[${L}${idx === 0 ? "rb" : "rc" + (idx - 1)}][${L}ra${idx}]overlay=x=${Math.round(lb.x - lb.r)}:y=${Math.round(lb.y - lb.r)}:eval=frame[${L}rc${idx}]`,
-            ]),
-            `[${m + 1 + limbs.length}:v]format=rgba,rotate=a='(${headDeg})*PI/180':ow=${rig.neck.r * 2}:oh=${rig.neck.r * 2}:c=none[${L}rh]`,
-            `[${L}${limbs.length ? "rc" + (limbs.length - 1) : "rb"}][${L}rh]overlay=x=${Math.round(rig.neck.x - rig.neck.r)}:y=${Math.round(rig.neck.y - rig.neck.r)}:eval=frame[${L}M]`,
-          ]
-        : [`[${m}:v]format=rgba[${L}M]`]),
+      ...rigFilters(m, L),
       `[${L}M]pad=iw:trunc(ih*1.08/2)*2:0:0:color=0x00000000,scale=${Math.round(cw / G / 2) * 2}:${Math.round(ch2 / G / 2) * 2},pad=${a0}:${b0}:(ow-iw)/2:oh-ih:color=0x00000000,` +
         `scale=w='trunc(${a0}*${G}*(${em.sx})/2)*2':h='trunc(${b0}*${G}*(${em.sy})/2)*2':eval=frame,crop=${cwP}:${chP}:(iw-ow)/2:ih-oh,` +
         `rotate=a='(${em.rot})*PI/180':ow=${cwP}:oh=${chP}:c=none` + (S === "1" ? "" : `,scale=w='max(2,trunc(${cwP}*${S}/2)*2)':h='max(2,trunc(${chP}*${S}/2)*2)':eval=frame`) + `[${L}ch]`,

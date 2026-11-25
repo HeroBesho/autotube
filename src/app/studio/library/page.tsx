@@ -19,9 +19,20 @@ export default async function LibraryPage() {
   let res = await list(`${base},plan_title:plan->>title,render_path`);
   if (res.error) res = await list(base);
 
-  const videos = ((res.data ?? []) as unknown as (VideoRow & { plan_title?: string | null; render_path?: string | null })[]).map(
-    ({ plan_title, render_path, ...v }) => ({ ...v, has_plan: Boolean(plan_title), has_render: Boolean(render_path) })
-  ) as VideoRow[];
+  const rows = (res.data ?? []) as unknown as (VideoRow & { plan_title?: string | null; render_path?: string | null })[];
+  // finished videos that are still in storage get a temporary link, so they can be watched here
+  const playable = rows.filter((v) => v.status === "published" && v.render_path).map((v) => v.render_path as string);
+  const links = new Map<string, string>();
+  if (playable.length) {
+    const { data: signed } = await db.storage.from("renders").createSignedUrls(playable, 3 * 3600);
+    for (const s of signed ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
+  }
+  const videos = rows.map(({ plan_title, render_path, ...v }) => ({
+    ...v,
+    has_plan: Boolean(plan_title),
+    has_render: Boolean(render_path),
+    watch_url: v.status === "published" && render_path ? links.get(render_path) ?? null : null,
+  })) as VideoRow[];
   const hasActive = videos.some((v) => (ACTIVE_STATUSES as readonly string[]).includes(v.status));
 
   if (videos.length === 0) {
