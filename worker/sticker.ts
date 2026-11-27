@@ -84,3 +84,23 @@ export async function makeSticker(buf: Buffer, dir: string, tag: string): Promis
   await writePng(out, cw, chh, file);
   return { file, w: cw, h: chh };
 }
+
+// The like and subscribe buttons for the end of every video are drawn by code, so they are always exactly right.
+export async function makeOutroSticker(dir: string, tag: string): Promise<Sticker | null> {
+  try {
+    const sharp = (await import("sharp")).default;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="360" viewBox="0 0 900 360">
+<rect x="6" y="40" width="270" height="280" rx="56" fill="#1d6fe8" stroke="#ffffff" stroke-width="12"/>
+<path d="M92 270V160h42l44-80c26 0 40 18 34 44l-6 36h64c18 0 30 16 25 33l-22 82c-3 11-13 18-24 18H92z" fill="#ffffff"/>
+<rect x="92" y="160" width="36" height="110" fill="#ffffff"/>
+<rect x="318" y="40" width="576" height="280" rx="140" fill="#e5141b" stroke="#ffffff" stroke-width="12"/>
+<path d="M404 118v124l108-62z" fill="#ffffff"/>
+<text x="548" y="196" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="52" fill="#ffffff" text-anchor="start">SUBSCRIBE</text>
+</svg>`;
+    const file = join(dir, `${tag}.png`);
+    await sharp(Buffer.from(svg)).png().toFile(file);
+    return { file, w: 900, h: 360 };
+  } catch {
+    return null;
+  }
+}

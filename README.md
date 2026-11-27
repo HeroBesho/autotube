@@ -132,3 +132,12 @@ No SQL to run.
 - **"Fully drawn" scenes are animated**: the script now names the one thing each line is about ("a green hybrid car"). It is painted on its own, cut out, pops in with a bounce and floats, over a painted backdrop with a slow camera move; the character points at it.
 - **The whole character stays on screen** (the arm is never cut off by the edge) and the **pointing/waving arm is drawn in front of the head**.
 - **Library player:** finished videos stay in your storage (the newest 12) and have a "Watch here" button, so you never need YouTube to see them. Older ones are removed to save space.
+
+## Update 19: no more cut-off character, outro, my categories
+
+No SQL to run (categories are saved in your profile preferences).
+
+- **Character cut-off fixed:** the character's piece canvas is now padded, so a raised arm or hand is never clipped at an invisible edge in the middle of the screen.
+- **Every video ends with "Don't forget to like and subscribe for more!"** (in the video's language). Fully drawn videos show a like button and a subscribe button, drawn by code so they are always exact, and the character waves. A short subscribe line the writer already put last is replaced, so it is never said twice.
+- **Wrong drawings:** the thing each line is about is now painted with an "accurate, recognisable" instruction and gets one automatic second try. AI paintings can still sometimes be a bit off; that is the free image model.
+- **Settings > My categories:** add your own categories and put things in them (comma separated). They are saved, and appear in the Character Story form as "<name> (mine)" groups you can tick, any time.

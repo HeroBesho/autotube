@@ -65,3 +65,20 @@ export function storyCost(o: { format: "short" | "long"; durationSec: number }):
 
 export const validDuration = (format: "short" | "long", s: number) =>
   (format === "short" ? SHORT_LENGTHS : LONG_LENGTHS).includes(s as never);
+
+// Categories the person adds themselves in Settings (kept in their preferences).
+export type CustomCategory = { name: string; items: string[] };
+
+export function cleanCustomCategories(raw: unknown): CustomCategory[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CustomCategory[] = [];
+  for (const c of raw.slice(0, 20)) {
+    const name = typeof c?.name === "string" ? c.name.replace(/[<>]/g, "").trim().slice(0, 40) : "";
+    if (!name) continue;
+    const items = Array.isArray(c?.items)
+      ? Array.from(new Set((c.items as unknown[]).filter((i): i is string => typeof i === "string").map((i) => i.replace(/[<>]/g, "").trim().slice(0, 60)).filter(Boolean))).slice(0, 40)
+      : [];
+    out.push({ name, items });
+  }
+  return out;
+}

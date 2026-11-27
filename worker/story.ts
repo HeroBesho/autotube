@@ -18,7 +18,7 @@ import {
   youtubeAccessToken, youtubeThumbnailFile, youtubeUpload,
 } from "./providers";
 import { paintArt } from "./artpaint";
-import { makeSticker, type Sticker } from "./sticker";
+import { makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
 import { TONES, languageFor } from "../src/lib/languages";
@@ -43,7 +43,7 @@ type Sfx = string; // "none" or a name from the sound effect library
 type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "shapes";
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string };
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; outro?: boolean };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -207,7 +207,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
       `You write a ${o.durationSec}-second vertical YouTube Short told by a cartoon character. Reply with JSON only: ` +
         `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "scenes": [${SCENE_SHAPE}]}. ` +
         `Exactly ${sceneCount} scenes, about ${words} words of narration in total, each scene one or two short sentences (max 22 words). ` +
-        `Scene 1 is a strong hook. The last scene ends with a short call to subscribe. ${rules} ${lang}`,
+        `Scene 1 is a strong hook. The video's own ending is a normal closing thought (do NOT ask to subscribe, an outro is added automatically). ${rules} ${lang}`,
       idea
     );
     const scenes = (out.scenes ?? []).map((s, i) => normScene(s, emoteNames, i)).filter((s): s is Scene => Boolean(s)).slice(0, sceneCount + 3);
@@ -231,7 +231,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
   const scenes: Scene[] = [];
   let lastLine = "";
   for (let c = 0; c < chapters.length; c++) {
-    const role = c === 0 ? "This is the opening: start with a strong hook." : c === chapters.length - 1 ? "This is the ending: wrap up and invite viewers to subscribe." : "This is a middle chapter.";
+    const role = c === 0 ? "This is the opening: start with a strong hook." : c === chapters.length - 1 ? "This is the ending: wrap up with a closing thought (do not ask to subscribe, an outro is added automatically)." : "This is a middle chapter.";
     const part = await chatJson<{ scenes?: Partial<Scene>[] }>(
       script,
       `You write one chapter of a long YouTube video told by a cartoon character. Reply with JSON only: {"scenes": [${SCENE_SHAPE}]}. ` +
@@ -265,6 +265,39 @@ export function tooSimilar(a: string, b: string): boolean {
 // ------------------------------------------------------------------ emote director
 // Two careful passes: first every line gets the feeling it expresses and the emote that matches it, then a reviewer
 // reads the result again and fixes any pick that does not fit.
+
+// Every video ends the same way: the character asks to like and subscribe.
+const OUTRO: Record<string, string> = {
+  en: "Don't forget to like and subscribe for more!",
+  ar: "لا تنسوا الإعجاب والاشتراك في القناة للمزيد!",
+  es: "¡No olvides darle like y suscribirte para ver más!",
+  fr: "N'oubliez pas de liker et de vous abonner pour en voir plus !",
+  de: "Vergiss nicht zu liken und zu abonnieren, für mehr!",
+  pt: "Não se esqueça de curtir e se inscrever para ver mais!",
+  it: "Non dimenticare di mettere mi piace e iscriverti per averne ancora!",
+  ru: "Не забудьте поставить лайк и подписаться, чтобы видеть больше!",
+  tr: "Beğenmeyi ve daha fazlası için abone olmayı unutmayın!",
+  hi: "और देखने के लिए लाइक और सब्सक्राइब करना न भूलें!",
+  id: "Jangan lupa like dan subscribe untuk video lainnya!",
+  ja: "もっと見たい人は、高評価とチャンネル登録を忘れずに！",
+  ko: "더 보고 싶다면 좋아요와 구독 잊지 마세요!",
+  zh: "别忘了点赞和订阅，看更多精彩内容！",
+};
+
+export function addOutro(plan: StoryPlan, langCode: string, animated: boolean): void {
+  const line = OUTRO[langCode] ?? OUTRO.en;
+  const last = plan.scenes[plan.scenes.length - 1];
+  // a short subscribe line the writer already put last is replaced, so it is never said twice
+  if (last && /subscri|abonn|suscr|abone|iscri|inscre|подпис|订阅|訂閱|구독|登録|اشتر|abonnier/i.test(last.narration) && last.narration.split(/\s+/).length <= 16) plan.scenes.pop();
+  const base = plan.scenes[plan.scenes.length - 1];
+  const outro: Scene = {
+    narration: line, emote: animated ? "happy" : base?.emote ?? "happy", side: "center", visual: "ai", search: "like and subscribe buttons",
+    prompt: "bright simple colourful gradient background", text: "", sfx: "ding", action: "wave", outro: true,
+    subject: "a big blue thumbs up like button next to a red rounded subscribe button with a white play triangle, YouTube style",
+  };
+  plan.scenes.push(outro);
+}
+
 export async function directEmotes(cfg: Resolved, scenes: Scene[], emotes: EmoteInfo[]): Promise<void> {
   const names = emotes.map((e) => e.name);
   if (names.length < 2) return;
@@ -861,6 +894,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         note = ` Your last attempt, "${plan.title}", was too close to the existing video "${twin}". Pick a completely different topic.`;
         plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
       }
+      addOutro(plan, lang.code, animated);
       await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";
@@ -911,9 +945,18 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           const first = s.visual === "photo" ? "stock" : "ai";
           // the thing the line is about is painted on its own and cut out, so it can pop in, float and be pointed at
           let backdrop = s;
-          if (first === "ai" && s.subject) {
-            const sb = await fetchPicture({ ...s, prompt: `${s.subject}, a single object, centred, isolated on a plain pure white background, the whole object visible, soft flat shading, no ground, no shadow, no text` }, cfg, wide, state, "ai");
-            const st = sb ? await makeSticker(sb, dir, `sticker${i}`).catch(() => null) : null;
+          if (s.outro) {
+            const ob = await makeOutroSticker(dir, `sticker${i}`);
+            if (ob) stickers.set(i, ob);
+            backdrop = { ...s, prompt: s.prompt };
+          } else if (first === "ai" && s.subject) {
+            const subj = `an accurate, clearly recognisable picture of: ${s.subject}`;
+            let st: Sticker | null = null;
+            // one retry, because a painting can occasionally come out wrong or the cut-out can fail
+            for (let attempt = 0; attempt < 2 && !st; attempt++) {
+              const sb = await fetchPicture({ ...s, prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai");
+              st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
+            }
             if (st) stickers.set(i, st);
             else backdrop = { ...s, prompt: `${s.subject}, ${s.prompt}` };
           }

@@ -234,10 +234,13 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   }
   await Promise.all([bgS, pxS, frS, fxS].map((x) => new Promise((r) => x.end(r))));
 
+  // A raised arm swings out of the picture the character was cut from: the canvas gets room on top and both sides, none at the bottom (feet stay put)
+  const P = rig && limbs.length ? Math.ceil(Math.max(...limbs.map((l) => l.r))) : 0;
+  const kw = (size.w + 2 * P) / size.w, kh = (size.h * 1.08 + P) / size.h;
   // ffmpeg filters for the character: pad to a roomy canvas, squash/stretch, tilt, then place with feet fixed
   const G = 1.2;
   const ch2 = Math.round((ch * 1.08) / 2) * 2, marg = ch2 - ch;
-  const cwP = Math.round((cw * 1.5) / 2) * 2, chP = Math.round((ch2 * 1.35) / 2) * 2;
+  const cwP = Math.round((cw * Math.max(1.5, kw * 1.15)) / 2) * 2, chP = Math.round((ch2 * Math.max(1.35, (kh / 1.08) * 1.2)) / 2) * 2;
   const a0 = Math.round((cwP / G) * 1.3), b0 = Math.round((chP / G) * 1.3);
   const slideDir = side === "left" ? -0.6 : side === "right" ? 0.6 : action === "enter" ? 0.6 : 0;
   const sl = slideIn ? `pow(max(0,1-t/0.4),2)*${slideDir}*${g.W}` : "0";
@@ -249,18 +252,18 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const front = rig && (action === "wave" || action === "enter" || action === "point") ? actor : -1;
   const rigFilters = (m: number, L: string, _bg = "bg"): string[] => {
     if (!rig) return [`[${m}:v]format=rgba[${L}M]`];
-    const out: string[] = [`[${m}:v]format=rgba[${L}rb]`];
+    const out: string[] = [`[${m}:v]format=rgba,pad=${rig.w + 2 * P}:${rig.h + P}:${P}:${P}:color=0x00000000[${L}rb]`];
     let cur = `${L}rb`;
     const limbStep = (idx: number, to: string) => {
       const lb = limbs[idx];
       out.push(`[${m + 1 + idx}:v]format=rgba,rotate=a='(${limbDeg[idx]})*PI/180':ow=${lb.r * 2}:oh=${lb.r * 2}:c=none[${L}ra${idx}]`);
-      out.push(`[${cur}][${L}ra${idx}]overlay=x=${Math.round(lb.x - lb.r)}:y=${Math.round(lb.y - lb.r)}:eval=frame[${to}]`);
+      out.push(`[${cur}][${L}ra${idx}]overlay=x=${Math.round(lb.x - lb.r) + P}:y=${Math.round(lb.y - lb.r) + P}:eval=frame[${to}]`);
       cur = to;
     };
     limbs.forEach((_, idx) => { if (idx !== front) limbStep(idx, `${L}rc${idx}`); });
     out.push(`[${m + 1 + limbs.length}:v]format=rgba,rotate=a='(${headDeg})*PI/180':ow=${rig.neck.r * 2}:oh=${rig.neck.r * 2}:c=none[${L}rh]`);
     const afterHead = front >= 0 ? `${L}rhd` : `${L}M`;
-    out.push(`[${cur}][${L}rh]overlay=x=${Math.round(rig.neck.x - rig.neck.r)}:y=${Math.round(rig.neck.y - rig.neck.r)}:eval=frame[${afterHead}]`);
+    out.push(`[${cur}][${L}rh]overlay=x=${Math.round(rig.neck.x - rig.neck.r) + P}:y=${Math.round(rig.neck.y - rig.neck.r) + P}:eval=frame[${afterHead}]`);
     cur = afterHead;
     if (front >= 0) limbStep(front, `${L}M`);
     return out;
@@ -295,7 +298,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
           })()
         : []),
       ...rigFilters(m, L, stk ? "bg2" : "bg"),
-      `[${L}M]pad=iw:trunc(ih*1.08/2)*2:0:0:color=0x00000000,scale=${Math.round(cw / G / 2) * 2}:${Math.round(ch2 / G / 2) * 2},pad=${a0}:${b0}:(ow-iw)/2:oh-ih:color=0x00000000,` +
+      `[${L}M]pad=iw:ih+${Math.round((size.h * 0.08) / 2) * 2}:0:0:color=0x00000000,scale=${Math.round((cw * kw) / G / 2) * 2}:${Math.round((ch * kh) / G / 2) * 2},pad=${a0}:${b0}:(ow-iw)/2:oh-ih:color=0x00000000,` +
         `scale=w='trunc(${a0}*${G}*(${em.sx})/2)*2':h='trunc(${b0}*${G}*(${em.sy})/2)*2':eval=frame,crop=${cwP}:${chP}:(iw-ow)/2:ih-oh,` +
         `rotate=a='(${em.rot})*PI/180':ow=${cwP}:oh=${chP}:c=none` + (S === "1" ? "" : `,scale=w='max(2,trunc(${cwP}*${S}/2)*2)':h='max(2,trunc(${chP}*${S}/2)*2)':eval=frame`) + `[${L}ch]`,
       `[${L}${stk ? "bg2" : "bg"}][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}o]`,

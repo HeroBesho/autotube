@@ -3,6 +3,7 @@ import { getCurrentProfile, tabAllowed } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
+import { cleanCustomCategories } from "@/lib/story";
 import StoryForm from "@/components/StoryForm";
 
 export default async function StoryPage() {
@@ -34,7 +35,7 @@ export default async function StoryPage() {
         Your character tells the story on a plain background, with photos or AI pictures, voice, music and sound effects. Shorts and long videos.
       </p>
       <div className="mt-6">
-        <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} saved={saved as never} />
+        <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} saved={saved as never} custom={cleanCustomCategories(prefs.customCategories)} />
       </div>
       <div className="mt-8">
         <InlineAd planId={profile.plan_id} offset={5} />

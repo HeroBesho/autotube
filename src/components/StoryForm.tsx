@@ -42,7 +42,7 @@ type Saved = Partial<{
   pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn"; bgStyle: string; bgImage: string | null; viral: boolean;
 }>;
 
-export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
+export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved, custom }: { custom?: { name: string; items: string[] }[]; emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
   const sv: Saved = saved ?? {};
   const router = useRouter();
   const [format, setFormat] = useState<"short" | "long">(sv.format === "long" ? "long" : "short");
@@ -103,7 +103,8 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
     }
   }, [bg]);
 
-  const groups = format === "short" ? SHORT_GROUPS : LONG_GROUPS;
+  const mine = (custom ?? []).filter((c) => c.items.length).map((c) => ({ name: `${c.name} (mine)`, ytCategory: "27", items: c.items }));
+  const groups = [...(format === "short" ? SHORT_GROUPS : LONG_GROUPS), ...mine];
   const list = groups.flatMap((g) => g.items);
   const lengths = format === "short" ? SHORT_LENGTHS : LONG_LENGTHS;
   const cost = storyCost({ format, durationSec });

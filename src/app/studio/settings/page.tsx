@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentProfile, tabAllowed } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { cleanCustomCategories } from "@/lib/story";
 import SettingsForm from "@/components/SettingsForm";
 
 export default async function SettingsPage() {
@@ -16,6 +17,7 @@ export default async function SettingsPage() {
       email={profile.email}
       planName={plan?.name ?? "Free"}
       isAdmin={profile.isAdmin}
+      customCategories={cleanCustomCategories(p.customCategories)}
       initial={{
         language: typeof p.language === "string" ? p.language : "en",
         tone: typeof p.tone === "string" ? p.tone : "friendly",

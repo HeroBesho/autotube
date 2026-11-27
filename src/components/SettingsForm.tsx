@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/client";
 import { useStudioSettings, type StudioSettings } from "@/components/StudioShell";
 import { CATEGORIES, DURATIONS } from "@/lib/credits";
 import { LANGUAGES, TONES } from "@/lib/languages";
+import CustomCategories from "@/components/CustomCategories";
+import type { CustomCategory } from "@/lib/story";
 
 type Prefs = { language: string; tone: string; privacy: string; footer: string; duration: number; category: string; series: boolean; captions: boolean; autoThumbnail: boolean };
 
@@ -18,6 +20,7 @@ const TOGGLES: { key: keyof StudioSettings; label: string; hint: string }[] = [
 
 const SECTIONS = [
   { id: "videos", label: "Videos" },
+  { id: "categories", label: "My categories" },
   { id: "publishing", label: "Publishing" },
   { id: "appearance", label: "Appearance" },
   { id: "account", label: "Account" },
@@ -25,7 +28,7 @@ const SECTIONS = [
   { id: "danger", label: "Delete account" },
 ];
 
-export default function SettingsForm({ email, planName, isAdmin, initial }: { email: string; planName: string; isAdmin: boolean; initial: Prefs }) {
+export default function SettingsForm({ email, planName, isAdmin, initial, customCategories }: { email: string; planName: string; isAdmin: boolean; initial: Prefs; customCategories: CustomCategory[] }) {
   const router = useRouter();
   const { settings, set } = useStudioSettings();
   const [prefs, setPrefs] = useState<Prefs>(initial);
@@ -151,6 +154,12 @@ export default function SettingsForm({ email, planName, isAdmin, initial }: { em
               <input type="checkbox" checked={prefs.autoThumbnail} onChange={(e) => up("autoThumbnail", e.target.checked)} className="h-4 w-4 accent-tally" />
               Make a thumbnail automatically (YouTube may need your channel verified)
             </label>
+          </section>
+
+          <section id="categories" className={card}>
+            <h2 className={h2}>My categories</h2>
+            <p className="mt-1 mb-4 text-sm text-mist">Make your own categories and put things in them. They are saved and appear in the Character Story form every time.</p>
+            <CustomCategories initial={customCategories} />
           </section>
 
           <section id="publishing" className={card}>
