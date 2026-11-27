@@ -1,0 +1,86 @@
+// Turns a painted picture of ONE object on a plain white background into a cut-out (transparent background) picture.
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { readRgba, writePng } from "./rig";
+
+export type Sticker = { file: string; w: number; h: number };
+
+export async function makeSticker(buf: Buffer, dir: string, tag: string): Promise<Sticker | null> {
+  const raw = join(dir, `${tag}.src`);
+  await writeFile(raw, buf);
+  let im: { w: number; h: number; px: Uint8Array };
+  try {
+    im = await readRgba(raw);
+  } catch {
+    return null;
+  }
+  const { w, h } = im;
+  const px = im.px;
+  const N = w * h;
+
+  // the background colour = the most common colour along the border
+  const votes = new Map<number, number>();
+  const q = (p: number) => ((px[p * 4] >> 4) << 8) | ((px[p * 4 + 1] >> 4) << 4) | (px[p * 4 + 2] >> 4);
+  for (let x = 0; x < w; x++) for (const y of [0, h - 1]) votes.set(q(y * w + x), (votes.get(q(y * w + x)) ?? 0) + 1);
+  for (let y = 0; y < h; y++) for (const x of [0, w - 1]) votes.set(q(y * w + x), (votes.get(q(y * w + x)) ?? 0) + 1);
+  const top = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (!top) return null;
+  const br = ((top[0] >> 8) & 15) * 17, bgc = ((top[0] >> 4) & 15) * 17, bb = (top[0] & 15) * 17;
+  const dist = (p: number) => Math.hypot(px[p * 4] - br, px[p * 4 + 1] - bgc, px[p * 4 + 2] - bb);
+  const TOL = 42;
+
+  // flood in from the border: only background that touches the edge is removed, so white parts inside the object stay
+  const bg = new Uint8Array(N);
+  const stack: number[] = [];
+  const push = (p: number) => { if (!bg[p] && dist(p) <= TOL) { bg[p] = 1; stack.push(p); } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (stack.length) {
+    const p = stack.pop()!, x = p % w, y = (p / w) | 0;
+    if (x > 0) push(p - 1);
+    if (x < w - 1) push(p + 1);
+    if (y > 0) push(p - w);
+    if (y < h - 1) push(p + w);
+  }
+
+  // keep only the biggest connected piece (drops specks)
+  const lab = new Int32Array(N);
+  let best = 0, bestN = 0, id = 0;
+  for (let s = 0; s < N; s++) {
+    if (bg[s] || lab[s]) continue;
+    id++;
+    let n = 0;
+    lab[s] = id; stack.push(s);
+    while (stack.length) {
+      const p = stack.pop()!, x = p % w, y = (p / w) | 0;
+      n++;
+      for (const t of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (t >= 0 && !bg[t] && !lab[t]) { lab[t] = id; stack.push(t); }
+    }
+    if (n > bestN) { bestN = n; best = id; }
+  }
+  if (bestN < N * 0.02 || bestN > N * 0.9) return null; // nothing drawn, or the background did not come off
+
+  // alpha, with a soft 1 px edge
+  const a = new Uint8Array(N);
+  for (let p = 0; p < N; p++) a[p] = !bg[p] && lab[p] === best ? 255 : 0;
+  const soft = new Uint8Array(N);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = y * w + x;
+    if (a[p] === 0) { soft[p] = 0; continue; }
+    let off = 0;
+    for (const t of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (t < 0 || a[t] === 0) off++;
+    soft[p] = off ? 255 - off * 60 : 255;
+  }
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (soft[y * w + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < x0) return null;
+  const cw = x1 - x0 + 1, chh = y1 - y0 + 1;
+  const out = new Uint8Array(cw * chh * 4);
+  for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
+    const s = (y + y0) * w + (x + x0), d = (y * cw + x) * 4;
+    out[d] = px[s * 4]; out[d + 1] = px[s * 4 + 1]; out[d + 2] = px[s * 4 + 2]; out[d + 3] = soft[s];
+  }
+  const file = join(dir, `${tag}.png`);
+  await writePng(out, cw, chh, file);
+  return { file, w: cw, h: chh };
+}

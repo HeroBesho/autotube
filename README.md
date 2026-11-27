@@ -121,3 +121,14 @@ No SQL to run and nothing new to set up.
 - **30 frames per second everywhere**, including the character's face popup and the sparkles (they were drawn only 12.5 times a second, which looked choppy).
 - **Better quality:** encoded at 30 fps with higher quality settings (CRF 18 for Shorts), smooth Lanczos scaling and a little sharpening on the painted pictures.
 - The script writer now describes what to paint for each scene instead of listing coloured shapes.
+
+## Update 18: faces, an emote studio, animated drawings, library player
+
+No SQL to run.
+
+- **No emoji bubbles** any more. The character's own face shows the feeling.
+- **Emote studio** (Character tab, under the pieces): pick a feeling, the AI draws your character's head with that face (Cloudflare FLUX.2, uses the head piece as the reference), you see a preview, then save it or type what to fix and send it back. In videos the head switches to the saved face that matches each scene's emotion. Needs the Drawing AI saved on the API keys tab.
+- **Emote cards are bigger** in the Character tab.
+- **"Fully drawn" scenes are animated**: the script now names the one thing each line is about ("a green hybrid car"). It is painted on its own, cut out, pops in with a bounce and floats, over a painted backdrop with a slow camera move; the character points at it.
+- **The whole character stays on screen** (the arm is never cut off by the edge) and the **pointing/waving arm is drawn in front of the head**.
+- **Library player:** finished videos stay in your storage (the newest 12) and have a "Watch here" button, so you never need YouTube to see them. Older ones are removed to save space.

@@ -18,6 +18,7 @@ import {
   youtubeAccessToken, youtubeThumbnailFile, youtubeUpload,
 } from "./providers";
 import { paintArt } from "./artpaint";
+import { makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
 import { TONES, languageFor } from "../src/lib/languages";
@@ -42,7 +43,7 @@ type Sfx = string; // "none" or a name from the sound effect library
 type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "shapes";
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number } };
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -121,7 +122,7 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   const pt = (raw as { point?: { x?: unknown; y?: unknown } })?.point;
   const px = Number(pt?.x), py = Number(pt?.y);
   const point = isFinite(px) && isFinite(py) ? { x: Math.min(95, Math.max(5, px)), y: Math.min(85, Math.max(8, py)) } : undefined;
-  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art, action: action === "point" && !point ? "none" : action, point };
+  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art, action: action === "point" && !point ? "none" : action, point, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
 }
 
 // Smooth code-drawn pieces (glowing sun, planets, fire...) that sit next to the pixel sprites. The picture must be built from THE TOPIC of the line.
@@ -154,7 +155,7 @@ const animHelp = () =>
 
 const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "drawn" ? '"visual": "ai"|"photo", "prompt": string (when visual is ai: the painting to make, see the picture rules), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
   (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
@@ -181,7 +182,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
     (mode === "drawn"
-      ? `Every scene has a picture behind the character. About one scene in three shows a REAL photo (visual photo, with a "search") when the line is about a real place, building, object, machine, animal or product that people recognise; never a photo of a person. All other scenes are visual ai: a beautiful painted illustration, and the "prompt" must describe exactly what to paint: the specific subject, setting, colours and mood (for example "a glowing green electric hybrid car driving along a sunny European coastal road, mountains behind, golden light"). Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture) or "none". Vary the emotion to match each line and never use one emotion more than twice in a row. `
+      ? `Every scene has a picture behind the character. About one scene in three shows a REAL photo (visual photo, with a "search") when the line is about a real place, building, object, machine, animal or product that people recognise; never a photo of a person. All other scenes are visual ai: a beautiful painted illustration, and every one of them is drawn in TWO parts: "subject" = the ONE main thing this exact line is about, 2 to 6 words (for example "a green electric hybrid car", "a glowing meteor", "a stack of gold coins"), painted on its own so it pops in, floats and the character points at it; and "prompt" = only the BACKDROP behind it, without that subject (for example "a sunny European coastal road with mountains behind, golden light, no vehicles"). The subject must be what the narrator is saying right now, never something generic. Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture) or "none". Vary the emotion to match each line and never use one emotion more than twice in a row. `
       : mode === "animated"
       ? `Every scene is an animated picture. ${animHelp()} `
       : mode === "code"
@@ -476,7 +477,7 @@ function wrapText(text: string, max: number): string {
 }
 
 // ------------------------------------------------------------------ one scene
-export type Prepared = { scene: Scene; voice: string; voiceSec: number; picture: string | null; still?: boolean; emotePath: string };
+export type Prepared = { sticker?: Sticker | null; scene: Scene; voice: string; voiceSec: number; picture: string | null; still?: boolean; emotePath: string };
 export type Look = { dark: boolean; bgPath: string | null };
 
 // ------------------------------------------------------------------ graphics drawn by code (facts, numbers, lists)
@@ -709,7 +710,7 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const side = o.moveCharacter ? scene.side : "right";
   const art = clearOfCharacter(scene.art && scene.art.kind === "pixel" ? scene.art : EMPTY_ART, side, long);
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null });
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) inputs.push("-loop", "1", "-framerate", "30", "-t", sec.toFixed(2), "-i", img);
@@ -900,14 +901,23 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       if (usedKits.size > 0) await loadKitImages(db, usedKits, dir);
 
       // Pictures (a limited number of free AI pictures, so long videos finish).
-      const state = { ai: wide ? 45 : 14 };
+      const stickers = new Map<number, Sticker>();
+      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14 };
       const pictures = await mapLimit(scenes, 2, async (s, i) => {
         if (animated) {
           // "drawn" videos: a photo scene gets a real photo that fills the whole frame; the character is animated on top of it
           if (o.pictures !== "drawn") return null;
           // painted scenes (the Drawing AI) and real photos both fall back to the other kind when one is not available
           const first = s.visual === "photo" ? "stock" : "ai";
-          let buf = await fetchPicture(s, cfg, wide, state, first, true);
+          // the thing the line is about is painted on its own and cut out, so it can pop in, float and be pointed at
+          let backdrop = s;
+          if (first === "ai" && s.subject) {
+            const sb = await fetchPicture({ ...s, prompt: `${s.subject}, a single object, centred, isolated on a plain pure white background, the whole object visible, soft flat shading, no ground, no shadow, no text` }, cfg, wide, state, "ai");
+            const st = sb ? await makeSticker(sb, dir, `sticker${i}`).catch(() => null) : null;
+            if (st) stickers.set(i, st);
+            else backdrop = { ...s, prompt: `${s.subject}, ${s.prompt}` };
+          }
+          let buf = await fetchPicture(backdrop, cfg, wide, state, first, true);
           if (!buf) buf = await fetchPicture({ ...s, prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
           if (!buf) return null;
           const raw = join(dir, `pic${i}.img`);
@@ -969,7 +979,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
       const prepared: Prepared[] = [];
       for (let i = 0; i < scenes.length; i++) {
-        prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
+        prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], sticker: stickers.get(i) ?? null, still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
       }
       const look = await prepareLook(db, video, o, g, dir);
       const rendered: { file: string; sec: number }[] = [];
