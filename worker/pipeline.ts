@@ -452,7 +452,8 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
       try {
         const path = `${video.user_id}/${video.id}.mp4`;
         const { error } = await db.storage.from("renders").upload(path, await readFile(outPath), { contentType: "video/mp4", upsert: true });
-        if (!error) await db.from("videos").update({ render_path: path }).eq("id", video.id);
+        if (error) console.log(`Could not keep the finished video for the library: ${error.message.slice(0, 120)}`);
+        else await db.from("videos").update({ render_path: path }).eq("id", video.id);
       } catch {
         /* saving the render is a convenience only */
       }

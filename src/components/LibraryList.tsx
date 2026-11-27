@@ -48,7 +48,7 @@ export default function LibraryList({ videos }: { videos: VideoRow[] }) {
                 {v.error && <p className="mt-1.5 text-sm text-live">{v.error}</p>}
               </div>
               <div className="flex items-center gap-3">
-                {v.watch_url && <WatchButton url={v.watch_url} />}
+                {v.watch_url ? <WatchButton url={v.watch_url} /> : v.status === "published" && <span className="text-xs text-mist">Watch here works for new videos (older ones are on YouTube only)</span>}
                 {v.youtube_video_id && (
                   <a
                     href={`https://www.youtube.com/watch?v=${v.youtube_video_id}`}
