@@ -141,3 +141,12 @@ No SQL to run (categories are saved in your profile preferences).
 - **Every video ends with "Don't forget to like and subscribe for more!"** (in the video's language). Fully drawn videos show a like button and a subscribe button, drawn by code so they are always exact, and the character waves. A short subscribe line the writer already put last is replaced, so it is never said twice.
 - **Wrong drawings:** the thing each line is about is now painted with an "accurate, recognisable" instruction and gets one automatic second try. AI paintings can still sometimes be a bit off; that is the free image model.
 - **Settings > My categories:** add your own categories and put things in them (comma separated). They are saved, and appear in the Character Story form as "<name> (mine)" groups you can tick, any time.
+
+## Update 20: better scripts, pictures and sound
+
+No SQL to run.
+
+- **Better scripts:** the writer now follows YouTube storytelling rules (a hook under 12 words, concrete names and numbers, a twist every few scenes, a real payoff), then an editor pass rewrites every line to be sharper and may improve the title. It only changes the wording, never the number of scenes, and falls back to the original lines if the editor fails.
+- **Pictures look like one film:** each video picks one art style (flat vector, cinematic painting, papercut, clay 3D, anime, retro poster) and every painted scene and sticker uses it. Paintings use the maximum quality steps, and the prompts ask for correct anatomy and shapes.
+- **Better sound:** the voice is cleaned and levelled, the music now dips automatically while the character speaks and swells in the gaps, and the final mix is normalised to YouTube's loudness (-14 LUFS) with a limiter, so videos are not too quiet or too loud.
+- **Captions** pop in with a small zoom at the start of every line.

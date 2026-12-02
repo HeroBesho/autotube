@@ -15,7 +15,7 @@ export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
         const res = await fetch(url, {
           method: "POST",
           headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: prompt.slice(0, 2000), steps: 6 }),
+          body: JSON.stringify({ prompt: prompt.slice(0, 2000), steps: 8 }),
           signal: AbortSignal.timeout(60000),
         });
         const type = res.headers.get("content-type") ?? "";

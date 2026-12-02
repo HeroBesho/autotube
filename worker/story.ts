@@ -168,6 +168,12 @@ const GRAPHIC_HELP =
   "timeline = 3 to 5 items, label is the year and value is what happened in at most 6 words; versus = exactly 2 items, label is the name and value is up to 3 short points separated by semicolons; " +
   "list = 3 to 5 items with only a label.";
 
+const CRAFT =
+  "Write like a top YouTube Shorts storyteller. Scene 1 is a hook of at most 12 words that makes the viewer need the answer (a surprising fact, a bold claim, a question or a tiny cliffhanger), never 'Hello' or 'Today we'. " +
+  "Use concrete details: real names, numbers, places and dates instead of vague words. Short punchy sentences, spoken like a friend, no filler like 'basically' or 'in this video'. " +
+  "Open a question early and pay it off near the end; every second or third scene adds a twist, a surprising detail or a change of pace so attention never drops. " +
+  "Only state facts you are sure are true; if unsure, leave the claim out. The last content scene delivers the payoff or a memorable closing thought. ";
+
 export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
   const script = cfg.script!;
   const long = o.format === "long";
@@ -207,7 +213,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
       `You write a ${o.durationSec}-second vertical YouTube Short told by a cartoon character. Reply with JSON only: ` +
         `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "scenes": [${SCENE_SHAPE}]}. ` +
         `Exactly ${sceneCount} scenes, about ${words} words of narration in total, each scene one or two short sentences (max 22 words). ` +
-        `Scene 1 is a strong hook. The video's own ending is a normal closing thought (do NOT ask to subscribe, an outro is added automatically). ${rules} ${lang}`,
+        `${CRAFT}The video's own ending is a normal closing thought (do NOT ask to subscribe, an outro is added automatically). ${rules} ${lang}`,
       idea
     );
     const scenes = (out.scenes ?? []).map((s, i) => normScene(s, emoteNames, i)).filter((s): s is Scene => Boolean(s)).slice(0, sceneCount + 3);
@@ -235,7 +241,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     const part = await chatJson<{ scenes?: Partial<Scene>[] }>(
       script,
       `You write one chapter of a long YouTube video told by a cartoon character. Reply with JSON only: {"scenes": [${SCENE_SHAPE}]}. ` +
-        `Exactly ${per} scenes, each one to two sentences (max 28 words). Do not repeat earlier chapters. ${role} ${rules} ${lang}`,
+        `Exactly ${per} scenes, each one to two sentences (max 28 words). Do not repeat earlier chapters. ${role} ${CRAFT}${rules} ${lang}`,
       [
         `Video title: ${outline.title}`,
         `Outline: ${chapters.map((x, i) => `${i + 1}. ${x.title}: ${x.summary}`).join(" | ")}`,
@@ -265,6 +271,30 @@ export function tooSimilar(a: string, b: string): boolean {
 // ------------------------------------------------------------------ emote director
 // Two careful passes: first every line gets the feeling it expresses and the emote that matches it, then a reviewer
 // reads the result again and fixes any pick that does not fit.
+
+// An editor pass: the same lines, rewritten to be sharper. Only the wording changes, so the pictures and timing stay valid.
+export async function polishScript(cfg: Resolved, plan: StoryPlan, langName: string): Promise<void> {
+  if (!cfg.script || plan.scenes.length < 3 || plan.scenes.length > 40) return;
+  try {
+    const before = plan.scenes.map((s) => s.narration);
+    const out = await chatJson<{ lines?: unknown; title?: unknown }>(
+      cfg.script,
+      `You are a ruthless YouTube script editor. You get the narration lines of a short video as a JSON array. Rewrite each line so it is sharper, more vivid and more spoken, keep every fact and the same meaning, keep the same order and the same number of lines, and keep each line about the same length (never more than 25% longer). ` +
+        `Line 1 must be a gripping hook of at most 12 words. Remove filler, repeated words and any "like and subscribe" request. Never invent new facts. Also return a catchy honest title of at most 70 characters. Write in ${langName}. Reply with JSON only: {"title": string, "lines": string[]}.`,
+      JSON.stringify({ title: plan.title, lines: before })
+    );
+    const lines = Array.isArray(out.lines) ? out.lines.map((l) => (typeof l === "string" ? l.trim() : "")) : [];
+    if (lines.length !== before.length) return;
+    const wc = (t: string) => t.split(/\s+/).filter(Boolean).length;
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i] || wc(lines[i]) > Math.ceil(wc(before[i]) * 1.3) + 2 || /subscri/i.test(lines[i])) lines[i] = before[i];
+    }
+    lines.forEach((l, i) => (plan.scenes[i].narration = clean(l, 400)));
+    if (typeof out.title === "string" && out.title.trim().length >= 8 && out.title.trim().length <= 100) plan.title = clean(out.title.trim(), 100);
+  } catch (e) {
+    console.log(`Script polish skipped: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+  }
+}
 
 // Every video ends the same way: the character asks to like and subscribe.
 const OUTRO: Record<string, string> = {
@@ -357,6 +387,17 @@ async function normalizePicture(raw: string, dest: string, w: number, h: number,
 }
 
 // ------------------------------------------------------------------ pictures
+// One art style per video, so every painted scene looks like it belongs to the same film.
+const STYLES = [
+  "beautiful flat vector cartoon illustration, bold clean shapes, rich vibrant colours, soft gradients, children's-book art style",
+  "cinematic digital painting, dramatic lighting, rich saturated colours, soft depth of field, polished concept art",
+  "bright papercut collage illustration, layered shapes with soft shadows, warm friendly colour palette",
+  "colourful 3D clay render style, soft studio lighting, smooth rounded shapes, playful and clean",
+  "vivid anime background art, detailed clouds and light, crisp lines, saturated sky colours",
+  "retro poster illustration, bold geometric shapes, limited bright palette, subtle grain, clean outlines",
+];
+let videoStyle = STYLES[0];
+
 async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     const q = scene.search || scene.prompt || scene.text;
@@ -385,7 +426,7 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
     const prompt = scene.prompt || scene.search || scene.text;
     if (!prompt) return null;
     const style = drawnStyle
-      ? "beautiful flat vector cartoon illustration, bold clean shapes, rich vibrant colours, soft gradients, cohesive children's-book art style, vertical composition, the main subject in the upper two thirds with open space at the bottom, no text, no letters, no watermark, no people"
+      ? `${videoStyle}, vertical composition, the main subject in the upper two thirds with open space at the bottom, no text, no letters, no watermark, no people, sharp focus, clean correct anatomy and proportions`
       : "colorful detailed illustration, clean composition, no text, no watermark";
     if (cfg.art) {
       try {
@@ -481,7 +522,7 @@ function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark:
       // layer 0: only the spoken word gets a visible yellow box (its letters are hidden); layer 1: the real white letters
       const boxBody = page.map((w, k) => (k === j ? `{\\3c${boxCol}\\3a&H00&\\1a&HFF&\\bord16\\shad0}${w}{\\3a&HFF&\\bord0}` : w)).join(" ");
       const textBody = page.join(" ");
-      const enter = j === 0 ? `{\\fad(60,0)}` : "";
+      const enter = j === 0 ? `{\\fad(60,0)\\fscx86\\fscy86\\t(0,120,\\fscx100\\fscy100)}` : "";
       lines.push(`Dialogue: 0,${t0},${t1},Box,,0,0,0,,${enter}${boxBody}`);
       lines.push(`Dialogue: 1,${t0},${t1},Cap,,0,0,0,,${enter}${textBody}`);
     });
@@ -894,6 +935,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         note = ` Your last attempt, "${plan.title}", was too close to the existing video "${twin}". Pick a completely different topic.`;
         plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
       }
+      await polishScript(cfg, plan, lang.name.split(" (")[0]);
       addOutro(plan, lang.code, animated);
       await directEmotes(cfg, plan.scenes, info);
 
@@ -935,6 +977,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       if (usedKits.size > 0) await loadKitImages(db, usedKits, dir);
 
       // Pictures (a limited number of free AI pictures, so long videos finish).
+      videoStyle = STYLES[[...video.id].reduce((a, c) => a + c.charCodeAt(0), 0) % STYLES.length];
       const stickers = new Map<number, Sticker>();
       const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14 };
       const pictures = await mapLimit(scenes, 2, async (s, i) => {
@@ -954,7 +997,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             let st: Sticker | null = null;
             // one retry, because a painting can occasionally come out wrong or the cut-out can fail
             for (let attempt = 0; attempt < 2 && !st; attempt++) {
-              const sb = await fetchPicture({ ...s, prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai");
+              const sb = await fetchPicture({ ...s, prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai");
               st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
             }
             if (st) stickers.set(i, st);
@@ -1050,7 +1093,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
 
       // Music and sound effects under the voice.
       const mixArgs: string[] = ["-y", "-i", joined];
-      const filters: string[] = ["[0:a]volume=1.0[vo]"];
+      // the voice is cleaned and levelled; a copy of it ([vk]) makes the music dip while someone speaks
+      const filters: string[] = ["[0:a]highpass=f=70,acompressor=threshold=0.125:ratio=3:attack=5:release=120:makeup=2,asplit=2[vo][vk]"];
       const labels = ["[vo]"];
       let n = 1;
       let musicPath: string | null = null;
@@ -1074,12 +1118,15 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         }
       }
       if (musicPath) {
-        const vol = { low: 0.1, medium: 0.2, high: 0.35 }[o.musicVolume];
+        // louder base level than before, because it ducks under the voice and swells back in the gaps
+        const vol = { low: 0.16, medium: 0.3, high: 0.5 }[o.musicVolume];
         mixArgs.push("-stream_loop", "-1", "-i", musicPath);
-        filters.push(`[${n}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${vol},afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 3).toFixed(2)}:d=3[mu]`);
+        filters.push(`[${n}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${vol},afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 3).toFixed(2)}:d=3[mu0]`);
+        filters.push(`[mu0][vk]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=450:makeup=1[mu]`);
         labels.push("[mu]");
         n++;
       }
+      if (!musicPath) filters.push("[vk]anullsink");
       if (o.sfx) {
         let at = 0;
         const events: { kind: string; t: number }[] = [];
@@ -1101,12 +1148,12 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           n++;
         }
       }
-      if (labels.length > 1) {
-        filters.push(`${labels.join("")}amix=inputs=${labels.length}:duration=first:normalize=0:dropout_transition=0[aout]`);
-        mixArgs.push("-filter_complex", filters.join(";"), "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-t", total.toFixed(2), outPath);
+      {
+        // everything is mixed, then brought to the loudness YouTube aims for (-14 LUFS) with a safety limiter
+        filters.push(`${labels.join("")}amix=inputs=${labels.length}:duration=first:normalize=0:dropout_transition=0[mixed]`);
+        filters.push("[mixed]loudnorm=I=-14:TP=-1.5:LRA=9,alimiter=limit=0.95[aout]");
+        mixArgs.push("-filter_complex", filters.join(";"), "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-t", total.toFixed(2), outPath);
         await run("ffmpeg", mixArgs, { maxBuffer: 1 << 26 });
-      } else {
-        await run("ffmpeg", ["-y", "-i", joined, "-c", "copy", outPath]);
       }
 
       try {
