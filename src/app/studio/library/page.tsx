@@ -1,3 +1,4 @@
+import RetryAllButton from "@/components/RetryAllButton";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getCurrentProfile, tabAllowed } from "@/lib/auth";
@@ -51,6 +52,7 @@ export default async function LibraryPage() {
     <div>
       <AutoRefresh active={hasActive} />
       <h1 className="font-display text-2xl font-bold tracking-tight">Library</h1>
+      <div className="mt-3"><RetryAllButton count={videos.filter((v) => v.status === "failed").length} /></div>
       <div className="mt-5">
         <InlineAd planId={profile.plan_id} offset={2} />
       </div>

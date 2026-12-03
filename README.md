@@ -154,3 +154,7 @@ No SQL to run.
 ### Update 20b: Groq daily limit
 
 When a free Groq model has used its whole DAILY allowance ("tokens per day"), the script writer now skips it for the rest of the run and moves straight to the next model (Scout, Llama 3.3 70B, gpt-oss-120b, gpt-oss-20b, Qwen3 32B, Llama 3.1 8B) instead of waiting and failing. The daily allowance resets every 24 hours.
+
+### Update 20c: Retry all failed
+
+The Library has a **Retry all failed (N)** button (shown only when something failed). It re-queues every failed video, each continuing from its saved script or finished render, and stops with a clear message if credits or the daily limit run out.
