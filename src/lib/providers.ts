@@ -159,7 +159,7 @@ export const KINDS: KindInfo[] = [
     needsKey: false,
     note: "No key needed. Natural Microsoft voices.",
     fields: ["voice"],
-    defaults: { voice: "en-US-AriaNeural" },
+    defaults: { voice: "en-US-GuyNeural" },
     steps: ["No key needed. Choose a voice name such as en-US-AriaNeural, en-US-GuyNeural or en-GB-RyanNeural, then select Use this."],
   },
   {

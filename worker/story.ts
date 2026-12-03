@@ -464,15 +464,26 @@ export async function makePad(dir: string, minor: boolean): Promise<string> {
   return out;
 }
 
+// One voice for the whole video: the first voice that works is locked in and used for every scene (retried a few times
+// if it hiccups), so the video never switches between two different voices. The last-resort free voice is a man's voice.
+const lockedVoice = new WeakMap<Resolved, VoiceCfg>();
 async function sceneVoice(cfg: Resolved, text: string, langVoice: string, langCode: string): Promise<Buffer> {
-  for (const v of cfg.voices) {
-    try {
-      return await makeVoice(v, text, langVoice, langCode);
-    } catch (e) {
-      console.log(`Voice failed (${v.kind}): ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+  const locked = lockedVoice.get(cfg);
+  const order = locked ? [locked] : cfg.voices;
+  for (const v of order) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const buf = await makeVoice(v, text, langVoice, langCode);
+        lockedVoice.set(cfg, v);
+        return buf;
+      } catch (e) {
+        console.log(`Voice failed (${v.kind}, try ${attempt + 1}): ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
+        await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+      }
     }
   }
-  const free: VoiceCfg = { kind: "edge", voice: langCode === "en" ? "en-US-AriaNeural" : langVoice };
+  const free: VoiceCfg = { kind: "edge", voice: langCode === "en" ? "en-US-GuyNeural" : langVoice };
+  lockedVoice.set(cfg, free);
   try {
     return await makeVoice(free, text, langVoice, langCode);
   } catch {

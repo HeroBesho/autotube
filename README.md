@@ -158,3 +158,7 @@ When a free Groq model has used its whole DAILY allowance ("tokens per day"), th
 ### Update 20c: Retry all failed
 
 The Library has a **Retry all failed (N)** button (shown only when something failed). It re-queues every failed video, each continuing from its saved script or finished render, and stops with a clear message if credits or the daily limit run out.
+
+### Update 20d: one voice only (a man's voice)
+
+Before, if the main voice failed for one scene (for example the paid voice ran out), that scene fell back to a different, female voice, so the video had two voices. Now the first voice that works is locked in for the whole video and retried up to 4 times per scene if it hiccups. The free fallback voices are all men's voices (English: Guy; Arabic: Shakir; Spanish: Alvaro; French: Henri; German: Conrad; and so on), and the default voice is Guy.

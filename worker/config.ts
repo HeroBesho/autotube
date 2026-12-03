@@ -75,7 +75,7 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
 
   const toVoice = (vc: SlotConfig | null | undefined): VoiceCfg | null => {
     if (!vc) return null;
-    if (vc.kind === "edge") return { kind: "edge", voice: vc.voice || "en-US-AriaNeural" };
+    if (vc.kind === "edge") return { kind: "edge", voice: vc.voice || "en-US-GuyNeural" };
     if (vc.kind === "elevenlabs" && vc.key) return { kind: "elevenlabs", key: vc.key };
     if (vc.kind === "openai-tts" && vc.key && vc.baseUrl) return { kind: "openai-tts", baseUrl: vc.baseUrl, model: vc.model || "tts-1", voice: vc.voice || "alloy", key: vc.key };
     return null;
@@ -96,7 +96,7 @@ export async function loadConfig(db: Db, userId: string): Promise<Resolved> {
   };
 
   const vc = parse(raw.voice);
-  let voice: VoiceCfg = toVoice(vc) ?? { kind: "edge", voice: "en-US-AriaNeural" };
+  let voice: VoiceCfg = toVoice(vc) ?? { kind: "edge", voice: "en-US-GuyNeural" };
   if (!vc && raw.elevenlabs) voice = { kind: "elevenlabs", key: raw.elevenlabs };
   const voices: VoiceCfg[] = [voice];
   const vb = toVoice(vc?.backup);
