@@ -150,3 +150,7 @@ No SQL to run.
 - **Pictures look like one film:** each video picks one art style (flat vector, cinematic painting, papercut, clay 3D, anime, retro poster) and every painted scene and sticker uses it. Paintings use the maximum quality steps, and the prompts ask for correct anatomy and shapes.
 - **Better sound:** the voice is cleaned and levelled, the music now dips automatically while the character speaks and swells in the gaps, and the final mix is normalised to YouTube's loudness (-14 LUFS) with a limiter, so videos are not too quiet or too loud.
 - **Captions** pop in with a small zoom at the start of every line.
+
+### Update 20b: Groq daily limit
+
+When a free Groq model has used its whole DAILY allowance ("tokens per day"), the script writer now skips it for the rest of the run and moves straight to the next model (Scout, Llama 3.3 70B, gpt-oss-120b, gpt-oss-20b, Qwen3 32B, Llama 3.1 8B) instead of waiting and failing. The daily allowance resets every 24 hours.

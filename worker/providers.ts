@@ -35,6 +35,9 @@ function extractJson<T>(raw: string): T {
 
 // Model names that a provider has retired are replaced by one from its live model list.
 const resolvedModel = new Map<string, string>();
+// Models whose free DAILY allowance is used up (Groq: "tokens per day"): skipped for the rest of this run.
+const spentToday = new Set<string>();
+const isDaily = (t: string) => /per day|\bTPD\b|\bRPD\b|requests per day|tokens per day/i.test(t);
 
 async function pickModel(cfg: LlmCfg, bad: string): Promise<string | null> {
   try {
@@ -100,6 +103,7 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
         res = null;
       }
       const busy = !res || [429, 500, 502, 503, 504].includes(res.status);
+      if (res && res.status === 429 && isDaily(await res.clone().text().catch(() => ""))) break; // waiting will not help: it is the daily limit
       if (!busy || attempt === waits.length) break;
       console.log(`The script writer is busy, trying again in ${waits[attempt]}s...`);
       await sleep(waits[attempt] * 1000);
@@ -114,7 +118,10 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
     const first = resolvedModel.get(cacheKey) ?? cfg.model;
     if (!isGroq) return [first];
     const big = ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.3-70b-versatile"];
-    return [...new Set(small.test(first) ? [...big, first] : [first, ...big, "openai/gpt-oss-120b"])];
+    const more = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b", "llama-3.1-8b-instant"];
+    const all = [...new Set(small.test(first) ? [...big, first, ...more] : [first, ...big, ...more])];
+    const live = all.filter((m) => !spentToday.has(`${cfg.baseUrl}|${m}`));
+    return live.length ? live : all;
   }
 
   // Sends the request; when a model refuses it (too large for the plan, not available), the next model is tried.
@@ -135,6 +142,15 @@ async function chatOnce<T>(cfg: LlmCfg, system: string, user: string, temperatur
         }
       }
       if (!res) continue;
+      if (res.status === 429) {
+        const msg = await res.clone().text().catch(() => "");
+        if (isDaily(msg)) {
+          spentToday.add(`${cfg.baseUrl}|${model}`);
+          console.log(`"${model}" has used its free daily allowance, trying the next model.`);
+          firstFail = firstFail ?? res;
+          continue;
+        }
+      }
       if (res.ok) {
         if (isGroq) resolvedModel.set(cacheKey, model);
         return res;
