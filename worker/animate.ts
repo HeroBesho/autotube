@@ -289,11 +289,22 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
         ? (() => {
             const si = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0);
             const t0 = 0.3;
-            const pr = `min(1,max(0,(t-${t0})/0.5))`; // pop-in with a little overshoot, then a gentle breathing
-            const sc = `(1+2.70158*pow(${pr}-1,3)+1.70158*pow(${pr}-1,2))*(1+0.018*sin(2*PI*t/2.2)*${pr})`;
+            const pr = `min(1,max(0,(t-${t0})/0.5))`;
+            // four ways to arrive and move, so the scenes do not all look alike: pop, slide in and bounce, drop from above, pulse
+            const v = i % 4;
+            const dir = skX < g.W / 2 ? -1 : 1;
+            const pop = `(1+2.70158*pow(${pr}-1,3)+1.70158*pow(${pr}-1,2))`;
+            const sc = v === 0 ? `${pop}*(1+0.018*sin(2*PI*t/2.2)*${pr})` : v === 3 ? `${pop}*(1+0.06*sin(2*PI*t/0.9)*${pr})` : `(1+0.02*sin(2*PI*t/2.2)*${pr})`;
+            const xe =
+              v === 1 ? `${skX}-overlay_w/2+${dir}*pow(1-${pr},2)*${Math.round(g.W * 0.8)}+${6 * (i % 2 ? 1 : -1)}*sin(2*PI*t/2.7)`
+              : `${skX}-overlay_w/2+${(i % 2 ? 1 : -1) * 10}*sin(2*PI*t/3.1)`;
+            const ye =
+              v === 1 ? `${skY}-overlay_h/2-22*abs(sin(PI*t/1.1))*${pr}`
+              : v === 2 ? `${skY}-overlay_h/2-pow(1-${pr},2)*${Math.round(g.H * 0.55)}+12*sin(2*PI*t/2.0)*${pr}`
+              : `${skY}-overlay_h/2+14*sin(2*PI*t/2.4)`;
             return [
-              `[${si}:v]format=rgba,scale=w='max(2,trunc(${skW}*${sc}/2)*2)':h='max(2,trunc(${skH}*${sc}/2)*2)':eval=frame:flags=bicubic[${L}sk]`,
-              `[${L}bg][${L}sk]overlay=x='${skX}-overlay_w/2+${(i % 2 ? 1 : -1) * 10}*sin(2*PI*t/3.1)':y='${skY}-overlay_h/2+14*sin(2*PI*t/2.4)':eval=frame:enable='gte(t,${t0})'[${L}bg2]`,
+              `[${si}:v]format=rgba,scale=w='max(2,trunc(${skW}*(${sc})/2)*2)':h='max(2,trunc(${skH}*(${sc})/2)*2)':eval=frame:flags=bicubic[${L}sk]`,
+              `[${L}bg][${L}sk]overlay=x='${xe}':y='${ye}':eval=frame:enable='gte(t,${t0})'[${L}bg2]`,
             ];
           })()
         : []),

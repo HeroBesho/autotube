@@ -7,6 +7,7 @@ import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
 import AutoRefresh from "@/components/AutoRefresh";
 import InlineAd from "@/components/InlineAd";
 import LibraryList from "@/components/LibraryList";
+import LearnedPanel, { type Lesson, type TopVideo } from "@/components/LearnedPanel";
 
 export default async function LibraryPage() {
   const profile = (await getCurrentProfile())!;
@@ -28,6 +29,11 @@ export default async function LibraryPage() {
     const { data: signed } = await db.storage.from("renders").createSignedUrls(playable, 3 * 3600);
     for (const s of signed ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
   }
+  // what the AI learned (needs supabase/update-16-learning.sql; the panel is simply empty until then)
+  const { data: lessonRows } = await db.from("lessons").select("id,kind,text").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(50);
+  const { data: topRows } = await db.from("videos").select("id,title,views").eq("user_id", profile.id).not("views", "is", null).order("views", { ascending: false }).limit(5);
+  const { data: lastReview } = await db.from("videos").select("review").eq("user_id", profile.id).not("review", "is", null).order("updated_at", { ascending: false }).limit(1);
+  const reviewSummary = ((lastReview?.[0]?.review ?? {}) as { summary?: string }).summary ?? "";
   const videos = rows.map(({ plan_title, render_path, ...v }) => ({
     ...v,
     has_plan: Boolean(plan_title),
@@ -59,6 +65,11 @@ export default async function LibraryPage() {
       <div className="panel mt-3 px-6 py-2">
         <LibraryList videos={videos} />
       </div>
+      <LearnedPanel
+        lessons={(lessonRows ?? []) as Lesson[]}
+        top={((topRows ?? []) as { id: string; title: string | null; views: number }[]).map((v) => ({ id: v.id, title: v.title ?? "Untitled", views: v.views })) as TopVideo[]}
+        summary={reviewSummary}
+      />
       <div className="mt-3">
         <InlineAd planId={profile.plan_id} offset={3} />
       </div>

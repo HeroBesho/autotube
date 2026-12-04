@@ -5,6 +5,7 @@ import { storyCost, storyOptionsSchema } from "../src/lib/story";
 import { missingSetup } from "../src/lib/slots";
 import { processVideo, type Db } from "./pipeline";
 import { processStory } from "./story";
+import { syncChannelStats } from "./learn";
 
 // Long-running process. Run it on a server that stays on (see README): `npm run worker`.
 // It does three things on a loop: start autopilot videos, pick up queued videos, clean up stuck ones.
@@ -175,6 +176,7 @@ async function tick() {
   try {
     await runAutopilot();
     await pickUpJobs();
+    void syncChannelStats(db).catch(() => undefined);
     if (Date.now() - lastCleanup > 5 * 60 * 1000) {
       lastCleanup = Date.now();
       await failStuck();

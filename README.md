@@ -162,3 +162,12 @@ The Library has a **Retry all failed (N)** button (shown only when something fai
 ### Update 20d: one voice only (a man's voice)
 
 Before, if the main voice failed for one scene (for example the paid voice ran out), that scene fell back to a different, female voice, so the video had two voices. Now the first voice that works is locked in for the whole video and retried up to 4 times per scene if it hiccups. The free fallback voices are all men's voices (English: Guy; Arabic: Shakir; Spanish: Alvaro; French: Henri; German: Conrad; and so on), and the default voice is Guy.
+
+## Update 21: the AI reviews its videos, learns, reads views and copies hits
+
+**Run supabase/update-16-learning.sql** (already applied to the live database).
+
+- **Review after every video:** once a video is published the AI looks at 5 frames plus the script and saves exactly 5 good and 5 bad general points (it cannot watch motion or hear sound). Points that say about the same thing are merged (the newer one replaces the older), so nothing stacks up; each side keeps at most 25.
+- **Lessons used:** the script writer is told to repeat the good points and never repeat the bad ones. You can see and remove them in the Library under "What the AI learned".
+- **Views:** the worker reads each video's views from YouTube (about every 6 hours, 1 quota unit per 50 videos). When a video has at least 3 times the channel's average views (and at least 30), a similar video is queued automatically, once per hit, using credits and the daily limit. It needs at least 4 videos older than a day, and it is skipped when credits or the daily limit are used up (it tries again later).
+- **More movement in cartoon scenes:** the subject picture now arrives in 4 different ways (pop, slide in and bounce, drop from above, pulse) instead of always the same.

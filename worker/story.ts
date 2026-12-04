@@ -18,6 +18,7 @@ import {
   youtubeAccessToken, youtubeThumbnailFile, youtubeUpload,
 } from "./providers";
 import { paintArt } from "./artpaint";
+import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
@@ -183,7 +184,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
   const allowed = o.categories.length ? o.categories : long ? LONG_CATEGORIES : SHORT_CATEGORIES;
   const sceneCount = long ? Math.round(o.durationSec / 5) : Math.round(o.durationSec / 3.4);
   const lang = `Write narration, title, description and tags in ${langName}. Everything else in English. Tone: ${tone}.`;
-  const rules =
+  const rulesBase =
     "Never include hateful, sexual, graphically violent or misleading content. " +
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
@@ -196,6 +197,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
       : `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. `) +
     (mode === "animated" || mode === "drawn" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
     ` Sound effects library (pick the one that fits the moment, about one scene in two, never the same one twice in a row): ${sfxMenu()}.`;
+  const rules = rulesBase + ((video as StoryVideo & { lessonsText?: string }).lessonsText ?? "");
   const avoid = history.length
     ? ` Videos this channel already made (never repeat these topics, characters, facts or close variations; choose something clearly different): ${history.slice(0, 70).join(" | ")}.`
     : "";
@@ -937,6 +939,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const info: EmoteInfo[] = animated ? EMOTIONS.map((e) => ({ name: e.name, description: e.description })) : emotes.map((e) => ({ name: e.name, description: e.description ?? "" }));
       const { data: pastRows } = await db.from("videos").select("title").eq("user_id", video.user_id).neq("id", video.id).not("title", "is", null).order("created_at", { ascending: false }).limit(80);
       const history = ((pastRows ?? []) as { title: string | null }[]).map((r) => r.title ?? "").filter(Boolean);
+      (video as StoryVideo & { lessonsText?: string }).lessonsText = lessonsPrompt(await loadLessons(db, video.user_id).catch(() => ({ good: [], bad: [] })));
       let note = "";
       plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
       for (let again = 0; again < 2; again++) {
@@ -1200,6 +1203,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     // the finished video stays in the person's storage, so the library can play it without YouTube
     await setStatus(db, video.id, "published", { title: clean(plan.title, 100), description, youtube_video_id: ytId, error: null });
     await pruneRenders(db, video.user_id);
+    // the AI reviews the finished video and keeps 5 good and 5 bad points for the next ones
+    await reviewVideo(db, cfg, video, plan, outPath, dir);
   } catch (e) {
     const base = e instanceof ProviderError ? e.message : e instanceof Error ? `Something went wrong: ${e.message}` : "Something went wrong.";
     const message = `Stopped while ${STEP_LABEL[step] ?? step}. ${base}`;
