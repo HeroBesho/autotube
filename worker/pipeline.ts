@@ -1,3 +1,4 @@
+import { failOrPause } from "./limits";
 import { execFile } from "child_process";
 import { existsSync } from "fs";
 import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
@@ -490,7 +491,7 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
       e instanceof ProviderError ? e.message : e instanceof Error ? `Something went wrong: ${e.message}` : "Something went wrong.";
     const message = `Stopped while ${STEP_LABEL[step] ?? step}. ${base}`;
     console.error(`[video ${video.id}]`, message);
-    await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: message.slice(0, 300) });
+    await failOrPause(db, video, e, message);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

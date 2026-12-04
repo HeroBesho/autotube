@@ -1,3 +1,4 @@
+import { failOrPause } from "./limits";
 import { BACKDROPS, EFFECTS, PIECES, clearBitmaps } from "./vector";
 import { allKitNames, setUserKits } from "./library";
 import { loadKitImages } from "./kitimages";
@@ -1209,7 +1210,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     const base = e instanceof ProviderError ? e.message : e instanceof Error ? `Something went wrong: ${e.message}` : "Something went wrong.";
     const message = `Stopped while ${STEP_LABEL[step] ?? step}. ${base}`;
     console.error(`[video ${video.id}]`, message);
-    await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: message.slice(0, 300) });
+    await failOrPause(db, video, e, message);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

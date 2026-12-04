@@ -1,0 +1,35 @@
+import { ProviderError } from "./providers";
+import { friendlyError } from "../src/lib/errors";
+import type { Db } from "./pipeline";
+
+// A free AI used up its limit: how long to wait (ms), or null when the error is something else.
+export function limitWaitMs(e: unknown): number | null {
+  const msg = e instanceof Error ? e.message : "";
+  if (!(e instanceof ProviderError) && !/429|quota/i.test(msg)) return null;
+  if (/quotaExceeded|exceeded your (daily )?quota|uploadLimitExceeded/i.test(msg)) return 3 * 3600 * 1000;
+  if (!/\b429\b|rate limit|RESOURCE_EXHAUSTED|too many requests/i.test(msg)) return null;
+  const m = /try again in\s*(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)s)?/i.exec(msg);
+  const secs = m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0;
+  const ms = secs > 0 ? (secs + 30) * 1000 : 30 * 60 * 1000;
+  return Math.min(Math.max(ms, 2 * 60 * 1000), 24 * 3600 * 1000);
+}
+
+const waitText = (ms: number) => (ms >= 3600000 ? `${Math.round(ms / 360000) / 10} hours` : `${Math.max(1, Math.round(ms / 60000))} minutes`);
+
+// On a limit the video is put back in the queue and its owner is paused until the limit refreshes (autopilot waits too);
+// anything else fails with a short, simple message.
+export async function failOrPause(db: Db, video: { id: string; user_id: string }, e: unknown, rawMessage: string): Promise<void> {
+  const wait = limitWaitMs(e);
+  if (wait) {
+    const { data } = await db.from("videos").select("created_at").eq("id", video.id).maybeSingle();
+    const age = data?.created_at ? Date.now() - new Date(data.created_at as string).getTime() : 0;
+    if (age < 3 * 86400000) {
+      const until = new Date(Date.now() + wait).toISOString();
+      await db.from("profiles").update({ paused_until: until }).eq("id", video.user_id);
+      await db.from("videos").update({ status: "queued", error: `Waiting: the free AI limit is used up. It continues by itself in about ${waitText(wait)}.`, updated_at: new Date().toISOString() }).eq("id", video.id);
+      console.log(`[video ${video.id}] limit reached, waiting until ${until}`);
+      return;
+    }
+  }
+  await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: friendlyError(rawMessage).slice(0, 200) });
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { friendlyError } from "@/lib/errors";
 import { AnimatePresence, motion } from "framer-motion";
 import LibraryMenu from "@/components/LibraryMenu";
 import RetryButton from "@/components/RetryButton";
@@ -45,7 +46,7 @@ export default function LibraryList({ videos }: { videos: VideoRow[] }) {
                     ))}
                   </div>
                 )}
-                {v.error && <p className="mt-1.5 text-sm text-live">{v.error}</p>}
+                {v.error && <p className="mt-1.5 text-sm text-live">{friendlyError(v.error)}</p>}
               </div>
               <div className="flex items-center gap-3">
                 {v.watch_url ? <WatchButton url={v.watch_url} /> : v.status === "published" && <span className="text-xs text-mist">Watch here works for new videos (older ones are on YouTube only)</span>}

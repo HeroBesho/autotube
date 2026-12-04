@@ -23,7 +23,13 @@ let busyAt = Date.now(); // last time there was something to do
 
 async function claimNext(): Promise<Parameters<typeof processVideo>[1] | null> {
   const base = "id,user_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url";
-  const query = (cols: string) => db.from("videos").select(cols).eq("status", "queued").order("created_at", { ascending: true }).limit(1);
+  // people whose free AI limit is used up wait until it refreshes
+  const { data: paused } = await db.from("profiles").select("id").gt("paused_until", new Date().toISOString());
+  const pausedIds = (paused ?? []).map((p) => p.id as string);
+  const query = (cols: string) => {
+    const q = db.from("videos").select(cols).eq("status", "queued").order("created_at", { ascending: true }).limit(1);
+    return pausedIds.length ? q.not("user_id", "in", `(${pausedIds.join(",")})`) : q;
+  };
   // The retry columns come from update-6-retry.sql. Until it is run, the worker still works without them.
   let { data, error } = await query(`${base},plan,render_path,mode,story`);
   if (error) ({ data, error } = await query(`${base},plan,render_path`));
@@ -39,7 +45,7 @@ async function claimNext(): Promise<Parameters<typeof processVideo>[1] | null> {
   // Only one worker wins this update, so a video is never processed twice.
   const { data: claimed } = await db
     .from("videos")
-    .update({ status: "writing", updated_at: new Date().toISOString() })
+    .update({ status: "writing", error: null, updated_at: new Date().toISOString() })
     .eq("id", next.id)
     .eq("status", "queued")
     .select("id");
@@ -68,6 +74,7 @@ async function runAutopilot() {
     .select("id,autopilot_every_hours,next_run_at,preferences")
     .eq("autopilot_enabled", true)
     .or(`next_run_at.is.null,next_run_at.lte.${nowIso}`)
+    .or(`paused_until.is.null,paused_until.lte.${nowIso}`)
     .limit(50);
 
   for (const u of due ?? []) {

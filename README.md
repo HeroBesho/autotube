@@ -171,3 +171,10 @@ Before, if the main voice failed for one scene (for example the paid voice ran o
 - **Lessons used:** the script writer is told to repeat the good points and never repeat the bad ones. You can see and remove them in the Library under "What the AI learned".
 - **Views:** the worker reads each video's views from YouTube (about every 6 hours, 1 quota unit per 50 videos). When a video has at least 3 times the channel's average views (and at least 30), a similar video is queued automatically, once per hit, using credits and the daily limit. It needs at least 4 videos older than a day, and it is skipped when credits or the daily limit are used up (it tries again later).
 - **More movement in cartoon scenes:** the subject picture now arrives in 4 different ways (pop, slide in and bounce, drop from above, pulse) instead of always the same.
+
+## Update 22: short errors, and waiting when a free AI limit is used up
+
+**Run supabase/update-17-limit-pause.sql** (already applied to the live database).
+
+- **Short, simple errors:** failures now say one plain sentence, for example "The free AI used up its limit for now. It continues by itself when the limit refreshes." or "YouTube's daily upload limit was reached. Try again tomorrow." The long technical text only goes to the worker log. Old failed videos are shown with the simple wording too.
+- **Waiting instead of failing:** when a free AI says its limit is used up (Groq "tokens per day", other 429 errors, YouTube quota), the video goes back to the queue with a "Waiting: ... continues by itself in about N minutes" note, keeps its saved script and render, and does not lose credits. That person's other queued videos and **autopilot also wait** until the limit refreshes (the wait time comes from the provider's own message; 30 minutes if it gives none). A video waiting more than 3 days fails normally.
