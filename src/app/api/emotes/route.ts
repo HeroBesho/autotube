@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (!name || !(file instanceof File)) return NextResponse.json({ error: "Give the emote a name and an image." }, { status: 400 });
   const isModel = name === "__model";
   const isPart = /^__part_(head|body|arm_l|arm_r|hand_l|hand_r|legs)$/.test(name);
-  const isFace = /^__face_(neutral|happy|excited|laughing|sad|angry|shocked|scared|confused|thinking|love|proud|sleepy|cool|nervous)$/.test(name);
+  const isFace = /^__face_(((neutral|happy|excited|laughing|sad|angry|shocked|scared|confused|thinking|love|proud|sleepy|cool|nervous)(_open)?)|blink)$/.test(name);
   if (name.startsWith("__") && !isModel && !isPart && !isFace) return NextResponse.json({ error: "That name is reserved." }, { status: 400 });
   if (file.type !== "image/png" || file.size > (isModel ? MODEL_BYTES : MAX_BYTES)) return NextResponse.json({ error: `The ${isModel ? "model" : "emote"} must be a PNG under ${isModel ? 5 : 2} MB.` }, { status: 400 });
 

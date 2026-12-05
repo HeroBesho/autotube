@@ -6,6 +6,7 @@ import { MUSIC_NAMES, SFX_NAMES, makeMusic, makeSfxFile, musicMenu, sfxMenu } fr
 import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt } from "./codeart";
 import { SPRITE_NAMES } from "./sprites";
 import { ACTIONS, EMOTIONS, prepareAnimScene, type Action } from "./animate";
+import { buildFaceTrack } from "./talk";
 import { buildRig, buildPartsRig, type Rig, type RigInput } from "./rig";
 import { PART_KEYS, type PartKey } from "./parts-layout";
 import { execFile } from "child_process";
@@ -805,10 +806,15 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const side = o.moveCharacter ? scene.side : "right";
   const art = clearOfCharacter(scene.art && scene.art.kind === "pixel" ? scene.art : EMPTY_ART, side, long);
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null });
+  // mouth follows the voice, eyes blink (only when the character has those faces)
+  const faceTrack = rig ? await buildFaceTrack(rig.faceHeads, scene.emote, p.voice, sec, i + 1, dir, `s${i}`, rig.head).catch(() => null) : null;
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
-  for (const img of a.images) inputs.push("-loop", "1", "-framerate", "30", "-t", sec.toFixed(2), "-i", img);
+  for (const img of a.images) {
+    if (typeof img === "string") inputs.push("-loop", "1", "-framerate", "30", "-t", sec.toFixed(2), "-i", img);
+    else inputs.push("-f", "concat", "-safe", "0", "-t", sec.toFixed(2), "-i", img.concat);
+  }
   const built = a.chain(0, 1, 2, 3, 4, `m${i}`);
   const chain = [...built.filters];
   let cur = built.out;

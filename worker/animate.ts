@@ -111,7 +111,7 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 export type AnimGeo = { W: number; H: number; long: boolean };
 export const ACTIONS = ["none", "enter", "wave", "point", "present"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null }; // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null }; // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -124,7 +124,7 @@ const norm180 = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
 
 // Writes the raw frames and returns the pieces renderScene needs.
 export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0: PixelArt, emotion: string, side: "left" | "right" | "center", slideIn0: boolean, modelPath: string, sec: number, act: AnimAct = { action: "none" }): Promise<{
-  raws: { path: string; w: number; h: number }[]; images: string[]; fps: number; chain: (b: number, p: number, fr: number, f: number, m: number, base: string) => { filters: string[]; out: string };
+  raws: { path: string; w: number; h: number }[]; images: (string | { concat: string })[]; fps: number; chain: (b: number, p: number, fr: number, f: number, m: number, base: string) => { filters: string[]; out: string };
 }> {
   // The thing the line is about (drawn on its own, background removed): it pops in, floats, and the character points at it.
   const portrait = g.H > g.W;
@@ -328,6 +328,6 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       { path: bgPath, w: smooth ? vw : gw, h: smooth ? vh : gh }, { path: pxPath, w: gw, h: gh },
       { path: frPath, w: hasFront ? vw : 16, h: hasFront ? vh : 16 }, { path: fxPath, w: gw, h: gh },
     ],
-    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : []), ...(stk ? [stk.file] : [])], fps, chain,
+    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), act.faceTrack ? { concat: act.faceTrack } : rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : []), ...(stk ? [stk.file] : [])], fps, chain,
   };
 }

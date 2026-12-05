@@ -188,3 +188,13 @@ Before, if the main voice failed for one scene (for example the paid voice ran o
 - **Shared by the account:** the AI keys (script, voice, Cloudflare drawing), your Google app, language/tone/privacy, credits and the daily video limit, and the Training drawings.
 - **Safety:** the selected channel is stored in a cookie but always checked against your own channels, so it cannot open someone else's. There are no collaborators.
 - **Worker:** autopilot runs per channel; each video is made with its own channel's character, music, lessons and YouTube login.
+
+## Update 24: living faces (Phase 2 of the overhaul)
+
+No database change.
+
+- **Talking mouth:** the worker measures how loud the voice is in each 1/30 second and switches the head to the "mouth open" face when it is loud and back when it is quiet (it never flickers faster than about 10 times a second).
+- **Blinking:** a "blink" face (eyes closed) shows for about 0.15 s every 2 to 5 seconds, at uneven gaps.
+- **Emote studio (Character tab):** besides the 15 feelings there are now a "mouth open" copy of each feeling and one "blink" face. New button **Make the next 4 missing faces** draws them one after another (a few at a time so the free Cloudflare quota lasts); each waits in a list for you to Save or Throw away. Expressions are asked for as strong, exaggerated cartoon faces with thin outlines and flat colours. Mouth-open faces start from the saved base face, the blink from the neutral face.
+- **Without the extra faces** videos work exactly as before: a feeling only needs its base face, and talking/blinking switch on by themselves as soon as "<feeling> - mouth open" and/or "blink" exist.
+- Only characters made from separate pieces (head, chest, arms, legs) use faces.
