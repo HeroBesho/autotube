@@ -198,3 +198,12 @@ No database change.
 - **Emote studio (Character tab):** besides the 15 feelings there are now a "mouth open" copy of each feeling and one "blink" face. New button **Make the next 4 missing faces** draws them one after another (a few at a time so the free Cloudflare quota lasts); each waits in a list for you to Save or Throw away. Expressions are asked for as strong, exaggerated cartoon faces with thin outlines and flat colours. Mouth-open faces start from the saved base face, the blink from the neutral face.
 - **Without the extra faces** videos work exactly as before: a feeling only needs its base face, and talking/blinking switch on by themselves as soon as "<feeling> - mouth open" and/or "blink" exist.
 - Only characters made from separate pieces (head, chest, arms, legs) use faces.
+
+## Update 25: moving objects (Phase 3 of the overhaul)
+
+No database change.
+
+- **The subject moves with the line:** in "Fully drawn" videos the script writer now gives each painted subject a `motion`: float (default), bounce, kick, throw, roll, walk, hop, hold, pet, fall or spin, chosen from the verb in the line ("he kicks the ball" = kick, "the cat sits" = pet, facts and places = float). Paths are smooth ffmpeg curves (worker/motion.ts): a kicked ball flies in an arc with spin and settles, a thrown one goes out and comes back, a rolled one rolls along the ground, a walking animal walks toward the narrator.
+- **The character acts with it:** new actions kick (a lean and a small hop at the kick), throw (arm goes up, swings, comes down), hold and pet (the arm reaches the object; petting strokes), and jump. If the writer gives a motion but no action, the matching action is used.
+- **How the objects are made:** simple cartoon objects are painted by the Drawing AI as one cut-out picture that is moved and turned by code (a free way that needs no extra AI quota). Parts-based objects with bending legs or tails are not built yet; complex things keep generic motion.
+- Scenes with a real photo or no subject are unchanged.

@@ -7,6 +7,7 @@ import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt
 import { SPRITE_NAMES } from "./sprites";
 import { ACTIONS, EMOTIONS, prepareAnimScene, type Action } from "./animate";
 import { buildFaceTrack } from "./talk";
+import { MOTIONS, MOTION_ACTION, type Motion } from "./motion";
 import { buildRig, buildPartsRig, type Rig, type RigInput } from "./rig";
 import { PART_KEYS, type PartKey } from "./parts-layout";
 import { execFile } from "child_process";
@@ -53,7 +54,7 @@ type Sfx = string; // "none" or a name from the sound effect library
 type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "shapes";
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; outro?: boolean };
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -129,11 +130,21 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   const side = SIDES.find((s) => s === raw?.side) ?? (i % 2 ? "left" : "right");
   const sfx = SFX_LIST.find((s) => s === raw?.sfx) ?? "none";
   const action = ACTIONS.find((a) => a === String((raw as { action?: unknown })?.action ?? "").toLowerCase()) ?? "none";
+  const motion = MOTIONS.find((m) => m === String((raw as { motion?: unknown })?.motion ?? "").toLowerCase());
   const pt = (raw as { point?: { x?: unknown; y?: unknown } })?.point;
   const px = Number(pt?.x), py = Number(pt?.y);
   const point = isFinite(px) && isFinite(py) ? { x: Math.min(95, Math.max(5, px)), y: Math.min(85, Math.max(8, py)) } : undefined;
-  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art, action: action === "point" && !point ? "none" : action, point, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
+  const subjectText = clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined;
+  // what the character does with the thing follows its movement, unless the writer chose another action
+  const act0 = action === "point" && !point ? "none" : action;
+  const act = act0 === "none" && subjectText && motion ? MOTION_ACTION[motion] ?? "none" : act0;
+  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art, action: act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
 }
+
+// How the thing in the picture moves, and what the character does with it. Calm and smooth, never every scene.
+const MOTION_RULES =
+  'The "subject" moves to match what the line says, in a calm, smooth way: "motion": "kick" (a ball or object is kicked away: also action "kick"), "throw" (thrown and caught: action "throw"), "roll" (rolls along the ground), "bounce" (a ball bouncing), "walk" (an animal or person walks toward the narrator), "hop" (jumps up and down happily), "hold" (the character holds it up: action "hold"), "pet" (a cat or dog or small animal is petted: action "pet"), "fall" (drops from above), "spin" (turns around), or "float" (hovers softly, the default for things that do not act). ' +
+  'Choose the verb that the line really describes (for example "he kicks the ball" = kick, "a cat sits there" = pet, "the ball rolls" = roll); use float for ideas, places, machines and facts. Keep the object simple and cartoon-like so it reads clearly while it moves.';
 
 // Smooth code-drawn pieces (glowing sun, planets, fire...) that sit next to the pixel sprites. The picture must be built from THE TOPIC of the line.
 const vectorHelp = () =>
@@ -165,7 +176,7 @@ const animHelp = () =>
 
 const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump", "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
   (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
@@ -198,7 +209,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
     (mode === "drawn"
-      ? `Every scene has a picture behind the character. About one scene in three shows a REAL photo (visual photo, with a "search") when the line is about a real place, building, object, machine, animal or product that people recognise; never a photo of a person. All other scenes are visual ai: a beautiful painted illustration, and every one of them is drawn in TWO parts: "subject" = the ONE main thing this exact line is about, 2 to 6 words (for example "a green electric hybrid car", "a glowing meteor", "a stack of gold coins"), painted on its own so it pops in, floats and the character points at it; and "prompt" = only the BACKDROP behind it, without that subject (for example "a sunny European coastal road with mountains behind, golden light, no vehicles"). The subject must be what the narrator is saying right now, never something generic. Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture) or "none". Vary the emotion to match each line and never use one emotion more than twice in a row. `
+      ? `Every scene has a picture behind the character. About one scene in three shows a REAL photo (visual photo, with a "search") when the line is about a real place, building, object, machine, animal or product that people recognise; never a photo of a person. All other scenes are visual ai: a beautiful painted illustration, and every one of them is drawn in TWO parts: "subject" = the ONE main thing this exact line is about, 2 to 6 words (for example "a green electric hybrid car", "a glowing meteor", "a stack of gold coins"), painted on its own so it pops in, floats and the character points at it; and "prompt" = only the BACKDROP behind it, without that subject (for example "a sunny European coastal road with mountains behind, golden light, no vehicles"). The subject must be what the narrator is saying right now, never something generic. Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture), "kick", "throw", "hold", "pet", "jump" (see below) or "none". ${MOTION_RULES} Vary the emotion to match each line and never use one emotion more than twice in a row. `
       : mode === "animated"
       ? `Every scene is an animated picture. ${animHelp()} `
       : mode === "code"
@@ -808,7 +819,7 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
   // mouth follows the voice, eyes blink (only when the character has those faces)
   const faceTrack = rig ? await buildFaceTrack(rig.faceHeads, scene.emote, p.voice, sec, i + 1, dir, `s${i}`, rig.head).catch(() => null) : null;
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack });
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack, motion: scene.motion ?? null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) {

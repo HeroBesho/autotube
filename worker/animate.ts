@@ -7,6 +7,7 @@ import { createWriteStream } from "node:fs";
 import { sceneLayers, isSmooth, SMOOTH_SPRITES, GROUND_AT, type PixelArt } from "./codeart";
 import type { Rig, Limb } from "./rig";
 import { expressionShapes } from "./fx";
+import { motionPlan, type Motion, type Plan } from "./motion";
 
 const run = promisify(execFile);
 
@@ -41,8 +42,10 @@ export const EMOTION_NAMES = EMOTIONS.map((e) => e.name);
 // The same expression text is given to ffmpeg and evaluated here (to place the marks), so they always agree.
 type Fn = (t: number) => number;
 const compile = (expr: string): Fn => {
-  const f = new Function("t", "sin", "abs", "pow", "max", "min", "PI", `return (${expr});`) as (...a: number[]) => number;
-  return (t) => f(t, Math.sin as unknown as number, Math.abs as unknown as number, Math.pow as unknown as number, Math.max as unknown as number, Math.min as unknown as number, Math.PI);
+  const f = new Function("t", "sin", "abs", "pow", "max", "min", "PI", "clip", "gte", `return (${expr});`) as (...a: number[]) => number;
+  const clip = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+  const gte = (a: number, b: number) => (a >= b ? 1 : 0);
+  return (t) => f(t, Math.sin as unknown as number, Math.abs as unknown as number, Math.pow as unknown as number, Math.max as unknown as number, Math.min as unknown as number, Math.PI, clip as unknown as number, gte as unknown as number);
 };
 export const emotionByName = (n: string): Emotion => EMOTIONS.find((e) => e.name === n) ?? EMOTIONS[0];
 
@@ -109,9 +112,9 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 }
 
 export type AnimGeo = { W: number; H: number; long: boolean };
-export const ACTIONS = ["none", "enter", "wave", "point", "present"] as const;
+export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null }; // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null }; // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -136,7 +139,8 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     skH = Math.max(8, Math.round((stk.h * k) / 2) * 2);
     skX = Math.round(g.W * (side === "left" ? 0.7 : side === "right" ? 0.3 : 0.5));
     skY = Math.round(g.H * (portrait ? (side === "center" ? 0.26 : 0.3) : 0.42));
-    act = { ...act, action: act.action === "none" && i % 2 === 0 ? "point" : act.action, point: { x: (skX / g.W) * 100, y: (skY / g.H) * 100 } };
+    const moving = act.motion && act.motion !== "float";
+    act = { ...act, action: act.action === "none" && i % 2 === 0 && !moving ? "point" : act.action, point: { x: (skX / g.W) * 100, y: (skY / g.H) * 100 } };
   }
   let art: PixelArt = { ...art0, smooth: true }; // everything around him is drawn smooth
   const vw = g.long ? 480 : 270;
@@ -146,7 +150,13 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const cell = g.W / gw;
   const fps = 30;
   const frames = Math.max(2, Math.ceil(sec * fps) + 1);
-  const em = emotionByName(emotion);
+  const em0 = emotionByName(emotion);
+  // the character's own moves for what he does with the object: a kick leans and hops, a jump is two hops
+  const KT = 1.0;
+  const bump = (a: number, b: number) => `pow(sin(PI*clip((t-${a})/${b - a},0,1)),2)`;
+  const em = act.action === "kick" ? { ...em0, rot: `(${em0.rot})-5*${bump(KT - 0.3, KT + 0.4)}`, dy: `(${em0.dy})-0.04*${bump(KT - 0.2, KT + 0.3)}` }
+    : act.action === "jump" ? { ...em0, dy: `(${em0.dy})-0.1*abs(sin(PI*t*1.3))*gte(t,0.3)` }
+    : em0;
   const rig = act.rig ?? null;
   const action: Action = act.action;
   // the character's size over time: pops in, or shrinks to a presenter in the corner
@@ -190,11 +200,17 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     const loC = 12 - lo, hiC = g.W - 12 - hi;
     cx = loC <= hiC ? Math.round(Math.min(hiC, Math.max(loC, cx))) : Math.round(g.W / 2);
   }
+  // where the object goes and what it does (kick, throw, roll...): the character's hand follows it for hold, pet and throw
+  let plan: Plan | null = null;
+  if (stk && act.motion && act.motion !== "float") {
+    plan = motionPlan(act.motion, { W: g.W, H: g.H, skX, skY, skW, skH, cx, feet, ch, cw, dir: skX < cx ? -1 : 1 });
+    if (plan?.point && (action === "hold" || action === "pet" || action === "throw")) act = { ...act, point: plan.point };
+  }
   if (rig && limbs.length) {
     actor = 0;
     const shoulderX = (l: Limb) => cx + (l.x / rig.w - 0.5) * cw;
     if (action === "wave" || action === "enter") actor = Math.max(0, limbs.findIndex((l) => l.side === 1));
-    else if (action === "point" && act.point) {
+    else if ((action === "point" || action === "hold" || action === "pet" || action === "throw") && act.point) {
       let bestD = Infinity;
       limbs.forEach((l, idx) => { const dd = Math.abs(shoulderX(l) - (act.point!.x / 100) * g.W); if (dd < bestD) { bestD = dd; actor = idx; } });
     }
@@ -203,13 +219,20 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       if (idx !== actor) { limbDeg.push(idle); return; }
       let D = 0;
       if (action === "wave" || action === "enter") D = norm180((Math.atan2(-1, 0.4 * sh.side) * 180) / Math.PI - sh.baseAngle);
-      else if (action === "point" && act.point) {
+      else if ((action === "point" || action === "hold" || action === "pet" || action === "throw") && act.point) {
         const sy0 = feet - ch + (sh.y / rig.h) * ch;
         D = norm180((Math.atan2((act.point.y / 100) * g.H - sy0, (act.point.x / 100) * g.W - shoulderX(sh)) * 180) / Math.PI - sh.baseAngle);
       }
       if (action === "wave") limbDeg.push(`min(1,t/0.35)*${D.toFixed(1)}+min(1,t/0.5)*16*sin(2*PI*t*2.6)+${idle}`);
       else if (action === "enter") limbDeg.push(`min(1,max(0,(t-0.5)/0.3))*(1-min(1,max(0,(t-2.2)/0.4)))*(${D.toFixed(1)}+16*sin(2*PI*t*2.6))+${idle}`);
       else if (action === "point") limbDeg.push(`min(1,t/0.4)*${D.toFixed(1)}+2*sin(2*PI*t*1.5)`);
+      else if (action === "hold") limbDeg.push(`min(1,t/0.4)*${D.toFixed(1)}+2*sin(2*PI*t*1.1)`);
+      else if (action === "pet") limbDeg.push(`min(1,t/0.4)*${D.toFixed(1)}+9*sin(2*PI*t*2.4)`);
+      else if (action === "throw") {
+        // arm goes up, swings toward the target at the throw, then comes down
+        const up = norm180(-90 - sh.baseAngle);
+        limbDeg.push(`${up.toFixed(1)}*clip((t-0.5)/0.35,0,1)*(1-clip((t-1.0)/0.25,0,1))+${D.toFixed(1)}*clip((t-1.0)/0.25,0,1)*(1-clip((t-1.5)/0.5,0,1))+${idle}`);
+      }
       else limbDeg.push(idle);
     });
   }
@@ -249,7 +272,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const shakeX = shakeAmp ? `${shakeAmp}*sin(t*55)*max(0,1-t/${shakeLen})` : "0";
   const shakeY = shakeAmp ? `${shakeAmp}*cos(t*47)*max(0,1-t/${shakeLen})` : "0";
   // the puppet: body, resting arms, head, and last the arm that waves or points, so the head never hides the hand
-  const front = rig && (action === "wave" || action === "enter" || action === "point") ? actor : -1;
+  const front = rig && (action === "wave" || action === "enter" || action === "point" || action === "hold" || action === "pet" || action === "throw") ? actor : -1;
   const rigFilters = (m: number, L: string, _bg = "bg"): string[] => {
     if (!rig) return [`[${m}:v]format=rgba[${L}M]`];
     const out: string[] = [`[${m}:v]format=rgba,pad=${rig.w + 2 * P}:${rig.h + P}:${P}:${P}:color=0x00000000[${L}rb]`];
@@ -302,6 +325,15 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
               v === 1 ? `${skY}-overlay_h/2-22*abs(sin(PI*t/1.1))*${pr}`
               : v === 2 ? `${skY}-overlay_h/2-pow(1-${pr},2)*${Math.round(g.H * 0.55)}+12*sin(2*PI*t/2.0)*${pr}`
               : `${skY}-overlay_h/2+14*sin(2*PI*t/2.4)`;
+            if (plan) {
+              // the object does what the line says (kick, throw, roll...): it pops in where it starts, then follows its path
+              const D = Math.ceil((Math.hypot(skW, skH) * 1.5) / 2) * 2;
+              const spin = plan.rot ? `rotate=a='(${plan.rot})*PI/180':ow=${D}:oh=${D}:c=none,` : "";
+              return [
+                `[${si}:v]format=rgba,scale=${skW}:${skH}:flags=bicubic,pad=${D}:${D}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,${spin}scale=w='max(2,trunc(${D}*(${pop})/2)*2)':h='max(2,trunc(${D}*(${pop})/2)*2)':eval=frame:flags=bicubic[${L}sk]`,
+                `[${L}bg][${L}sk]overlay=x='${plan.x}-overlay_w/2':y='${plan.y}-overlay_h/2':eval=frame:enable='gte(t,${t0})'[${L}bg2]`,
+              ];
+            }
             return [
               `[${si}:v]format=rgba,scale=w='max(2,trunc(${skW}*(${sc})/2)*2)':h='max(2,trunc(${skH}*(${sc})/2)*2)':eval=frame:flags=bicubic[${L}sk]`,
               `[${L}bg][${L}sk]overlay=x='${xe}':y='${ye}':eval=frame:enable='gte(t,${t0})'[${L}bg2]`,
