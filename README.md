@@ -207,3 +207,13 @@ No database change.
 - **The character acts with it:** new actions kick (a lean and a small hop at the kick), throw (arm goes up, swings, comes down), hold and pet (the arm reaches the object; petting strokes), and jump. If the writer gives a motion but no action, the matching action is used.
 - **How the objects are made:** simple cartoon objects are painted by the Drawing AI as one cut-out picture that is moved and turned by code (a free way that needs no extra AI quota). Parts-based objects with bending legs or tails are not built yet; complex things keep generic motion.
 - Scenes with a real photo or no subject are unchanged.
+
+## Update 26: scripts and loops (Phase 4 of the overhaul)
+
+No database change.
+
+- **Shorts are 20, 30 or 40 seconds** (was 30/45/60). Older saved settings of 45 or 60 are shortened to 40.
+- **Like and subscribe, once, early:** the old closing outro is gone. A short line ("Like and subscribe for more!") is spoken in its own quick scene right after the hook in Shorts, and in the middle of long videos. Any subscribe request the writer adds elsewhere is removed, and there is no goodbye at the end.
+- **Narrative loop (Shorts):** the writer is told the Short replays instantly, so the last line must hand over to the hook (a payoff first, then an unfinished thought or a question the hook answers). The editor pass keeps that link.
+- **Visual loop (Shorts):** the last scene uses the first scene's backdrop and side, its camera move ends where the first one starts, and the character slides out and shrinks in the last half second, exactly mirroring how he pops in at the start, so the end flows into the beginning. In a test render the character is fully gone at the last frame and fully absent at the first.
+- Long videos are not looped.

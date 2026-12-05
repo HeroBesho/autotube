@@ -114,7 +114,7 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 export type AnimGeo = { W: number; H: number; long: boolean };
 export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null }; // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -160,7 +160,9 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const rig = act.rig ?? null;
   const action: Action = act.action;
   // the character's size over time: pops in, or shrinks to a presenter in the corner
-  const S = action === "enter" ? "(0.2+0.8*(1-pow(1-min(1,t/0.55),3))+0.1*sin(PI*min(1,t/0.55)))" : action === "present" ? "(1-0.36*min(1,t/0.5))" : "1";
+  const S0 = action === "enter" ? "(0.2+0.8*(1-pow(1-min(1,t/0.55),3))+0.1*sin(PI*min(1,t/0.55)))" : action === "present" ? "(1-0.36*min(1,t/0.5))" : "1";
+  const loopOut = act.loopSlide != null ? `clip((t-${(sec - 0.55).toFixed(2)})/0.5,0,1)` : null;
+  const S = loopOut ? `(${S0}*(1-0.8*${loopOut}))` : S0;
   const Sf = compile(S);
   const slideIn = slideIn0 || action === "enter";
   // something to point at: a glowing ring in front of the drawn scene (painted pictures and stickers need no marker)
@@ -266,7 +268,9 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const cwP = Math.round((cw * Math.max(1.5, kw * 1.15)) / 2) * 2, chP = Math.round((ch2 * Math.max(1.35, (kh / 1.08) * 1.2)) / 2) * 2;
   const a0 = Math.round((cwP / G) * 1.3), b0 = Math.round((chP / G) * 1.3);
   const slideDir = side === "left" ? -0.6 : side === "right" ? 0.6 : action === "enter" ? 0.6 : 0;
-  const sl = slideIn ? `pow(max(0,1-t/0.4),2)*${slideDir}*${g.W}` : "0";
+  const slIn = slideIn ? `pow(max(0,1-t/0.4),2)*${slideDir}*${g.W}` : "0";
+  // the last scene of a looping Short: he slides out and shrinks, exactly mirroring how the first scene pops in
+  const sl = act.loopSlide != null ? `${slIn}+pow(max(0,1-(${sec.toFixed(2)}-t)/0.4),2)*${act.loopSlide}*${g.W}` : slIn;
   const shakeAmp = emotion === "shocked" ? 14 : emotion === "angry" ? 6 : emotion === "scared" ? 5 : emotion === "laughing" || emotion === "excited" ? 4 : 0;
   const shakeLen = emotion === "shocked" ? 0.5 : emotion === "laughing" || emotion === "excited" ? 99 : 1.6;
   const shakeX = shakeAmp ? `${shakeAmp}*sin(t*55)*max(0,1-t/${shakeLen})` : "0";
@@ -292,7 +296,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     return out;
   };
   const N = Math.max(2, Math.ceil(sec * 30) + 1);
-  const zoomOut = i % 2 === 1, driftDir = i % 3 === 0 ? 1 : -1;
+  const zoomOut = i % 2 === 1 || act.loopSlide != null, driftDir = i % 3 === 0 ? 1 : -1;
   const chain = (b: number, px: number, fr: number, f: number, m: number, base: string) => {
     const L = `a${i}`;
     const filters = [

@@ -54,7 +54,7 @@ type Sfx = string; // "none" or a name from the sound effect library
 type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "shapes";
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean };
+type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -195,6 +195,10 @@ const CRAFT =
   "Open a question early and pay it off near the end; every second or third scene adds a twist, a surprising detail or a change of pace so attention never drops. " +
   "Only state facts you are sure are true; if unsure, leave the claim out. The last content scene delivers the payoff or a memorable closing thought. ";
 
+// Shorts replay by themselves, so the last line should lead straight back into the first one.
+const LOOP_RULE =
+  "The Short LOOPS: it replays instantly, so the LAST scene must connect to scene 1 like one endless circle. Give a real payoff first, then let the final words hand over to the hook, for example the last line ends on the thing the hook then states or answers (last: 'And that is exactly why...' then the hook: 'Octopuses have three hearts.'), or it ends on a question that the hook answers. Never end with a goodbye, a thank you or a farewell. ";
+
 export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
   const script = cfg.script!;
   const long = o.format === "long";
@@ -202,7 +206,8 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
   const mode = o.pictures ?? "ai";
   const SCENE_SHAPE = sceneShape(mode);
   const allowed = o.categories.length ? o.categories : long ? LONG_CATEGORIES : SHORT_CATEGORIES;
-  const sceneCount = long ? Math.round(o.durationSec / 5) : Math.round(o.durationSec / 3.4);
+  const shortSec = Math.min(40, o.durationSec); // Shorts are 20 to 40 seconds (older saved settings of 45 or 60 are shortened)
+  const sceneCount = long ? Math.round(o.durationSec / 5) : Math.max(5, Math.round((shortSec - 3) / 3.4)); // 3 s are kept for the subscribe line
   const lang = `Write narration, title, description and tags in ${langName}. Everything else in English. Tone: ${tone}.`;
   const rulesBase =
     "Never include hateful, sexual, graphically violent or misleading content. " +
@@ -229,13 +234,13 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
   const music = `"musicTrack": string (the soft background music that fits the mood, one of: ${trackNames.length ? trackNames.join(", ") + ", " : ""}${musicMenu()}, or none)`;
 
   if (!long) {
-    const words = Math.round(o.durationSec * 2.4);
+    const words = Math.round((shortSec - 3) * 2.4);
     const out = await chatJson<{ title?: string; description?: string; tags?: string[]; category?: string; musicTrack?: string; scenes?: Partial<Scene>[] }>(
       script,
-      `You write a ${o.durationSec}-second vertical YouTube Short told by a cartoon character. Reply with JSON only: ` +
+      `You write a ${shortSec}-second vertical YouTube Short told by a cartoon character. Reply with JSON only: ` +
         `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "scenes": [${SCENE_SHAPE}]}. ` +
         `Exactly ${sceneCount} scenes, about ${words} words of narration in total, each scene one or two short sentences (max 22 words). ` +
-        `${CRAFT}The video's own ending is a normal closing thought (do NOT ask to subscribe, an outro is added automatically). ${rules} ${lang}`,
+        `${CRAFT}${LOOP_RULE} Never ask to subscribe or like (a short line for that is added automatically after the hook). ${rules} ${lang}`,
       idea
     );
     const scenes = (out.scenes ?? []).map((s, i) => normScene(s, emoteNames, i)).filter((s): s is Scene => Boolean(s)).slice(0, sceneCount + 3);
@@ -302,7 +307,7 @@ export async function polishScript(cfg: Resolved, plan: StoryPlan, langName: str
     const out = await chatJson<{ lines?: unknown; title?: unknown }>(
       cfg.script,
       `You are a ruthless YouTube script editor. You get the narration lines of a short video as a JSON array. Rewrite each line so it is sharper, more vivid and more spoken, keep every fact and the same meaning, keep the same order and the same number of lines, and keep each line about the same length (never more than 25% longer). ` +
-        `Line 1 must be a gripping hook of at most 12 words. Remove filler, repeated words and any "like and subscribe" request. Never invent new facts. Also return a catchy honest title of at most 70 characters. Write in ${langName}. Reply with JSON only: {"title": string, "lines": string[]}.`,
+        `Line 1 must be a gripping hook of at most 12 words. Remove filler, repeated words and any "like and subscribe" request. Keep the last line leading into line 1 so the video loops (no goodbye). Never invent new facts. Also return a catchy honest title of at most 70 characters. Write in ${langName}. Reply with JSON only: {"title": string, "lines": string[]}.`,
       JSON.stringify({ title: plan.title, lines: before })
     );
     const lines = Array.isArray(out.lines) ? out.lines.map((l) => (typeof l === "string" ? l.trim() : "")) : [];
@@ -318,9 +323,9 @@ export async function polishScript(cfg: Resolved, plan: StoryPlan, langName: str
   }
 }
 
-// Every video ends the same way: the character asks to like and subscribe.
+// The character asks to like and subscribe once, right after the hook (Shorts) or in the middle (long videos). There is no goodbye at the end, so the video can loop.
 const OUTRO: Record<string, string> = {
-  en: "Don't forget to like and subscribe for more!",
+  en: "Like and subscribe for more!",
   ar: "لا تنسوا الإعجاب والاشتراك في القناة للمزيد!",
   es: "¡No olvides darle like y suscribirte para ver más!",
   fr: "N'oubliez pas de liker et de vous abonner pour en voir plus !",
@@ -336,18 +341,29 @@ const OUTRO: Record<string, string> = {
   zh: "别忘了点赞和订阅，看更多精彩内容！",
 };
 
-export function addOutro(plan: StoryPlan, langCode: string, animated: boolean): void {
+// Makes a Short loop: the last scene shows the same backdrop, side and camera end as the first, and the character leaves the way he enters.
+export function makeLoop(plan: StoryPlan, o: StoryOptions): void {
+  const first = plan.scenes[0], last = plan.scenes[plan.scenes.length - 1];
+  if (!first || !last || first === last || last.outro) return;
+  last.side = first.side;
+  last.loopSlide = (o.moveCharacter ? first.side : "right") === "left" ? -0.6 : 0.6;
+  if (last.visual === "ai" && first.visual === "ai" && first.prompt) last.prompt = first.prompt;
+}
+
+export function addOutro(plan: StoryPlan, langCode: string, animated: boolean, long = false): void {
   const line = OUTRO[langCode] ?? OUTRO.en;
-  const last = plan.scenes[plan.scenes.length - 1];
-  // a short subscribe line the writer already put last is replaced, so it is never said twice
-  if (last && /subscri|abonn|suscr|abone|iscri|inscre|подпис|订阅|訂閱|구독|登録|اشتر|abonnier/i.test(last.narration) && last.narration.split(/\s+/).length <= 16) plan.scenes.pop();
-  const base = plan.scenes[plan.scenes.length - 1];
+  // a short subscribe line the writer already wrote anywhere is removed, so it is never said twice
+  const ASK = /subscri|abonn|suscr|abone|iscri|inscre|подпис|订阅|訂閱|구독|登録|اشتر|abonnier/i;
+  plan.scenes = plan.scenes.filter((s, i) => !(ASK.test(s.narration) && s.narration.split(/\s+/).length <= 16 && plan.scenes.length > 4 && i > 0));
+  // after the hook (scene 1) for Shorts, in the middle for long videos
+  const at = long ? Math.floor(plan.scenes.length / 2) : 1;
+  const base = plan.scenes[Math.max(0, at - 1)];
   const outro: Scene = {
     narration: line, emote: animated ? "happy" : base?.emote ?? "happy", side: "center", visual: "ai", search: "like and subscribe buttons",
     prompt: "bright simple colourful gradient background", text: "", sfx: "ding", action: "wave", outro: true,
     subject: "a big blue thumbs up like button next to a red rounded subscribe button with a white play triangle, YouTube style",
   };
-  plan.scenes.push(outro);
+  plan.scenes.splice(Math.min(at, plan.scenes.length), 0, outro);
 }
 
 export async function directEmotes(cfg: Resolved, scenes: Scene[], emotes: EmoteInfo[]): Promise<void> {
@@ -819,7 +835,7 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
   // mouth follows the voice, eyes blink (only when the character has those faces)
   const faceTrack = rig ? await buildFaceTrack(rig.faceHeads, scene.emote, p.voice, sec, i + 1, dir, `s${i}`, rig.head).catch(() => null) : null;
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack, motion: scene.motion ?? null });
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) {
@@ -978,7 +994,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
       }
       await polishScript(cfg, plan, lang.name.split(" (")[0]);
-      addOutro(plan, lang.code, animated);
+      addOutro(plan, lang.code, animated, long);
+      if (!long) makeLoop(plan, o);
       await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";
@@ -1070,6 +1087,11 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         await writeFile(raw, buf);
         return normalizePicture(raw, join(dir, `pic${i}.png`), g.photo.w, g.photo.h);
       });
+
+      // the last picture is the first one again, so the loop has no jump (Shorts only)
+      if (o.format === "short" && o.pictures === "drawn" && scenes.length > 3 && pictures[0] && scenes[0].visual === "ai" && scenes[scenes.length - 1].loopSlide != null && scenes[scenes.length - 1].visual === "ai") {
+        pictures[scenes.length - 1] = pictures[0];
+      }
 
       step = "voicing";
       await setStatus(db, video.id, "voicing");

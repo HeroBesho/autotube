@@ -46,7 +46,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
   const sv: Saved = saved ?? {};
   const router = useRouter();
   const [format, setFormat] = useState<"short" | "long">(sv.format === "long" ? "long" : "short");
-  const [durationSec, setDuration] = useState(typeof sv.durationSec === "number" ? sv.durationSec : 30);
+  const [durationSec, setDuration] = useState(typeof sv.durationSec === "number" && sv.durationSec <= 40 || sv.format === "long" ? sv.durationSec as number : 30);
   const [categories, setCategories] = useState<string[]>(Array.isArray(sv.categories) ? sv.categories : []);
   const [topic, setTopic] = useState("");
   const [bg, setBg] = useState(typeof sv.bg === "string" ? sv.bg : "#ffffff");

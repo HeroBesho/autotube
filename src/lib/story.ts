@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { costFor } from "./credits";
 
-export const SHORT_LENGTHS = [30, 45, 60] as const;
+export const SHORT_LENGTHS = [20, 30, 40] as const;
 export const LONG_LENGTHS = [300, 480, 600] as const; // seconds: 5, 8, 10 minutes
 
 export type CategoryGroup = { name: string; ytCategory: string; items: string[] };
@@ -40,7 +40,7 @@ export const BUILTIN_MUSIC = ["Calm Morning", "Soft Lo-Fi", "Dreamy Clouds", "Ge
 
 export const storyOptionsSchema = z.object({
   format: z.enum(["short", "long"]),
-  durationSec: z.number().int().min(30).max(600),
+  durationSec: z.number().int().min(20).max(600),
   categories: z.array(z.string().trim().max(60)).max(30).default([]),
   topic: z.string().trim().max(600).default(""),
   bg: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#ffffff"),
