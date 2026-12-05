@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CATEGORIES, costFor } from "@/lib/credits";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
@@ -22,9 +22,9 @@ const ERRORS: Record<string, { status: number; message: string }> = {
 
 // Queues one video. Every field is optional; missing ones are chosen automatically.
 export async function POST(req: Request) {
-  const auth = await requireUser();
+  const auth = await requireChannel();
   if ("error" in auth) return auth.error;
-  const { profile } = auth;
+  const { profile, channel } = auth;
 
   const parsed = schema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Check the form and try again." }, { status: 400 });
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Upload the thumbnail with the form." }, { status: 400 });
   }
 
-  const missing = missingKeys(await getKeyStatus(profile.id));
+  const missing = missingKeys(await getKeyStatus(profile.id, channel.id));
   if (missing.length) {
     return NextResponse.json(
       { error: `Add these first on the API keys tab: ${missing.join(", ")}.`, missing },
@@ -54,6 +54,7 @@ export async function POST(req: Request) {
     p_series_id: input.isSeries ? randomUUID() : null,
     p_thumbnail: input.thumbnailUrl ?? null,
     p_cost: costFor(duration),
+    p_channel: channel.id,
   });
 
   if (error) {

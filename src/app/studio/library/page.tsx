@@ -1,7 +1,7 @@
 import RetryAllButton from "@/components/RetryAllButton";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
 import AutoRefresh from "@/components/AutoRefresh";
@@ -12,10 +12,11 @@ import LearnedPanel, { type Lesson, type TopVideo } from "@/components/LearnedPa
 export default async function LibraryPage() {
   const profile = (await getCurrentProfile())!;
   if (!tabAllowed(profile, "library")) redirect("/studio");
+  const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
   const base = "id,status,source,title,prompt,category,duration_sec,is_series,youtube_video_id,error,created_at";
   const list = (cols: string) =>
-    db.from("videos").select(cols).eq("user_id", profile.id).order("created_at", { ascending: false }).limit(60);
+    db.from("videos").select(cols).eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at", { ascending: false }).limit(60);
 
   // plan_title and render_path show whether a failed video can continue from a saved step. They need update-6-retry.sql.
   let res = await list(`${base},plan_title:plan->>title,render_path`);
@@ -30,9 +31,9 @@ export default async function LibraryPage() {
     for (const s of signed ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
   }
   // what the AI learned (needs supabase/update-16-learning.sql; the panel is simply empty until then)
-  const { data: lessonRows } = await db.from("lessons").select("id,kind,text").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(50);
-  const { data: topRows } = await db.from("videos").select("id,title,views").eq("user_id", profile.id).not("views", "is", null).order("views", { ascending: false }).limit(5);
-  const { data: lastReview } = await db.from("videos").select("review").eq("user_id", profile.id).not("review", "is", null).order("updated_at", { ascending: false }).limit(1);
+  const { data: lessonRows } = await db.from("lessons").select("id,kind,text").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at", { ascending: false }).limit(50);
+  const { data: topRows } = await db.from("videos").select("id,title,views").eq("user_id", profile.id).eq("channel_id", channel.id).not("views", "is", null).order("views", { ascending: false }).limit(5);
+  const { data: lastReview } = await db.from("videos").select("review").eq("user_id", profile.id).eq("channel_id", channel.id).not("review", "is", null).order("updated_at", { ascending: false }).limit(1);
   const reviewSummary = ((lastReview?.[0]?.review ?? {}) as { summary?: string }).summary ?? "";
   const videos = rows.map(({ plan_title, render_path, ...v }) => ({
     ...v,

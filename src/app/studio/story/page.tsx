@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
@@ -9,12 +9,13 @@ import StoryForm from "@/components/StoryForm";
 export default async function StoryPage() {
   const profile = (await getCurrentProfile())!;
   if (!tabAllowed(profile, "story")) redirect("/studio");
+  const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
   const [em, mu, status, bgRows] = await Promise.all([
-    db.from("emotes").select("id,name,path").eq("user_id", profile.id).order("created_at"),
-    db.from("music_tracks").select("id,name").eq("user_id", profile.id).order("created_at"),
-    getKeyStatus(profile.id),
-    db.from("backgrounds").select("id,name,path").eq("user_id", profile.id).order("created_at"),
+    db.from("emotes").select("id,name,path").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at"),
+    db.from("music_tracks").select("id,name").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at"),
+    getKeyStatus(profile.id, channel.id),
+    db.from("backgrounds").select("id,name,path").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at"),
   ]);
   const hasModel = (em.data ?? []).some((e) => e.name === "__model" || e.name === "__part_head" || e.name === "__part_body");
   const emotes = (em.data ?? []).filter((e) => !e.name.startsWith("__")).map((e) => ({
@@ -25,7 +26,7 @@ export default async function StoryPage() {
   }));
   const backgrounds = ((bgRows.data ?? []) as { id: string; name: string; path: string }[]).map((b) => ({ id: b.id, name: b.name, url: db.storage.from("characters").getPublicUrl(b.path).data.publicUrl }));
   const prefs = profile.preferences as Record<string, unknown>;
-  const saved = (prefs.storyDefaults ?? prefs.lastStory ?? undefined) as Record<string, unknown> | undefined;
+  const saved = (prefs.storyDefaults ?? (channel.preferences as Record<string, unknown>).lastStory ?? undefined) as Record<string, unknown> | undefined;
   const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
 
   return (

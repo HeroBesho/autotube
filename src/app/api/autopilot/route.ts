@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CATEGORIES } from "@/lib/credits";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
@@ -18,16 +18,16 @@ const schema = z.object({
 
 // Turns the "runs by itself" mode on or off and stores its preferences.
 export async function POST(req: Request) {
-  const auth = await requireUser();
+  const auth = await requireChannel();
   if ("error" in auth) return auth.error;
-  const { profile } = auth;
+  const { profile, channel } = auth;
 
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the settings and try again." }, { status: 400 });
   const s = parsed.data;
 
   if (s.enabled) {
-    const missing = missingKeys(await getKeyStatus(profile.id));
+    const missing = missingKeys(await getKeyStatus(profile.id, channel.id));
     if (missing.length) {
       return NextResponse.json(
         { error: `Add these first on the API keys tab: ${missing.join(", ")}.` },
@@ -36,12 +36,12 @@ export async function POST(req: Request) {
     }
   }
 
-  if (s.enabled && s.mode === "story" && !profile.preferences.lastStory) {
+  if (s.enabled && s.mode === "story" && !channel.preferences.lastStory) {
     return NextResponse.json({ error: "Make one Character Story video first. Autopilot then repeats the same settings." }, { status: 400 });
   }
 
   const prefs = {
-    ...profile.preferences,
+    ...channel.preferences,
     autopilotMode: s.mode ?? "classic",
     autopilotNote: null,
     topic: s.topic ?? "",
@@ -51,14 +51,15 @@ export async function POST(req: Request) {
   };
 
   const { error } = await createAdminClient()
-    .from("profiles")
+    .from("channels")
     .update({
       autopilot_enabled: s.enabled,
       autopilot_every_hours: s.everyHours,
       next_run_at: s.enabled ? new Date().toISOString() : null,
       preferences: prefs,
     })
-    .eq("id", profile.id);
+    .eq("id", channel.id)
+    .eq("owner_id", profile.id);
 
   if (error) return NextResponse.json({ error: "Could not save the settings." }, { status: 500 });
   // Start the worker now, so the first video does not wait for the next hourly run.

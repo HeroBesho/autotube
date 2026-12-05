@@ -22,7 +22,7 @@ let running = 0;
 let busyAt = Date.now(); // last time there was something to do
 
 async function claimNext(): Promise<Parameters<typeof processVideo>[1] | null> {
-  const base = "id,user_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url";
+  const base = "id,user_id,channel_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url";
   // people whose free AI limit is used up wait until it refreshes
   const { data: paused } = await db.from("profiles").select("id").gt("paused_until", new Date().toISOString());
   const pausedIds = (paused ?? []).map((p) => p.id as string);
@@ -69,32 +69,35 @@ async function pickUpJobs() {
 
 async function runAutopilot() {
   const nowIso = new Date().toISOString();
-  const { data: due } = await db
-    .from("profiles")
-    .select("id,autopilot_every_hours,next_run_at,preferences")
+  const { data: dueRows } = await db
+    .from("channels")
+    .select("id,owner_id,autopilot_every_hours,next_run_at,preferences")
     .eq("autopilot_enabled", true)
     .or(`next_run_at.is.null,next_run_at.lte.${nowIso}`)
-    .or(`paused_until.is.null,paused_until.lte.${nowIso}`)
     .limit(50);
+  // people whose free AI limit is used up wait until it refreshes
+  const { data: pausedRows } = await db.from("profiles").select("id").gt("paused_until", nowIso);
+  const paused = new Set((pausedRows ?? []).map((p) => p.id as string));
+  const due = (dueRows ?? []).filter((c) => !paused.has(c.owner_id as string));
 
-  for (const u of due ?? []) {
+  for (const u of due) {
     const nextRun = new Date(Date.now() + u.autopilot_every_hours * 3600 * 1000).toISOString();
     const prefs = (u.preferences ?? {}) as { topic?: string; category?: string | null; duration?: number; series?: boolean; autopilotMode?: string; lastStory?: unknown };
 
-    // Tells the person (on the Studio tab) what autopilot did last, so it never fails silently.
+    // Tells the person (on the Studio tab) what autopilot did last for this channel, so it never fails silently.
     const note = async (text: string, extra: Record<string, unknown> = {}) => {
-      await db.from("profiles").update({ preferences: { ...prefs, autopilotNote: { text, at: new Date().toISOString() } }, ...extra }).eq("id", u.id);
+      await db.from("channels").update({ preferences: { ...prefs, autopilotNote: { text, at: new Date().toISOString() } }, ...extra }).eq("id", u.id);
     };
 
-    // Reserve this run first so two workers can't both start a video for the same person.
-    let reserve = db.from("profiles").update({ next_run_at: nextRun }).eq("id", u.id);
+    // Reserve this run first so two workers can't both start a video for the same channel.
+    let reserve = db.from("channels").update({ next_run_at: nextRun }).eq("id", u.id);
     reserve = u.next_run_at ? reserve.eq("next_run_at", u.next_run_at) : reserve.is("next_run_at", null);
     const { data: reserved } = await reserve.select("id");
     if (!reserved?.length) continue;
     busyAt = Date.now();
 
-    const { data: keyRows } = await db.from("api_keys").select("provider").eq("user_id", u.id);
-    const have = new Set((keyRows ?? []).map((k) => k.provider as string));
+    const { data: keyRows } = await db.from("api_keys").select("provider,channel_id").eq("user_id", u.owner_id);
+    const have = new Set((keyRows ?? []).filter((k) => !k.channel_id || k.channel_id === u.id).map((k) => k.provider as string));
     const missing = missingSetup(have);
     if (missing.length) {
       await note(`Skipped: add these on the API keys tab first: ${missing.join(", ")}.`);
@@ -110,12 +113,13 @@ async function runAutopilot() {
       }
       const o = { ...parsed.data, topic: prefs.topic || parsed.data.topic };
       ({ error } = await db.rpc("create_story_job", {
-        p_user: u.id,
+        p_user: u.owner_id,
         p_prompt: o.topic,
         p_category: o.categories.length === 1 ? o.categories[0] : null,
         p_duration: o.durationSec,
         p_cost: storyCost(o),
         p_story: o,
+        p_channel: u.id,
       }));
     } else {
       const duration = [15, 30, 60].includes(Number(prefs.duration)) ? Number(prefs.duration) : 30;
@@ -124,7 +128,7 @@ async function runAutopilot() {
         const { data: last } = await db
           .from("videos")
           .select("series_id")
-          .eq("user_id", u.id)
+          .eq("channel_id", u.id)
           .eq("is_series", true)
           .not("series_id", "is", null)
           .order("created_at", { ascending: false })
@@ -132,7 +136,7 @@ async function runAutopilot() {
         seriesId = (last?.[0]?.series_id as string | undefined) ?? randomUUID();
       }
       ({ error } = await db.rpc("create_video_job", {
-        p_user: u.id,
+        p_user: u.owner_id,
         p_source: "auto",
         p_prompt: prefs.topic ?? "",
         p_category: prefs.category ?? null,
@@ -141,6 +145,7 @@ async function runAutopilot() {
         p_series_id: seriesId,
         p_thumbnail: null,
         p_cost: costFor(duration),
+        p_channel: u.id,
       }));
     }
 

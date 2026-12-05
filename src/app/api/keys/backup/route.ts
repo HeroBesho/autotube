@@ -45,11 +45,12 @@ async function store(userId: string, which: BackupSlot, cfg: SlotConfig) {
       {
         user_id: userId,
         provider: which,
+        channel_id: null,
         ciphertext: encrypt(JSON.stringify(cfg)),
         last4: cfg.key ? cfg.key.slice(-4) : null,
         label: cfg.backup ? `${cfg.kind}+${cfg.backup.kind}` : cfg.kind,
       },
-      { onConflict: "user_id,provider" }
+      { onConflict: "user_id,provider,channel_id" }
     );
 }
 

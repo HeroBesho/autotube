@@ -47,8 +47,8 @@ export async function POST(req: Request) {
   const { error } = await db
     .from("api_keys")
     .upsert(
-      { user_id: auth.profile.id, provider: "ytapp", ciphertext: encrypt(JSON.stringify({ clientId, clientSecret })), last4: null, label: clientId.slice(0, 14) },
-      { onConflict: "user_id,provider" }
+      { user_id: auth.profile.id, provider: "ytapp", channel_id: null, ciphertext: encrypt(JSON.stringify({ clientId, clientSecret })), last4: null, label: clientId.slice(0, 14) },
+      { onConflict: "user_id,provider,channel_id" }
     );
   if (error) return NextResponse.json({ error: "Could not save. Try again." }, { status: 500 });
 

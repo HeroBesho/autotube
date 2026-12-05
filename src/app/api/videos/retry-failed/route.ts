@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { costFor } from "@/lib/credits";
 import { wakeWorker } from "@/lib/wake-worker";
 
 // Puts every failed video of this person back in the queue (each continues from its saved script or finished render).
 export async function POST() {
-  const auth = await requireUser();
+  const auth = await requireChannel();
   if ("error" in auth) return auth.error;
   const db = createAdminClient();
 
@@ -14,6 +14,7 @@ export async function POST() {
     .from("videos")
     .select("id,duration_sec")
     .eq("user_id", auth.profile.id)
+    .eq("channel_id", auth.channel.id)
     .eq("status", "failed")
     .order("created_at", { ascending: true })
     .limit(30);

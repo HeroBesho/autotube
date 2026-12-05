@@ -26,13 +26,10 @@ export async function googleAppFor(userId: string): Promise<GoogleApp | null> {
 }
 
 // Fresh YouTube access token for a user's connected channel, or an error message for the user.
-export async function youtubeTokenFor(userId: string): Promise<{ token: string } | { error: string }> {
-  const { data } = await createAdminClient()
-    .from("api_keys")
-    .select("ciphertext")
-    .eq("user_id", userId)
-    .eq("provider", "youtube")
-    .maybeSingle();
+export async function youtubeTokenFor(userId: string, channelId?: string): Promise<{ token: string } | { error: string }> {
+  let q = createAdminClient().from("api_keys").select("ciphertext").eq("user_id", userId).eq("provider", "youtube");
+  if (channelId) q = q.eq("channel_id", channelId);
+  const { data } = await q.limit(1).maybeSingle();
   if (!data) return { error: "Connect your YouTube channel on the API keys tab first." };
 
   let refresh: string;

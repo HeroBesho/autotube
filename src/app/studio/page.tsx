@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getCurrentProfile } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
@@ -13,13 +13,14 @@ import StudioHero from "@/components/StudioHero";
 
 export default async function StudioPage() {
   const profile = (await getCurrentProfile())!;
+  const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
 
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
 
   const [missing, plan, today, activeRes, recentRes] = await Promise.all([
-    getKeyStatus(profile.id).then(missingKeys),
+    getKeyStatus(profile.id, channel.id).then(missingKeys),
     db.from("plans").select("name,daily_video_limit").eq("id", profile.plan_id).single(),
     db
       .from("videos")
@@ -31,6 +32,7 @@ export default async function StudioPage() {
       .from("videos")
       .select("id,title,prompt,status")
       .eq("user_id", profile.id)
+      .eq("channel_id", channel.id)
       .in("status", [...ACTIVE_STATUSES])
       .order("created_at", { ascending: false })
       .limit(1),
@@ -38,6 +40,7 @@ export default async function StudioPage() {
       .from("videos")
       .select("id,status,source,title,prompt,category,duration_sec,is_series,youtube_video_id,error,created_at")
       .eq("user_id", profile.id)
+      .eq("channel_id", channel.id)
       .order("created_at", { ascending: false })
       .limit(5),
   ]);
@@ -45,7 +48,7 @@ export default async function StudioPage() {
   const limit = (plan.data?.daily_video_limit ?? null) as number | null;
   const active = activeRes.data?.[0] ?? null;
   const recent = (recentRes.data ?? []) as VideoRow[];
-  const prefs = profile.preferences as Record<string, unknown>;
+  const prefs = channel.preferences as Record<string, unknown>;
 
   return (
     <div className="space-y-6">
@@ -71,7 +74,7 @@ export default async function StudioPage() {
         limit={limit}
         credits={profile.credits}
         unlimited={profile.unlimited}
-        autopilot={profile.autopilot_enabled}
+        autopilot={channel.autopilot_enabled}
         nextRunAt={profile.next_run_at}
       />
 
@@ -83,8 +86,8 @@ export default async function StudioPage() {
         <StudioForm userId={profile.id} />
         <div className="space-y-6">
           <AutopilotCard
-            enabled={profile.autopilot_enabled}
-            everyHours={profile.autopilot_every_hours}
+            enabled={channel.autopilot_enabled}
+            everyHours={channel.autopilot_every_hours}
             topic={typeof prefs.topic === "string" ? prefs.topic : ""}
             category={typeof prefs.category === "string" ? prefs.category : ""}
             duration={typeof prefs.duration === "number" ? prefs.duration : 30}

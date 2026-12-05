@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { requireChannel } from "@/lib/auth";
 import { askJson, writersFor } from "@/lib/script-llm";
 import { fetchTrends } from "@/lib/trends";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -11,7 +11,7 @@ const schema = z.object({ categories: z.array(z.string().trim().max(60)).max(40)
 
 // Finds what is popular right now and turns it into video ideas that fit the ticked categories.
 export async function POST(req: Request) {
-  const auth = await requireUser();
+  const auth = await requireChannel();
   if ("error" in auth) return auth.error;
   const parsed = schema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Bad request." }, { status: 400 });
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   const writers = await writersFor(auth.profile.id);
   if (writers.length === 0) return NextResponse.json({ error: "Add a script writer key on the API keys tab first." }, { status: 400 });
 
-  const { data: past } = await createAdminClient().from("videos").select("title").eq("user_id", auth.profile.id).not("title", "is", null).order("created_at", { ascending: false }).limit(60);
+  const { data: past } = await createAdminClient().from("videos").select("title").eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).not("title", "is", null).order("created_at", { ascending: false }).limit(60);
   const made = ((past ?? []) as { title: string | null }[]).map((r) => r.title ?? "").filter(Boolean);
   const cats = parsed.data.categories;
   const out = await askJson<{ ideas?: { topic?: string; angle?: string; category?: string }[] }>(

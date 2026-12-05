@@ -30,9 +30,16 @@ import { fitBackgroundPhoto, makeBackground, type BgStyle } from "./background";
 
 const run = promisify(execFile);
 
+// Limits a query to one channel when the video belongs to one.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function scoped<T extends { eq: (c: string, v: string) => T }>(q: T, channelId?: string | null): T {
+  return channelId ? q.eq("channel_id", channelId) : q;
+}
+
 export type StoryVideo = {
   id: string;
   user_id: string;
+  channel_id?: string | null;
   prompt: string | null;
   duration_sec: number;
   story?: unknown;
@@ -884,7 +891,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "autotube-story-"));
   let step = "writing";
   try {
-    const cfg = await loadConfig(db, video.user_id);
+    const cfg = await loadConfig(db, video.user_id, video.channel_id);
     // The person's saved drawings (Training tab) join the ready-drawn library for this video.
     clearBitmaps();
     try {
@@ -904,14 +911,17 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
 
     const [{ data: profileRow }, { data: emoteRows }, { data: trackRows }] = await Promise.all([
       db.from("profiles").select("preferences").eq("id", video.user_id).single(),
-      db.from("emotes").select("name,path,description").eq("user_id", video.user_id).order("created_at"),
-      db.from("music_tracks").select("id,name,path").eq("user_id", video.user_id).order("created_at"),
+      scoped(db.from("emotes").select("name,path,description").eq("user_id", video.user_id), video.channel_id).order("created_at"),
+      scoped(db.from("music_tracks").select("id,name,path").eq("user_id", video.user_id), video.channel_id).order("created_at"),
     ]);
+    // the character's setup (rig) belongs to the channel
+    const chanPrefs = video.channel_id ? (((await db.from("channels").select("preferences").eq("id", video.channel_id).maybeSingle()).data?.preferences ?? {}) as { rig?: RigInput }) : {};
     const prefs = (profileRow?.preferences ?? {}) as { language?: string; tone?: string; privacy?: string; footer?: string; autoThumbnail?: boolean; rig?: RigInput };
+    if (chanPrefs.rig) prefs.rig = chanPrefs.rig;
     const lang = languageFor(prefs.language);
     const tone = TONES.find((t) => t.id === prefs.tone)?.name ?? TONES[0].name;
     let emoteQuery = emoteRows as { name: string; path: string; description?: string | null }[] | null;
-    if (!emoteQuery) emoteQuery = ((await db.from("emotes").select("name,path").eq("user_id", video.user_id).order("created_at")).data ?? []) as { name: string; path: string }[];
+    if (!emoteQuery) emoteQuery = ((await scoped(db.from("emotes").select("name,path").eq("user_id", video.user_id), video.channel_id).order("created_at")).data ?? []) as { name: string; path: string }[];
     const animated = o.pictures === "animated" || o.pictures === "drawn";
     const modelRow = emoteQuery.find((e) => e.name === "__model");
     // a character uploaded in separate pieces (head, chest, arms, hands, legs) is stored as emotes named __part_<piece>
@@ -938,9 +948,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const trends = !video.prompt && o.viral !== false ? await fetchTrends().catch(() => [] as string[]) : [];
       if (trends.length) console.log(`[video ${video.id}] ${trends.length} trending topics found`);
       const info: EmoteInfo[] = animated ? EMOTIONS.map((e) => ({ name: e.name, description: e.description })) : emotes.map((e) => ({ name: e.name, description: e.description ?? "" }));
-      const { data: pastRows } = await db.from("videos").select("title").eq("user_id", video.user_id).neq("id", video.id).not("title", "is", null).order("created_at", { ascending: false }).limit(80);
+      const { data: pastRows } = await scoped(db.from("videos").select("title").eq("user_id", video.user_id), video.channel_id).neq("id", video.id).not("title", "is", null).order("created_at", { ascending: false }).limit(80);
       const history = ((pastRows ?? []) as { title: string | null }[]).map((r) => r.title ?? "").filter(Boolean);
-      (video as StoryVideo & { lessonsText?: string }).lessonsText = lessonsPrompt(await loadLessons(db, video.user_id).catch(() => ({ good: [], bad: [] })));
+      (video as StoryVideo & { lessonsText?: string }).lessonsText = lessonsPrompt(await loadLessons(db, video.user_id, video.channel_id).catch(() => ({ good: [], bad: [] })));
       let note = "";
       plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
       for (let again = 0; again < 2; again++) {

@@ -178,3 +178,13 @@ Before, if the main voice failed for one scene (for example the paid voice ran o
 
 - **Short, simple errors:** failures now say one plain sentence, for example "The free AI used up its limit for now. It continues by itself when the limit refreshes." or "YouTube's daily upload limit was reached. Try again tomorrow." The long technical text only goes to the worker log. Old failed videos are shown with the simple wording too.
 - **Waiting instead of failing:** when a free AI says its limit is used up (Groq "tokens per day", other 429 errors, YouTube quota), the video goes back to the queue with a "Waiting: ... continues by itself in about N minutes" note, keeps its saved script and render, and does not lose credits. That person's other queued videos and **autopilot also wait** until the limit refreshes (the wait time comes from the provider's own message; 30 minutes if it gives none). A video waiting more than 3 days fails normally.
+
+## Update 23: channels (Phase 1 of the overhaul)
+
+**Run supabase/update-18-channels.sql** (already applied to the live database).
+
+- **Channels:** every account has "Channel 1" (all your old videos, character, music, backgrounds, lessons, YouTube connection and autopilot moved into it). The Channels tab shows each channel with its videos and views, and lets you add (up to 3, limited by plan via `plans.max_channels`), rename, open and delete channels. A switcher appears in the header when you have more than one.
+- **Per channel:** videos, character and its rig, music, backgrounds, lessons (what the AI learned), the YouTube connection, autopilot and its settings, view sync and "similar video" copies.
+- **Shared by the account:** the AI keys (script, voice, Cloudflare drawing), your Google app, language/tone/privacy, credits and the daily video limit, and the Training drawings.
+- **Safety:** the selected channel is stored in a cookie but always checked against your own channels, so it cannot open someone else's. There are no collaborators.
+- **Worker:** autopilot runs per channel; each video is made with its own channel's character, music, lessons and YouTube login.

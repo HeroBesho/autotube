@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { requireChannel } from "@/lib/auth";
 import { originFromHeaders } from "@/lib/site";
 import { youtubeTokenFor } from "@/lib/youtube";
 
@@ -20,14 +20,14 @@ const clean = (s: string) => s.replace(/[<>]/g, "");
 // Starts a YouTube resumable upload and hands the address to the browser, so the video goes straight
 // from the person's computer to YouTube and never passes through this server.
 export async function POST(req: Request) {
-  const auth = await requireUser();
+  const auth = await requireChannel();
   if ("error" in auth) return auth.error;
 
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Add a title and choose a video file." }, { status: 400 });
   const { title, description, privacy, size, mimeType, tags } = parsed.data;
 
-  const t = await youtubeTokenFor(auth.profile.id);
+  const t = await youtubeTokenFor(auth.profile.id, auth.channel.id);
   if ("error" in t) return NextResponse.json({ error: t.error }, { status: 400 });
 
   const origin = originFromHeaders((n) => req.headers.get(n));

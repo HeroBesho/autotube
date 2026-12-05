@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
 import { getKeyStatus } from "@/lib/keys";
 import InlineAd from "@/components/InlineAd";
 import UploadForm from "@/components/UploadForm";
@@ -7,7 +7,7 @@ import UploadForm from "@/components/UploadForm";
 export default async function UploadPage() {
   const profile = (await getCurrentProfile())!;
   if (!tabAllowed(profile, "upload")) redirect("/studio");
-  const status = await getKeyStatus(profile.id);
+  const status = await getKeyStatus(profile.id, (await getActiveChannel(profile))?.id);
 
   return (
     <div className="max-w-2xl">

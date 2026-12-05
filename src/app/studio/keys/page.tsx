@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { getKeyStatus } from "@/lib/keys";
 import { headers } from "next/headers";
@@ -9,7 +9,7 @@ import KeysManager from "@/components/KeysManager";
 export default async function KeysPage({ searchParams }: { searchParams: { youtube?: string } }) {
   const profile = (await getCurrentProfile())!;
   if (!tabAllowed(profile, "keys")) redirect("/studio");
-  const status = await getKeyStatus(profile.id);
+  const status = await getKeyStatus(profile.id, (await getActiveChannel(profile))?.id);
   const h = headers();
   const redirectUri = `${originFromHeaders((n) => h.get(n))}/api/youtube/callback`;
 

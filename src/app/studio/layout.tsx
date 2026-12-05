@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, hasAcceptedTerms } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, getMyChannels, hasAcceptedTerms } from "@/lib/auth";
+import ChannelSwitcher from "@/components/ChannelSwitcher";
 import { BRAND } from "@/lib/brand";
 import StudioNav, { SignOutButton } from "@/components/StudioNav";
 import StudioShell from "@/components/StudioShell";
@@ -18,6 +19,9 @@ export default async function StudioLayout({ children }: { children: React.React
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
   if (!hasAcceptedTerms(profile)) redirect("/accept-terms");
+
+  const myChannels = await getMyChannels(profile.id);
+  const activeChannel = await getActiveChannel(profile);
 
   // Ads only show on plans that have them turned on in the admin panel. Missing tables just mean no ads.
   const db = createAdminClient();
@@ -49,6 +53,7 @@ export default async function StudioLayout({ children }: { children: React.React
                 <span className="font-display text-lg font-extrabold tracking-tight sm:text-xl">{BRAND.name}</span>
               </div>
               <div className="flex items-center gap-5">
+                {activeChannel && <ChannelSwitcher channels={myChannels.map((c) => ({ id: c.id, name: c.name }))} activeId={activeChannel.id} />}
                 <span className="text-sm text-mist">
                   {profile.unlimited ? (
                     <span className="font-semibold text-tally">Unlimited</span>

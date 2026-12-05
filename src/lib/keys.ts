@@ -5,10 +5,10 @@ import { missingSetup } from "@/lib/slots";
 export type KeyStatus = SlotStatus;
 
 // Which slots a user has filled. Never returns the secrets themselves.
-export async function getKeyStatus(userId: string): Promise<KeyStatus> {
+export async function getKeyStatus(userId: string, channelId?: string): Promise<KeyStatus> {
   const { data } = await createAdminClient()
     .from("api_keys")
-    .select("provider,last4,label")
+    .select("provider,last4,label,channel_id")
     .eq("user_id", userId);
 
   const out: KeyStatus = {};
@@ -24,7 +24,7 @@ export async function getKeyStatus(userId: string): Promise<KeyStatus> {
       out[provider] = { kind: kind || null, last4: row.last4 as string | null, label: null, backup: backup || null };
     } else if (provider === "ytapp") {
       out.ytapp = { kind: null, last4: row.last4 as string | null, label: row.label as string | null };
-    } else if (provider === "youtube") {
+    } else if (provider === "youtube" && (!channelId || row.channel_id === channelId)) {
       out.youtube = { kind: null, last4: row.last4 as string | null, label: row.label as string | null };
     }
   }

@@ -39,6 +39,7 @@ export type Db = SupabaseClient<any, "public", any>;
 type Video = {
   id: string;
   user_id: string;
+  channel_id?: string | null;
   prompt: string | null;
   category: string | null;
   duration_sec: number;
@@ -323,7 +324,7 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
   let step = "writing";
 
   try {
-    const cfg = await loadConfig(db, video.user_id);
+    const cfg = await loadConfig(db, video.user_id, video.channel_id);
     const saved = isSavedPlan(video.plan) ? video.plan : null;
     const script = cfg.script;
     // A video that already has its script saved does not need the script writer again.

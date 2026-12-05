@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encrypt } from "@/lib/crypto";
 import { originFromHeaders } from "@/lib/site";
@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const site = originFromHeaders((n) => request.headers.get(n));
   const back = (flag: string) => NextResponse.redirect(`${site}/studio/keys?youtube=${flag}`);
 
-  const auth = await requireUser();
+  const auth = await requireChannel();
   if ("error" in auth) return NextResponse.redirect(`${site}/`);
 
   const params = request.nextUrl.searchParams;
@@ -57,8 +57,8 @@ export async function GET(request: NextRequest) {
   await createAdminClient()
     .from("api_keys")
     .upsert(
-      { user_id: auth.profile.id, provider: "youtube", ciphertext: encrypt(tokens.refresh_token), last4: null, label: title },
-      { onConflict: "user_id,provider" }
+      { user_id: auth.profile.id, provider: "youtube", channel_id: auth.channel.id, ciphertext: encrypt(tokens.refresh_token), last4: null, label: title },
+      { onConflict: "user_id,provider,channel_id" }
     );
 
   const res = back("connected");

@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -99,4 +100,48 @@ export const HIDEABLE_TABS = [
 // Call at the top of a studio page. A tab hidden for the person's plan sends them back to the main page.
 export function tabAllowed(profile: Profile, tab: string): boolean {
   return !profile.hiddenTabs.includes(tab);
+}
+
+// ------------------------------------------------------------------ channels
+export type Channel = {
+  id: string;
+  owner_id: string;
+  name: string;
+  niche: string | null;
+  description: string | null;
+  audience: string | null;
+  language: string | null;
+  logo_url: string | null;
+  autopilot_enabled: boolean;
+  autopilot_every_hours: number;
+  next_run_at: string | null;
+  approval: "auto" | "manual";
+  preferences: Record<string, unknown>;
+  created_at: string;
+};
+
+export const CHANNEL_COOKIE = "ch";
+
+// All of this person's channels, oldest first (Channel 1 first).
+export const getMyChannels = cache(async function getMyChannels(ownerId: string): Promise<Channel[]> {
+  const { data } = await createAdminClient().from("channels").select("*").eq("owner_id", ownerId).order("created_at", { ascending: true });
+  return (data ?? []) as Channel[];
+});
+
+// The channel the person is working in: the one in their cookie if it is really theirs, otherwise their first one.
+// Always checked against the owner, so a forged cookie can never open someone else's channel.
+export async function getActiveChannel(profile: Profile): Promise<Channel | null> {
+  const list = await getMyChannels(profile.id);
+  if (!list.length) return null;
+  const wanted = cookies().get(CHANNEL_COOKIE)?.value;
+  return list.find((c) => c.id === wanted) ?? list[0];
+}
+
+// For API routes that work inside one channel.
+export async function requireChannel(): Promise<{ profile: Profile; channel: Channel } | { error: NextResponse }> {
+  const res = await requireUser();
+  if ("error" in res) return res;
+  const channel = await getActiveChannel(res.profile);
+  if (!channel) return { error: NextResponse.json({ error: "You have no channel yet." }, { status: 400 }) };
+  return { profile: res.profile, channel };
 }

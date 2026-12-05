@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
-import { requireUser } from "@/lib/auth";
+import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const MAX_EMOTES = 60;
@@ -9,7 +9,7 @@ const MODEL_BYTES = 5 * 1024 * 1024; // the full-body model is bigger than an em
 
 // Saves one emote (a PNG with the white already removed in the browser) to the person's character.
 export async function POST(req: Request) {
-  const auth = await requireUser();
+  const auth = await requireChannel();
   if ("error" in auth) return auth.error;
   const form = await req.formData().catch(() => null);
   const name = String(form?.get("name") ?? "").trim().toLowerCase().replace(/[^a-z0-9 _-]/g, "").slice(0, 30);
@@ -25,21 +25,21 @@ export async function POST(req: Request) {
   const db = createAdminClient();
   if (isModel || isPart || isFace) {
     // only one model and one of each part: the new one replaces the old
-    const { data: old } = await db.from("emotes").select("id,path").eq("user_id", auth.profile.id).eq("name", name);
+    const { data: old } = await db.from("emotes").select("id,path").eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).eq("name", name);
     for (const o of (old ?? []) as { id: string; path: string }[]) {
       await db.storage.from("characters").remove([o.path]).catch(() => undefined);
       await db.from("emotes").delete().eq("id", o.id);
     }
   }
-  const { count } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).not("name", "like", "\\_\\_%");
+  const { count } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).not("name", "like", "\\_\\_%");
   if (!isModel && !isPart && !isFace && (count ?? 0) >= MAX_EMOTES) return NextResponse.json({ error: `You can keep up to ${MAX_EMOTES} emotes.` }, { status: 400 });
 
   const path = `${auth.profile.id}/${randomUUID()}.png`;
   const up = await db.storage.from("characters").upload(path, Buffer.from(await file.arrayBuffer()), { contentType: "image/png" });
   if (up.error) return NextResponse.json({ error: "Could not save the image. Try again." }, { status: 500 });
-  let { data, error } = await db.from("emotes").insert({ user_id: auth.profile.id, name, path, description: description || null }).select("id").single();
+  let { data, error } = await db.from("emotes").insert({ user_id: auth.profile.id, channel_id: auth.channel.id, name, path, description: description || null }).select("id").single();
   // Before update-8 is run there is no notes column: save without it.
-  if (error) ({ data, error } = await db.from("emotes").insert({ user_id: auth.profile.id, name, path }).select("id").single());
+  if (error) ({ data, error } = await db.from("emotes").insert({ user_id: auth.profile.id, channel_id: auth.channel.id, name, path }).select("id").single());
   if (error) return NextResponse.json({ error: "Could not save the emote." }, { status: 500 });
   return NextResponse.json({ id: data?.id });
 }

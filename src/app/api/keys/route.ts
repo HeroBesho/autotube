@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { getActiveChannel, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encrypt } from "@/lib/crypto";
 import { LEGACY_PROVIDERS, isKeySlot, type SlotConfig } from "@/lib/providers";
@@ -59,11 +59,12 @@ export async function POST(req: Request) {
       {
         user_id: auth.profile.id,
         provider: slot,
+        channel_id: null,
         ciphertext: encrypt(JSON.stringify(cfg)),
         last4: cfg.key ? cfg.key.slice(-4) : null,
         label,
       },
-      { onConflict: "user_id,provider" }
+      { onConflict: "user_id,provider,channel_id" }
     );
   if (error) return NextResponse.json({ error: "Could not save. Try again." }, { status: 500 });
 
@@ -82,6 +83,12 @@ export async function DELETE(req: Request) {
   if (slot !== "youtube" && !isKeySlot(slot)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
 
   const names = [slot, ...Object.keys(LEGACY_PROVIDERS).filter((p) => LEGACY_PROVIDERS[p] === slot)];
-  await createAdminClient().from("api_keys").delete().eq("user_id", auth.profile.id).in("provider", names);
+  let del = createAdminClient().from("api_keys").delete().eq("user_id", auth.profile.id).in("provider", names);
+  if (slot === "youtube") {
+    // only the channel the person is working in is disconnected
+    const channel = await getActiveChannel(auth.profile);
+    if (channel) del = del.eq("channel_id", channel.id);
+  }
+  await del;
   return NextResponse.json({ ok: true });
 }
