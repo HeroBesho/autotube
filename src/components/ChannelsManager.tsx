@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-type Row = { id: string; name: string; niche: string | null; videos: number; views: number; autopilot: boolean };
+type Row = { id: string; name: string; niche: string | null; videos: number; published: number; failed: number; working: number; views: number; likes: number; avg: number; best: { title: string; views: number } | null; last: string | null; autopilot: boolean; nextRun: string | null };
+const ago = (iso: string | null) => { if (!iso) return "never"; const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000); return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
 
 export default function ChannelsManager({ rows, activeId, max }: { rows: Row[]; activeId: string; max: number }) {
   const router = useRouter();
@@ -30,9 +31,20 @@ export default function ChannelsManager({ rows, activeId, max }: { rows: Row[]; 
           <div key={c.id} className={`rounded-2xl border p-5 ${c.id === activeId ? "border-tally" : "border-ink-line"}`}>
             <div className="font-display text-lg font-extrabold">{c.name}</div>
             <div className="text-sm text-mist">{c.niche || "No niche set"}</div>
-            <div className="mt-3 text-sm text-mist">
-              {c.videos} videos · {c.views} views · Autopilot {c.autopilot ? "on" : "off"}
-            </div>
+            <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+              {[["Published", c.published], ["Views", c.views], ["Likes", c.likes]].map(([k, v]) => (
+                <div key={k as string} className="rounded-lg border border-ink-line px-2 py-2">
+                  <dd className="font-display text-lg font-extrabold">{v}</dd>
+                  <dt className="text-xs text-mist">{k}</dt>
+                </div>
+              ))}
+            </dl>
+            <ul className="mt-3 space-y-1 text-sm text-mist">
+              <li>Average {c.avg} views per video · last upload {ago(c.last)}</li>
+              {c.best && <li>Best video: {c.best.title} ({c.best.views} views)</li>}
+              {(c.working > 0 || c.failed > 0) && <li>{c.working} being made · {c.failed} failed</li>}
+              <li>Autopilot {c.autopilot ? `on${c.nextRun ? `, next video ${new Date(c.nextRun).toLocaleString()}` : ""}` : "off (turn it on in Studio while this channel is open)"}</li>
+            </ul>
             <div className="mt-4 flex flex-wrap gap-2">
               {c.id === activeId ? (
                 <span className="text-sm font-semibold text-tally">Working here</span>
@@ -50,6 +62,18 @@ export default function ChannelsManager({ rows, activeId, max }: { rows: Row[]; 
                 className="rounded-lg border border-ink-line px-3 py-1 text-sm"
               >
                 Rename
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  const niche = window.prompt("What is this channel about? (for example: space facts, football, cat videos)", c.niche ?? "");
+                  if (niche === null) return;
+                  const audience = window.prompt("Who watches it? (optional, for example: teenagers who love games)", "");
+                  void call(`/api/channels/${c.id}`, "PATCH", { niche, ...(audience ? { audience } : {}) });
+                }}
+                className="rounded-lg border border-ink-line px-3 py-1 text-sm"
+              >
+                About
               </button>
               {rows.length > 1 && (
                 <button

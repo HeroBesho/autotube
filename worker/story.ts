@@ -223,7 +223,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
       : `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. `) +
     (mode === "animated" || mode === "drawn" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
     ` Sound effects library (pick the one that fits the moment, about one scene in two, never the same one twice in a row): ${sfxMenu()}.`;
-  const rules = rulesBase + ((video as StoryVideo & { lessonsText?: string }).lessonsText ?? "");
+  const rules = rulesBase + ((video as StoryVideo & { chanNote?: string }).chanNote ?? "") + ((video as StoryVideo & { lessonsText?: string }).lessonsText ?? "");
   const avoid = history.length
     ? ` Videos this channel already made (never repeat these topics, characters, facts or close variations; choose something clearly different): ${history.slice(0, 70).join(" | ")}.`
     : "";
@@ -950,7 +950,12 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       scoped(db.from("music_tracks").select("id,name,path").eq("user_id", video.user_id), video.channel_id).order("created_at"),
     ]);
     // the character's setup (rig) belongs to the channel
-    const chanPrefs = video.channel_id ? (((await db.from("channels").select("preferences").eq("id", video.channel_id).maybeSingle()).data?.preferences ?? {}) as { rig?: RigInput }) : {};
+    const chanRow = video.channel_id ? (await db.from("channels").select("name,niche,description,audience,preferences").eq("id", video.channel_id).maybeSingle()).data : null;
+    const chanPrefs = (chanRow?.preferences ?? {}) as { rig?: RigInput };
+    // what this channel is about, so autopilot videos stay on topic for it
+    const chanNote = chanRow && (chanRow.niche || chanRow.description || chanRow.audience)
+      ? ` This is the channel "${chanRow.name}"${chanRow.niche ? `, niche: ${chanRow.niche}` : ""}${chanRow.description ? `, about: ${String(chanRow.description).slice(0, 200)}` : ""}${chanRow.audience ? `, audience: ${String(chanRow.audience).slice(0, 120)}` : ""}. Stay inside this channel's subject and speak to its audience.`
+      : "";
     const prefs = (profileRow?.preferences ?? {}) as { language?: string; tone?: string; privacy?: string; footer?: string; autoThumbnail?: boolean; rig?: RigInput };
     if (chanPrefs.rig) prefs.rig = chanPrefs.rig;
     const lang = languageFor(prefs.language);
@@ -985,6 +990,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const info: EmoteInfo[] = animated ? EMOTIONS.map((e) => ({ name: e.name, description: e.description })) : emotes.map((e) => ({ name: e.name, description: e.description ?? "" }));
       const { data: pastRows } = await scoped(db.from("videos").select("title").eq("user_id", video.user_id), video.channel_id).neq("id", video.id).not("title", "is", null).order("created_at", { ascending: false }).limit(80);
       const history = ((pastRows ?? []) as { title: string | null }[]).map((r) => r.title ?? "").filter(Boolean);
+      (video as StoryVideo & { chanNote?: string }).chanNote = chanNote;
       (video as StoryVideo & { lessonsText?: string }).lessonsText = lessonsPrompt(await loadLessons(db, video.user_id, video.channel_id).catch(() => ({ good: [], bad: [] })));
       let note = "";
       plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);

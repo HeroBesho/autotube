@@ -239,3 +239,12 @@ No database change.
 - **Watermarks and text that slip through** are caught by the quality gate (Update 27), which redraws or re-picks that scene.
 - **Cut-out quality (subject pictures):** a painted subject is rejected, and painted again (up to twice, then the scene falls back to a normal backdrop with the subject in it), when the object is cut off at the picture's edge, is a thin sliver, is tiny, or is mostly empty inside its box. Tested in the sandbox with a whole square (kept) and cut-off, tiny and sliver shapes (rejected).
 - Not tested here: the live photo searches (the sandbox cannot reach those sites), so watch the first videos with real photos.
+
+## Update 29: per-channel autopilot and stats (Phase 7 of the overhaul)
+
+No database change.
+
+- **Autopilot per channel:** each channel has its own on/off, interval, topic, mode and "next video" time (open the channel, then use Studio). The worker walks the channels one by one, reserves each run so two workers cannot start the same video, skips channels whose AI keys are missing (with a note shown in Studio) and waits for a used-up free AI limit to refresh.
+- **Stays on topic:** a channel's niche, description and audience (Channels tab, **About** button) are given to the writer, so autopilot videos stay inside that channel's subject.
+- **Channel stats:** each card on the Channels tab shows published videos, views, likes, average views per video, last upload, best video, how many are being made or failed, and when autopilot makes the next video. Views and likes come from the 30-minute YouTube sync.
+- The overhaul phases 1-7 are complete.

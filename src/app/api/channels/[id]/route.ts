@@ -7,6 +7,8 @@ const patchSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   niche: z.string().trim().max(60).optional(),
   language: z.string().trim().max(20).optional(),
+  description: z.string().trim().max(300).optional(),
+  audience: z.string().trim().max(150).optional(),
 });
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -19,6 +21,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const patch: Record<string, unknown> = {};
   if (parsed.data.name !== undefined) patch.name = parsed.data.name;
   if (parsed.data.niche !== undefined) patch.niche = parsed.data.niche || null;
+  if (parsed.data.description !== undefined) patch.description = parsed.data.description || null;
+  if (parsed.data.audience !== undefined) patch.audience = parsed.data.audience || null;
   if (parsed.data.language !== undefined) patch.language = parsed.data.language || null;
   await createAdminClient().from("channels").update(patch).eq("id", params.id).eq("owner_id", auth.profile.id);
   return NextResponse.json({ ok: true });
