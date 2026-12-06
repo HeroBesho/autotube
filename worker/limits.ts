@@ -5,6 +5,12 @@ import type { Db } from "./pipeline";
 // A free AI used up its limit: how long to wait (ms), or null when the error is something else.
 export function limitWaitMs(e: unknown): number | null {
   const msg = e instanceof Error ? e.message : "";
+  // Cloudflare's free drawing quota refreshes at midnight UTC
+  if (/Cloudflare pictures for today are used up/i.test(msg)) {
+    const now = new Date();
+    const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 10);
+    return Math.max(10 * 60 * 1000, next - now.getTime());
+  }
   if (!(e instanceof ProviderError) && !/429|quota/i.test(msg)) return null;
   if (/quotaExceeded|exceeded your (daily )?quota|uploadLimitExceeded/i.test(msg)) return 3 * 3600 * 1000;
   if (!/\b429\b|rate limit|RESOURCE_EXHAUSTED|too many requests/i.test(msg)) return null;

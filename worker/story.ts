@@ -7,6 +7,7 @@ import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt
 import { SPRITE_NAMES } from "./sprites";
 import { ACTIONS, EMOTIONS, prepareAnimScene, type Action } from "./animate";
 import { buildFaceTrack } from "./talk";
+import { limitWaitMs } from "./limits";
 import { blackShare, finalProblems, judgeScenes, sceneFrame, type QcItem, type QcReport, type Verdict } from "./qc";
 import { MOTIONS, MOTION_ACTION, type Motion } from "./motion";
 import { buildRig, buildPartsRig, type Rig, type RigInput } from "./rig";
@@ -437,7 +438,7 @@ const STYLES = [
 ];
 let videoStyle = STYLES[0];
 
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; strict?: boolean }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     const q = scene.search || scene.prompt || scene.text;
     // The person's chosen photo sources first (best quality first), then the free real-photo search, which needs no key and always runs last.
@@ -460,6 +461,7 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
     return null;
   };
   const ai = async (): Promise<Buffer | null> => {
+    if (state.artDown) return null; // the free drawing quota is gone for today: no more tries
     if (state.ai <= 0) return null;
     state.ai--;
     const prompt = scene.prompt || scene.search || scene.text;
@@ -471,7 +473,9 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       try {
         return await paintArt(cfg.art, `${prompt}, ${style}`);
       } catch (e) {
-        console.log(`The Drawing AI could not paint a scene: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+        const why = e instanceof Error ? e.message : "error";
+        console.log(`The Drawing AI could not paint a scene: ${why.slice(0, 120)}`);
+        if (/used up/.test(why)) state.artDown = true;
       }
     }
     const main = cfg.videos.find((v) => v.kind === "horde" || v.kind === "imageapi" || v.kind === "images");
@@ -484,9 +488,15 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       return null;
     }
   };
-  if (mode === "ai") return ai();
+  // In "drawn" videos a painted picture is never swapped for a stock photo when the free drawing quota runs out:
+  // the video waits until the quota comes back (midnight UTC) and is then painted properly.
+  const needDrawn = () => {
+    if (state.strict && state.artDown) throw new ProviderError("429 Your free Cloudflare pictures for today are used up");
+  };
+  if (mode === "ai") { const r = await ai(); if (!r) needDrawn(); return r; }
   if (mode === "stock") return stock();
-  return scene.visual === "ai" ? (await ai()) ?? (await stock()) : (await stock()) ?? (await ai());
+  if (scene.visual === "ai") { const r = await ai(); if (r) return r; needDrawn(); return stock(); }
+  return (await stock()) ?? (await ai());
 }
 
 // ------------------------------------------------------------------ sound
@@ -1046,7 +1056,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       // Pictures (a limited number of free AI pictures, so long videos finish).
       videoStyle = STYLES[[...video.id].reduce((a, c) => a + c.charCodeAt(0), 0) % STYLES.length];
       const stickers = new Map<number, Sticker>();
-      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14, credits: [] as string[], used: new Set<string>() };
+      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14, credits: [] as string[], used: new Set<string>(), strict: o.pictures === "drawn" };
       photoCredits = state.credits;
       // Makes one scene's picture (and the cut-out subject). "fix" is an instruction added when a scene is redrawn after the quality check.
       const buildPicture = async (s: Scene, i: number, fix = ""): Promise<string | null> => {
@@ -1185,6 +1195,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
               v = (await look([i])).get(i) ?? { ok: true, problem: "none", note: "" };
               ok = v.ok;
             } catch (e) {
+              if (limitWaitMs(e)) throw e; // a used-up free limit: the whole video waits for it
               console.log(`[video ${video.id}] redraw of scene ${i + 1} failed: ${e instanceof Error ? e.message.slice(0, 80) : "error"}`);
             }
           }

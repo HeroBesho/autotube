@@ -248,3 +248,10 @@ No database change.
 - **Stays on topic:** a channel's niche, description and audience (Channels tab, **About** button) are given to the writer, so autopilot videos stay inside that channel's subject.
 - **Channel stats:** each card on the Channels tab shows published videos, views, likes, average views per video, last upload, best video, how many are being made or failed, and when autopilot makes the next video. Views and likes come from the 30-minute YouTube sync.
 - The overhaul phases 1-7 are complete.
+
+## Update 30: drawn videos never fall back to photos
+
+- **Problem:** when the free Cloudflare drawing quota ran out for the day, the worker quietly used stock photos for the backdrops, so "Fully drawn" videos looked like the character standing on photos.
+- **Now:** in Fully drawn videos, if the Drawing AI quota is used up the video **waits** (like the other free limits) until it comes back at midnight UTC (2 AM Egypt in winter), then continues and is painted properly. Autopilot waits too. Scenes the writer deliberately marked as a real photo still use free photos.
+- **Cheaper drawings:** FLUX now runs with 4 steps instead of 8 (the model is built for 1 to 4), which uses about 40% fewer free-quota units per picture, so more videos fit in one day. A Fully drawn Short needs roughly 15 to 20 pictures.
+- If you want more videos per day than the free quota gives, make autopilot run less often (every 3 hours is about 8 videos a day) or add a second Cloudflare account's key later.
