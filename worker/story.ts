@@ -1002,8 +1002,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         plan = await planStory(cfg, video, o, info, tracks.map((t) => t.name), lang.name.split(" (")[0], tone, trends, history, note);
       }
       await polishScript(cfg, plan, lang.name.split(" (")[0]);
-      addOutro(plan, lang.code, animated, long);
-      if (!long) makeLoop(plan, o);
+      addOutro(plan, lang.code, animated, wide);
+      if (!wide) makeLoop(plan, o);
       await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";
