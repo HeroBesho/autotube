@@ -255,3 +255,10 @@ No database change.
 - **Now:** in Fully drawn videos, if the Drawing AI quota is used up the video **waits** (like the other free limits) until it comes back at midnight UTC (2 AM Egypt in winter), then continues and is painted properly. Autopilot waits too. Scenes the writer deliberately marked as a real photo still use free photos.
 - **Cheaper drawings:** FLUX now runs with 4 steps instead of 8 (the model is built for 1 to 4), which uses about 40% fewer free-quota units per picture, so more videos fit in one day. A Fully drawn Short needs roughly 15 to 20 pictures.
 - If you want more videos per day than the free quota gives, make autopilot run less often (every 3 hours is about 8 videos a day) or add a second Cloudflare account's key later.
+
+## Update 31: video Details page
+
+Run `supabase/update-20-video-details.sql` (adds `videos.details`).
+
+- **Library → Details** on every video opens a page with everything about it: status, voice, music, title, description, tags, the whole script scene by scene (narration, feeling, action, motion, object, backdrop idea, search words, on-screen text, sound, seconds of voice), and for each picture whether it was **drawn by AI** (which service) or a **real photo** (which site, link, credit) or built-in / drawn by code / reused for the loop / failed. It also shows the quality check and the AI review.
+- Videos made before this update only show the planned script, with a note.

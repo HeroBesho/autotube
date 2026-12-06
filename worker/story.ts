@@ -56,7 +56,8 @@ type Sfx = string; // "none" or a name from the sound effect library
 type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "shapes";
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
-type Scene = { narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number };
+type PicLog = { role: string; source: string; provider?: string; url?: string; note?: string };
+type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -438,22 +439,33 @@ const STYLES = [
 ];
 let videoStyle = STYLES[0];
 
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; strict?: boolean }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; strict?: boolean; log?: Map<number, PicLog[]> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
+  // what happened to this picture, for the video's Details page
+  const rec = (e: Omit<PicLog, "role">) => {
+    if (scene.idx === undefined || !state.log) return;
+    const list = state.log.get(scene.idx) ?? [];
+    list.push({ role: scene.role ?? "backdrop", ...e });
+    state.log.set(scene.idx, list);
+  };
   const stock = async (): Promise<Buffer | null> => {
     const q = scene.search || scene.prompt || scene.text;
     // The person's chosen photo sources first (best quality first), then the free real-photo search, which needs no key and always runs last.
     const order = [...cfg.videos].sort((a, b) => (b.kind === "unsplash" ? 1 : 0) - (a.kind === "unsplash" ? 1 : 0));
-    const tries: (() => Promise<string>)[] = [];
+    const tries: { name: string; run: () => Promise<string> }[] = [];
     for (const v of order) {
-      if (v.kind === "unsplash") tries.push(() => unsplashPhotoUrl(v.key, q, wide));
-      else if (v.kind === "pexels") tries.push(() => pexelsPhotoUrl(v.key, q, wide));
-      else if (v.kind === "pixabay") tries.push(() => pixabayPhotoUrl(v.key, q, wide));
+      if (v.kind === "unsplash") tries.push({ name: "Unsplash", run: () => unsplashPhotoUrl(v.key, q, wide) });
+      else if (v.kind === "pexels") tries.push({ name: "Pexels", run: () => pexelsPhotoUrl(v.key, q, wide) });
+      else if (v.kind === "pixabay") tries.push({ name: "Pixabay", run: () => pixabayPhotoUrl(v.key, q, wide) });
     }
-    tries.push(() => webPhotoUrl(q, wide, { credits: state.credits, used: state.used }));
+    tries.push({ name: "free photo search (Wikimedia Commons / Openverse)", run: () => webPhotoUrl(q, wide, { credits: state.credits, used: state.used }) });
     for (const t of tries) {
       try {
-        const res = await fetch(await t(), { signal: AbortSignal.timeout(30000), headers: { "User-Agent": "AutoTube/1.0" } });
-        if (res.ok) return Buffer.from(await res.arrayBuffer());
+        const url = await t.run();
+        const res = await fetch(url, { signal: AbortSignal.timeout(30000), headers: { "User-Agent": "AutoTube/1.0" } });
+        if (res.ok) {
+          rec({ source: "real photo", provider: t.name, url, note: `searched: ${q}` });
+          return Buffer.from(await res.arrayBuffer());
+        }
       } catch (e) {
         console.log(`Stock photo failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
       }
@@ -471,18 +483,23 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       : "colorful detailed illustration, clean composition, no text, no watermark";
     if (cfg.art) {
       try {
-        return await paintArt(cfg.art, `${prompt}, ${style}`);
+        const img = await paintArt(cfg.art, `${prompt}, ${style}`);
+        rec({ source: "AI drawing", provider: cfg.art.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : "image API", note: prompt.slice(0, 300) });
+        return img;
       } catch (e) {
         const why = e instanceof Error ? e.message : "error";
         console.log(`The Drawing AI could not paint a scene: ${why.slice(0, 120)}`);
         if (/used up/.test(why)) state.artDown = true;
+        rec({ source: "failed", provider: "Drawing AI", note: why.slice(0, 120) });
       }
     }
     const main = cfg.videos.find((v) => v.kind === "horde" || v.kind === "imageapi" || v.kind === "images");
     try {
-      if (main?.kind === "horde") return await hordeImage(`${prompt}, ${style}`, wide);
-      if (main?.kind === "imageapi") return await apiImage(main, `${prompt}, ${style}`);
-      return await freeImage(`${prompt}, ${style}`, wide);
+      if (main?.kind === "horde") { const r = await hordeImage(`${prompt}, ${style}`, wide); rec({ source: "AI drawing", provider: "AI Horde", note: prompt.slice(0, 300) }); return r; }
+      if (main?.kind === "imageapi") { const r = await apiImage(main, `${prompt}, ${style}`); rec({ source: "AI drawing", provider: "image API", note: prompt.slice(0, 300) }); return r; }
+      const r = await freeImage(`${prompt}, ${style}`, wide);
+      rec({ source: "AI drawing", provider: "free picture service", note: prompt.slice(0, 300) });
+      return r;
     } catch (e) {
       console.log(`AI picture failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
       return null;
@@ -934,6 +951,7 @@ async function prepareLook(db: Db, video: StoryVideo, o: StoryOptions, g: Geo, d
 export async function processStory(db: Db, video: StoryVideo): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "autotube-story-"));
   let step = "writing";
+  let picLog: Map<number, PicLog[]> = new Map(); // what happened to every scene's pictures (for the Details page)
   let photoCredits: string[] = []; // photos that need a credit (Creative Commons attribution); added to the description
   try {
     const cfg = await loadConfig(db, video.user_id, video.channel_id);
@@ -1056,11 +1074,14 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       // Pictures (a limited number of free AI pictures, so long videos finish).
       videoStyle = STYLES[[...video.id].reduce((a, c) => a + c.charCodeAt(0), 0) % STYLES.length];
       const stickers = new Map<number, Sticker>();
-      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14, credits: [] as string[], used: new Set<string>(), strict: o.pictures === "drawn" };
+      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14, credits: [] as string[], used: new Set<string>(), strict: o.pictures === "drawn", log: new Map<number, PicLog[]>() };
       photoCredits = state.credits;
+      picLog = state.log!;
       // Makes one scene's picture (and the cut-out subject). "fix" is an instruction added when a scene is redrawn after the quality check.
       const buildPicture = async (s: Scene, i: number, fix = ""): Promise<string | null> => {
-        if (fix) s = { ...s, prompt: `${s.prompt}, ${fix}` };
+        s = { ...s, idx: i };
+        if (fix) s = { ...s, prompt: `${s.prompt}, ${fix}`, };
+        state.log?.delete(i);
         if (animated) {
           // "drawn" videos: a photo scene gets a real photo that fills the whole frame; the character is animated on top of it
           if (o.pictures !== "drawn") return null;
@@ -1070,21 +1091,21 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           let backdrop = s;
           if (s.outro) {
             const ob = await makeOutroSticker(dir, `sticker${i}`);
-            if (ob) stickers.set(i, ob);
+            if (ob) { stickers.set(i, ob); state.log?.set(i, [{ role: "subject", source: "built-in", note: "like and subscribe buttons drawn by code" }]); }
             backdrop = { ...s, prompt: s.prompt };
           } else if (first === "ai" && s.subject) {
             const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
             let st: Sticker | null = null;
             // one retry, because a painting can occasionally come out wrong or the cut-out can fail
             for (let attempt = 0; attempt < 2 && !st; attempt++) {
-              const sb = await fetchPicture({ ...s, prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai");
+              const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai");
               st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
             }
             if (st) stickers.set(i, st);
             else backdrop = { ...s, prompt: `${s.subject}, ${s.prompt}` };
           }
-          let buf = await fetchPicture(backdrop, cfg, wide, state, first, true);
-          if (!buf) buf = await fetchPicture({ ...s, prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
+          let buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
+          if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
           if (!buf) return null;
           const raw = join(dir, `pic${i}.img`);
           await writeFile(raw, buf);
@@ -1095,6 +1116,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           try {
             const f = join(dir, `code${i}.png`);
             await renderCodeArt(s.art, g.photo.w, g.photo.h, f);
+            state.log?.set(i, [{ role: "backdrop", source: "code-drawn shapes", note: "drawn by the program from the writer's shapes (no AI picture)" }]);
             return f;
           } catch (e) {
             console.log(`Code picture failed: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
@@ -1113,6 +1135,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       // the last picture is the first one again, so the loop has no jump (Shorts only)
       if (o.format === "short" && o.pictures === "drawn" && scenes.length > 3 && pictures[0] && scenes[0].visual === "ai" && scenes[scenes.length - 1].loopSlide != null && scenes[scenes.length - 1].visual === "ai") {
         pictures[scenes.length - 1] = pictures[0];
+        state.log?.set(scenes.length - 1, [...(state.log.get(scenes.length - 1) ?? []).filter((l) => l.role === "subject"), { role: "backdrop", source: "same as scene 1", note: "reused so the Short loops without a jump" }]);
       }
 
       step = "voicing";
@@ -1238,6 +1261,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const labels = ["[vo]"];
       let n = 1;
       let musicPath: string | null = null;
+      let musicUsed = o.music === "none" ? "none" : "";
       if (o.music !== "none") {
         const pick = tracks.find((t) => t.id === o.music) ?? (o.music === "ai" ? tracks.find((t) => t.name === plan.musicTrack) ?? (MUSIC_NAMES.some((n) => n.toLowerCase() === String(plan.musicTrack).toLowerCase()) ? undefined : tracks[0]) : undefined);
         if (pick) {
@@ -1247,6 +1271,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           if (data) {
             await writeFile(f, Buffer.from(await data.arrayBuffer()));
             musicPath = f;
+            musicUsed = `your track: ${pick.name}`;
           }
         }
         if (!musicPath) {
@@ -1254,7 +1279,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           const want = o.music.startsWith("lib:") ? o.music.slice(4) : plan.musicTrack;
           const mood = /scary|dark|mystery|horror|secret|crime|conspir/i.test(plan.category) ? "Quiet Mystery" : /game|fun|comedy|funny/i.test(plan.category) ? "Playful Breeze" : /space|science|universe/i.test(plan.category) ? "Dreamy Clouds" : "Calm Morning";
           const name = MUSIC_NAMES.find((n) => n.toLowerCase() === String(want).toLowerCase()) ?? mood;
-          try { musicPath = await makeMusic(name, dir); } catch { musicPath = await makePad(dir, false); }
+          try { musicPath = await makeMusic(name, dir); musicUsed = `built-in: ${name}`; } catch { musicPath = await makePad(dir, false); musicUsed = "built-in: soft pad"; }
         }
       }
       if (musicPath) {
@@ -1294,6 +1319,30 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         filters.push("[mixed]loudnorm=I=-14:TP=-1.5:LRA=9,alimiter=limit=0.95[aout]");
         mixArgs.push("-filter_complex", filters.join(";"), "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-t", total.toFixed(2), outPath);
         await run("ffmpeg", mixArgs, { maxBuffer: 1 << 26 });
+      }
+
+      // Everything that went into this video, shown on its Details page in the Library
+      try {
+        const kept = new Set(prepared.map((p) => p.scene));
+        const lv = lockedVoice.get(cfg);
+        const details = {
+          version: 1,
+          madeAt: new Date().toISOString(),
+          pictures: o.pictures, format: o.format, language: lang.code,
+          voice: lv ? (lv.kind === "edge" ? `Microsoft Edge voice ${lv.voice}` : lv.kind === "elevenlabs" ? "ElevenLabs voice" : `OpenAI-style voice ${lv.voice}`) : "unknown",
+          music: musicUsed, musicVolume: o.musicVolume,
+          title: plan.title, description: plan.description, tags: plan.tags, category: plan.category,
+          credits: [...new Set(photoCredits)],
+          scenes: scenes.map((s, i) => ({
+            n: i + 1, used: kept.has(s), narration: s.narration, emotion: s.emote, side: s.side, action: s.action, motion: s.motion ?? null,
+            subject: s.subject ?? null, plannedPicture: s.visual, backdropPrompt: s.prompt, search: s.search, onScreenText: s.text, sound: s.sfx,
+            subscribeScene: Boolean(s.outro), loopEnd: s.loopSlide != null, voiceSeconds: Math.round((voices[i]?.sec ?? 0) * 10) / 10,
+            pictures: picLog.get(i) ?? [],
+          })),
+        };
+        await db.from("videos").update({ details }).eq("id", video.id);
+      } catch (e) {
+        console.log(`Could not save the video details: ${e instanceof Error ? e.message.slice(0, 100) : "error"}`);
       }
 
       try {
