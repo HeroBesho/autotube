@@ -88,7 +88,7 @@ async function frames(file: string, dir: string, n = 5): Promise<Buffer[]> {
   return out;
 }
 
-async function askWithPictures(cfg: LlmCfg, system: string, text: string, pics: Buffer[]): Promise<unknown> {
+export async function askWithPictures(cfg: LlmCfg, system: string, text: string, pics: Buffer[]): Promise<unknown> {
   const groq = /groq\.com/.test(cfg.baseUrl);
   const model = groq ? "meta-llama/llama-4-scout-17b-16e-instruct" : cfg.model;
   const res = await fetch(`${cfg.baseUrl}/chat/completions`, {

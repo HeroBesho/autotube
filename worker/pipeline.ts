@@ -316,6 +316,7 @@ export const STEP_LABEL: Record<string, string> = {
   safety: "the safety check",
   rendering: "making the visuals",
   voicing: "adding the voice",
+  checking: "the quality check",
   uploading: "uploading to YouTube",
 };
 

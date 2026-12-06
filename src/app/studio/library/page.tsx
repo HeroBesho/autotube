@@ -34,6 +34,8 @@ export default async function LibraryPage() {
   const { data: lessonRows } = await db.from("lessons").select("id,kind,text").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at", { ascending: false }).limit(50);
   const { data: topRows } = await db.from("videos").select("id,title,views").eq("user_id", profile.id).eq("channel_id", channel.id).not("views", "is", null).order("views", { ascending: false }).limit(5);
   const { data: lastReview } = await db.from("videos").select("review").eq("user_id", profile.id).eq("channel_id", channel.id).not("review", "is", null).order("updated_at", { ascending: false }).limit(1);
+  const { data: lastQc } = await db.from("videos").select("qc").eq("user_id", profile.id).eq("channel_id", channel.id).not("qc", "is", null).order("updated_at", { ascending: false }).limit(1);
+  const qc = (lastQc?.[0]?.qc ?? null) as { checked?: number; fixed?: number; skipped?: number; notes?: string[] } | null;
   const reviewSummary = ((lastReview?.[0]?.review ?? {}) as { summary?: string }).summary ?? "";
   const videos = rows.map(({ plan_title, render_path, ...v }) => ({
     ...v,
@@ -59,6 +61,12 @@ export default async function LibraryPage() {
     <div>
       <AutoRefresh active={hasActive} />
       <h1 className="font-display text-2xl font-bold tracking-tight">Library</h1>
+      {qc && (
+        <p className="mt-2 text-sm text-mist">
+          <span className="font-semibold text-paper">Latest quality check:</span> {qc.checked ?? 0} scenes looked at, {qc.fixed ?? 0} redrawn, {qc.skipped ?? 0} skipped.
+          {qc.notes?.length ? ` ${qc.notes.slice(0, 3).join(" ")}` : ""}
+        </p>
+      )}
       <div className="mt-3"><RetryAllButton count={videos.filter((v) => v.status === "failed").length} /></div>
       <div className="mt-5">
         <InlineAd planId={profile.plan_id} offset={2} />

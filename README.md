@@ -217,3 +217,14 @@ No database change.
 - **Narrative loop (Shorts):** the writer is told the Short replays instantly, so the last line must hand over to the hook (a payoff first, then an unfinished thought or a question the hook answers). The editor pass keeps that link.
 - **Visual loop (Shorts):** the last scene uses the first scene's backdrop and side, its camera move ends where the first one starts, and the character slides out and shrinks in the last half second, exactly mirroring how he pops in at the start, so the end flows into the beginning. In a test render the character is fully gone at the last frame and fully absent at the first.
 - Long videos are not looped.
+
+## Update 27: quality gate (Phase 5 of the overhaul)
+
+**Run supabase/update-19-quality-check.sql** (already applied to the live database).
+
+- **Every scene is checked before anything is published** (Fully drawn videos): a black or broken clip is caught by code, and the picture AI (Groq Llama 4 Scout) looks at one frame per scene, four scenes per request, and flags only clear problems: wrong or missing subject, readable text/logo/watermark, broken or distorted shapes, subject cut off at the edge.
+- **Targeted repair:** a failing scene is redrawn (with a fix hint like "no text" or "whole subject inside the picture") and re-rendered, up to 2 times. If it is still bad it is skipped and the video continues without it. The first scene, the last scene, the subscribe scene and videos with 4 scenes or fewer are never skipped (the loop depends on them); if one of those stays weak it is kept and noted.
+- **Last look before upload:** the finished file must have a picture and sound, the sound must not be silent, and a Short must be 10 to 59 s (long videos 1 to 25 min). Otherwise the video stops with a plain message and can be retried instead of publishing something broken.
+- **Never blocks by accident:** if the picture AI is unavailable (for example the free limit is used up) the picture check is skipped and the video continues.
+- The result is saved in `videos.qc` and shown at the top of the Library ("Latest quality check: ... scenes looked at, ... redrawn, ... skipped").
+- Tested in the sandbox: black-clip detection, the final-file checks and the batching/judging logic (with a stand-in for the AI). The real AI judgement has not been seen yet.

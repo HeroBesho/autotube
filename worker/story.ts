@@ -7,6 +7,7 @@ import { normCodeArt, renderCodeArt, SKIES, GROUNDS, type CodeArt, type PixelArt
 import { SPRITE_NAMES } from "./sprites";
 import { ACTIONS, EMOTIONS, prepareAnimScene, type Action } from "./animate";
 import { buildFaceTrack } from "./talk";
+import { blackShare, finalProblems, judgeScenes, sceneFrame, type QcItem, type QcReport, type Verdict } from "./qc";
 import { MOTIONS, MOTION_ACTION, type Motion } from "./motion";
 import { buildRig, buildPartsRig, type Rig, type RigInput } from "./rig";
 import { PART_KEYS, type PartKey } from "./parts-layout";
@@ -1039,7 +1040,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       videoStyle = STYLES[[...video.id].reduce((a, c) => a + c.charCodeAt(0), 0) % STYLES.length];
       const stickers = new Map<number, Sticker>();
       const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14 };
-      const pictures = await mapLimit(scenes, 2, async (s, i) => {
+      // Makes one scene's picture (and the cut-out subject). "fix" is an instruction added when a scene is redrawn after the quality check.
+      const buildPicture = async (s: Scene, i: number, fix = ""): Promise<string | null> => {
+        if (fix) s = { ...s, prompt: `${s.prompt}, ${fix}` };
         if (animated) {
           // "drawn" videos: a photo scene gets a real photo that fills the whole frame; the character is animated on top of it
           if (o.pictures !== "drawn") return null;
@@ -1052,7 +1055,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             if (ob) stickers.set(i, ob);
             backdrop = { ...s, prompt: s.prompt };
           } else if (first === "ai" && s.subject) {
-            const subj = `an accurate, clearly recognisable picture of: ${s.subject}`;
+            const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
             let st: Sticker | null = null;
             // one retry, because a painting can occasionally come out wrong or the cut-out can fail
             for (let attempt = 0; attempt < 2 && !st; attempt++) {
@@ -1086,7 +1089,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         const raw = join(dir, `pic${i}.img`);
         await writeFile(raw, buf);
         return normalizePicture(raw, join(dir, `pic${i}.png`), g.photo.w, g.photo.h);
-      });
+      };
+      const pictures = await mapLimit(scenes, 2, (s, i) => buildPicture(s, i));
 
       // the last picture is the first one again, so the loop has no jump (Shorts only)
       if (o.format === "short" && o.pictures === "drawn" && scenes.length > 3 && pictures[0] && scenes[0].visual === "ai" && scenes[scenes.length - 1].loopSlide != null && scenes[scenes.length - 1].visual === "ai") {
@@ -1140,6 +1144,50 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           console.log(`Character rig skipped: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
         }
       }
+      const qualityGate = async (): Promise<QcReport> => {
+        const rep: QcReport = { checked: 0, fixed: 0, skipped: 0, notes: [], passed: true, at: new Date().toISOString() };
+        const lastIdx = () => prepared.length - 1;
+        const protectedScene = (i: number) => i === 0 || i === lastIdx() || Boolean(prepared[i].scene.outro) || prepared.length <= 4;
+        const look = async (idxs: number[]) => {
+          const items: QcItem[] = [];
+          const result = new Map<number, Verdict>();
+          for (const i of idxs) {
+            const fr = await sceneFrame(rendered[i].file, rendered[i].sec, dir, `s${i}`);
+            if (await blackShare(rendered[i].file) > 0.5) result.set(i, { ok: false, problem: "broken", note: "the picture is black" });
+            else if (fr) items.push({ n: i, narration: prepared[i].scene.narration, subject: prepared[i].scene.subject ?? "", frame: fr });
+          }
+          for (const [n, v] of await judgeScenes(cfg.script, items)) result.set(n, v);
+          return result;
+        };
+        let verdicts = await look(prepared.map((_, i) => i));
+        rep.checked = prepared.length;
+        const bad = [...verdicts].filter(([, v]) => !v.ok).map(([i]) => i);
+        for (const i of bad) {
+          let v = verdicts.get(i)!;
+          let ok = false;
+          for (let attempt = 1; attempt <= 2 && !ok; attempt++) {
+            console.log(`[video ${video.id}] scene ${i + 1} failed the check (${v.problem}: ${v.note}), redrawing (try ${attempt} of 2)`);
+            const hint = v.problem === "text" ? "absolutely no text, letters, numbers, logos or watermarks" : v.problem === "cut" ? "the whole subject fully inside the picture with space around it" : v.problem === "wrong_subject" ? `it must clearly show ${prepared[i].scene.subject ?? "the subject"}` : "clean, simple, clearly drawn shapes";
+            try {
+              stickers.delete(i);
+              const pic = await buildPicture(prepared[i].scene, i, hint);
+              if (pic) prepared[i].picture = pic;
+              prepared[i].sticker = stickers.get(i) ?? null;
+              rendered[i] = await renderAnimScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir, prepared[i].emotePath, rig);
+              v = (await look([i])).get(i) ?? { ok: true, problem: "none", note: "" };
+              ok = v.ok;
+            } catch (e) {
+              console.log(`[video ${video.id}] redraw of scene ${i + 1} failed: ${e instanceof Error ? e.message.slice(0, 80) : "error"}`);
+            }
+          }
+          if (ok) { rep.fixed++; rep.notes.push(`Scene ${i + 1}: fixed (${v.problem === "none" ? "redrawn" : verdicts.get(i)!.problem})`); }
+          else if (!protectedScene(i)) { prepared[i] = null as unknown as Prepared; rep.skipped++; rep.notes.push(`Scene ${i + 1}: skipped after 2 fixes (${verdicts.get(i)!.problem})`); }
+          else { rep.passed = false; rep.notes.push(`Scene ${i + 1}: still weak after 2 fixes, kept because it cannot be removed`); }
+        }
+        // remove the skipped scenes from every list, in step
+        for (let i = prepared.length - 1; i >= 0; i--) if (!prepared[i]) { prepared.splice(i, 1); rendered.splice(i, 1); }
+        return rep;
+      };
       for (let i = 0; i < prepared.length; i++) {
         rendered.push(
           animated
@@ -1147,6 +1195,15 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             : await renderScene(i, prepared[i], i ? prepared[i - 1] : null, o, g, dir, look)
         );
         if (i % 10 === 9) await setStatus(db, video.id, "rendering");
+      }
+
+      // Quality gate: the AI looks at every scene; a scene with a clear problem is redrawn up to 2 times, then skipped.
+      if (animated && o.pictures === "drawn") {
+        step = "checking";
+        const report = await qualityGate();
+        await db.from("videos").update({ qc: report }).eq("id", video.id);
+        step = "rendering";
+        await setStatus(db, video.id, "rendering");
       }
 
       const listPath = join(dir, "list.txt");
@@ -1228,6 +1285,12 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       } catch {
         /* saving the render is a convenience only (free storage allows files up to 50 MB) */
       }
+    }
+
+    // Last look before publishing: the file must have a picture, a voice that can be heard and a sensible length.
+    {
+      const probs = await finalProblems(outPath, wide ? 60 : 10, wide ? 1500 : 59);
+      if (probs.length) throw new ProviderError(`The quality check stopped this video: ${probs.join(", ")}. Press retry to make it again.`);
     }
 
     // 3. Publish.
