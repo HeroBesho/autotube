@@ -75,6 +75,17 @@ export async function makeSticker(buf: Buffer, dir: string, tag: string): Promis
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (soft[y * w + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   if (x1 < x0) return null;
   const cw = x1 - x0 + 1, chh = y1 - y0 + 1;
+  // quality checks: a good cut-out is whole (not cut off at the picture's edge), big enough, not a sliver, and solid (not a ghostly outline)
+  let edge = 0;
+  for (let x = 0; x < w; x++) { if (soft[x]) edge++; if (soft[(h - 1) * w + x]) edge++; }
+  for (let y = 0; y < h; y++) { if (soft[y * w]) edge++; if (soft[y * w + w - 1]) edge++; }
+  if (edge > (w + h) * 0.03) return null; // the object touches the edge: it is cut off
+  const ratio = cw / chh;
+  if (ratio > 5 || ratio < 0.2) return null; // a thin sliver
+  if ((cw * chh) / N < 0.05) return null; // tiny
+  let solid = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (soft[y * w + x]) solid++;
+  if (solid / (cw * chh) < 0.22) return null; // mostly empty inside its box (stringy or ghostly)
   const out = new Uint8Array(cw * chh * 4);
   for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
     const s = (y + y0) * w + (x + x0), d = (y * cw + x) * 4;

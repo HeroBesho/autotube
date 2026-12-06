@@ -228,3 +228,14 @@ No database change.
 - **Never blocks by accident:** if the picture AI is unavailable (for example the free limit is used up) the picture check is skipped and the video continues.
 - The result is saved in `videos.qc` and shown at the top of the Library ("Latest quality check: ... scenes looked at, ... redrawn, ... skipped").
 - Tested in the sandbox: black-clip detection, the final-file checks and the batching/judging logic (with a stand-in for the AI). The real AI judgement has not been seen yet.
+
+## Update 28: pictures (Phase 6 of the overhaul)
+
+No database change.
+
+- **Free-to-use photos only:** the free photo search now accepts Wikimedia Commons images only when their licence is public domain, CC0 or Creative Commons attribution (nothing "non-commercial", "no derivatives" or restricted), and Openverse only with licences cc0, public-domain mark or attribution. Photos from watermarking stock sites (Shutterstock, Getty, Alamy, iStock, Depositphotos, Dreamstime, 123RF, Adobe Stock and similar) are skipped. Pexels, Unsplash and Pixabay (your own keys) were already free to use.
+- **Credits:** when a photo needs attribution, a "Photo credits:" list (title, author, licence) is added to the YouTube description automatically.
+- **No repeats:** the same photo is never used twice in one video.
+- **Watermarks and text that slip through** are caught by the quality gate (Update 27), which redraws or re-picks that scene.
+- **Cut-out quality (subject pictures):** a painted subject is rejected, and painted again (up to twice, then the scene falls back to a normal backdrop with the subject in it), when the object is cut off at the picture's edge, is a thin sliver, is tiny, or is mostly empty inside its box. Tested in the sandbox with a whole square (kept) and cut-off, tiny and sliver shapes (rejected).
+- Not tested here: the live photo searches (the sandbox cannot reach those sites), so watch the first videos with real photos.

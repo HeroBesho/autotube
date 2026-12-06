@@ -437,7 +437,7 @@ const STYLES = [
 ];
 let videoStyle = STYLES[0];
 
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
   const stock = async (): Promise<Buffer | null> => {
     const q = scene.search || scene.prompt || scene.text;
     // The person's chosen photo sources first (best quality first), then the free real-photo search, which needs no key and always runs last.
@@ -448,7 +448,7 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       else if (v.kind === "pexels") tries.push(() => pexelsPhotoUrl(v.key, q, wide));
       else if (v.kind === "pixabay") tries.push(() => pixabayPhotoUrl(v.key, q, wide));
     }
-    tries.push(() => webPhotoUrl(q, wide));
+    tries.push(() => webPhotoUrl(q, wide, { credits: state.credits, used: state.used }));
     for (const t of tries) {
       try {
         const res = await fetch(await t(), { signal: AbortSignal.timeout(30000), headers: { "User-Agent": "AutoTube/1.0" } });
@@ -924,6 +924,7 @@ async function prepareLook(db: Db, video: StoryVideo, o: StoryOptions, g: Geo, d
 export async function processStory(db: Db, video: StoryVideo): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "autotube-story-"));
   let step = "writing";
+  let photoCredits: string[] = []; // photos that need a credit (Creative Commons attribution); added to the description
   try {
     const cfg = await loadConfig(db, video.user_id, video.channel_id);
     // The person's saved drawings (Training tab) join the ready-drawn library for this video.
@@ -1039,7 +1040,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       // Pictures (a limited number of free AI pictures, so long videos finish).
       videoStyle = STYLES[[...video.id].reduce((a, c) => a + c.charCodeAt(0), 0) % STYLES.length];
       const stickers = new Map<number, Sticker>();
-      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14 };
+      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14, credits: [] as string[], used: new Set<string>() };
+      photoCredits = state.credits;
       // Makes one scene's picture (and the cut-out subject). "fix" is an instruction added when a scene is redrawn after the quality check.
       const buildPicture = async (s: Scene, i: number, fix = ""): Promise<string | null> => {
         if (fix) s = { ...s, prompt: `${s.prompt}, ${fix}` };
@@ -1298,7 +1300,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     await setStatus(db, video.id, "uploading");
     const token = await youtubeAccessToken(cfg.youtube, cfg.google);
     const footer = clean(prefs.footer ?? "", 500);
-    const description = `${clean(plan.description, 4000)}${footer ? `\n\n${footer}` : ""}\n\nThis video was made with AI.${o.format === "short" ? "\n\n#Shorts" : ""}`;
+    const description = `${clean(plan.description, 4000)}${footer ? `\n\n${footer}` : ""}${photoCredits.length ? `\n\nPhoto credits:\n${[...new Set(photoCredits)].slice(0, 8).join("\n")}` : ""}\n\nThis video was made with AI.${o.format === "short" ? "\n\n#Shorts" : ""}`;
     const ytId = await youtubeUpload(token, outPath, {
       title: clean(plan.title, 100),
       description,

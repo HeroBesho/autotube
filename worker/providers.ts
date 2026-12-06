@@ -631,49 +631,71 @@ const UA = { "User-Agent": "AutoTube/1.0 (https://autotube-sigma.vercel.app; vid
 const BAD_TITLE = /\b(logo|icon|flag|map|diagram|coat of arms|stamp|signature|chart|svg|seal|emblem|banner|poster|cover)\b/i;
 
 // Wikimedia Commons: millions of real photographs of specific places, people, objects, games and events. No key needed.
-async function commonsPhotoUrl(query: string, wide: boolean): Promise<string | null> {
+export type PhotoOpts = { credits?: string[]; used?: Set<string> };
+// Stock sites that put their name across the picture: never used.
+const WATERMARKED = /(shutterstock|gettyimages|alamy|istockphoto|depositphotos|dreamstime|123rf|adobestock|stock\.adobe|bigstockphoto|canstockphoto|pond5|agefotostock)/i;
+const strip = (t: string) => t.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+
+async function commonsPhotoUrl(query: string, wide: boolean, opts: PhotoOpts = {}): Promise<string | null> {
   const words = queryWords(query);
   for (const q of [words.slice(0, 4).join(" "), words.slice(0, 2).join(" ")].filter(Boolean)) {
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q + " filetype:bitmap")}&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1600&format=json&origin=*`;
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q + " filetype:bitmap")}&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist|Restrictions|NonFree&iiurlwidth=1600&format=json&origin=*`;
     const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
     if (!res.ok) continue;
-    const data = (await res.json()) as { query?: { pages?: Record<string, { title?: string; imageinfo?: { thumburl?: string; url?: string; width?: number; height?: number; mime?: string }[] }> } };
+    const data = (await res.json()) as { query?: { pages?: Record<string, { title?: string; imageinfo?: { thumburl?: string; url?: string; width?: number; height?: number; mime?: string; extmetadata?: Record<string, { value?: string }> }[] }> } };
     const pages = Object.values(data.query?.pages ?? {});
     const lower = q.toLowerCase();
     const scored = pages
       .map((p) => ({ p, i: p.imageinfo?.[0], t: (p.title ?? "").toLowerCase() }))
+      .filter((x) => {
+        // only free licences: public domain, CC0 or Creative Commons attribution (credited in the description); nothing restricted
+        const m = x.i?.extmetadata ?? {};
+        const lic = m.LicenseShortName?.value ?? "";
+        return /^(public domain|pd|cc0|cc[- ]by(?![- ]nc|[- ]nd))/i.test(lic) && !m.Restrictions?.value && !m.NonFree?.value;
+      })
       .filter((x) => x.i && /image\/(jpeg|png)/.test(x.i.mime ?? "") && (x.i.width ?? 0) >= 900 && (x.i.height ?? 0) >= 600 && !(BAD_TITLE.test(x.t) && !BAD_TITLE.test(lower)))
       .map((x) => {
         const aspect = (x.i!.width ?? 1) / (x.i!.height ?? 1);
         const fit = wide ? (aspect >= 1.2 ? 1 : 0) : aspect <= 1.1 ? 1 : 0.4;
         const hits = words.filter((w) => x.t.includes(w.toLowerCase())).length;
-        return { u: x.i!.thumburl || x.i!.url, s: hits * 2 + fit };
+        return { u: x.i!.thumburl || x.i!.url, s: hits * 2 + fit, i: x.i!, title: x.p.title ?? "" };
       })
-      .filter((x) => x.u)
+      .filter((x) => x.u && !opts.used?.has(x.u))
       .sort((a, b) => b.s - a.s);
-    if (scored.length) return scored[Math.floor(Math.random() * Math.min(scored.length, 3))].u!;
+    if (scored.length) {
+      const pick = scored[Math.floor(Math.random() * Math.min(scored.length, 3))];
+      const lic = pick.i.extmetadata?.LicenseShortName?.value ?? "";
+      if (!/^(public domain|pd|cc0)/i.test(lic)) opts.credits?.push(`"${pick.title.replace(/^File:/, "").replace(/\.\w+$/, "")}" by ${strip(pick.i.extmetadata?.Artist?.value ?? "unknown")} (${lic}), Wikimedia Commons`);
+      opts.used?.add(pick.u!);
+      return pick.u!;
+    }
   }
   return null;
 }
 
 // Openverse: real photos from Flickr, Wikimedia and others that may be reused. No key needed.
-async function openversePhotoUrl(query: string, wide: boolean): Promise<string | null> {
+async function openversePhotoUrl(query: string, wide: boolean, opts: PhotoOpts = {}): Promise<string | null> {
   const words = queryWords(query);
   for (const q of [words.slice(0, 4).join(" "), words.slice(0, 2).join(" ")].filter(Boolean)) {
-    const res = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&category=photograph&aspect_ratio=${wide ? "wide" : "tall"}&size=large&mature=false`, { headers: UA, signal: AbortSignal.timeout(20000) });
+    const res = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&category=photograph&aspect_ratio=${wide ? "wide" : "tall"}&size=large&mature=false&license=cc0,pdm,by`, { headers: UA, signal: AbortSignal.timeout(20000) });
     if (!res.ok) continue;
-    const data = (await res.json()) as { results?: { url?: string; thumbnail?: string; width?: number; height?: number; title?: string }[] };
-    const hits = (data.results ?? []).filter((r) => r.url && (r.width ?? 0) >= 900);
-    if (hits.length) return hits[Math.floor(Math.random() * Math.min(hits.length, 4))].url!;
+    const data = (await res.json()) as { results?: { url?: string; thumbnail?: string; width?: number; height?: number; title?: string; license?: string; license_version?: string; creator?: string; foreign_landing_url?: string }[] };
+    const hits = (data.results ?? []).filter((r) => r.url && (r.width ?? 0) >= 900 && !WATERMARKED.test(`${r.url} ${r.foreign_landing_url ?? ""} ${r.title ?? ""}`) && !opts.used?.has(r.url));
+    if (hits.length) {
+      const pick = hits[Math.floor(Math.random() * Math.min(hits.length, 4))];
+      if (pick.license === "by") opts.credits?.push(`"${(pick.title ?? "Photo").slice(0, 60)}" by ${(pick.creator ?? "unknown").slice(0, 50)} (CC BY ${pick.license_version ?? ""}), ${pick.foreign_landing_url ?? "Openverse"}`);
+      opts.used?.add(pick.url!);
+      return pick.url!;
+    }
   }
   return null;
 }
 
 // Free, no key: tries real photographs of the exact subject from Wikimedia Commons, then Openverse.
-export async function webPhotoUrl(query: string, wide: boolean): Promise<string> {
+export async function webPhotoUrl(query: string, wide: boolean, opts: PhotoOpts = {}): Promise<string> {
   for (const f of [commonsPhotoUrl, openversePhotoUrl]) {
     try {
-      const u = await f(query, wide);
+      const u = await f(query, wide, opts);
       if (u) return u;
     } catch {
       /* try the next source */
