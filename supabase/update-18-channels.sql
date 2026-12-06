@@ -10,3 +10,19 @@
 -- * create_story_job and create_video_job take p_channel uuid default null
 -- * api_keys: unique nulls not distinct (user_id, provider, channel_id)
 --   (account-level keys have channel_id null; the YouTube connection belongs to one channel)
+--
+-- Fix (migration "fix_default_channel_trigger", already applied): the safety-net trigger default_channel() read new.provider
+-- on every table, which broke inserting videos, so no video could be started. It now only looks at provider on api_keys.
+create or replace function public.default_channel() returns trigger language plpgsql as $$
+declare want boolean := true;
+begin
+  if new.channel_id is null then
+    if tg_table_name = 'api_keys' then
+      want := (to_jsonb(new)->>'provider') = 'youtube';
+    end if;
+    if want then
+      select id into new.channel_id from public.channels where owner_id = new.user_id order by created_at limit 1;
+    end if;
+  end if;
+  return new;
+end $$;
