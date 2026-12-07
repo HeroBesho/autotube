@@ -262,3 +262,12 @@ Run `supabase/update-20-video-details.sql` (adds `videos.details`).
 
 - **Library → Details** on every video opens a page with everything about it: status, voice, music, title, description, tags, the whole script scene by scene (narration, feeling, action, motion, object, backdrop idea, search words, on-screen text, sound, seconds of voice), and for each picture whether it was **drawn by AI** (which service) or a **real photo** (which site, link, credit) or built-in / drawn by code / reused for the loop / failed. It also shows the quality check and the AI review.
 - Videos made before this update only show the planned script, with a note.
+
+## Update 32: story-driven pictures, the "No" moment and a real loop
+
+No database change.
+
+- **Pictures follow the story:** in Fully drawn videos the writer is told to make the pictures a mini movie. The claim scene draws the exact thing (for example the Earth with the Great Wall winding across it) and, when the video says it is wrong, the next picture shows the truth (the Earth with no wall). Vague subjects like "a question mark" are forbidden.
+- **The "No" moment:** when a line says something is wrong, false or a myth, the character shakes his head and waves both hands (`action: no`), a big red X pops on screen and shakes, and an error buzzer plays (`mark: x`, automatic sound `error`).
+- **Real loop:** the last line is now written separately as a NEW closing line (for example "So now you know...") that is never the hook and leads into the hook when the Short replays, instead of repeating the first line.
+- Tested here: the gesture and the red X were rendered and checked frame by frame. Not tested here: the live writer's choices, so watch the first new video.

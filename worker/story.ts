@@ -57,7 +57,7 @@ type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "sha
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
 type PicLog = { role: string; source: string; provider?: string; url?: string; note?: string };
-type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number };
+type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
 
@@ -141,7 +141,8 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   // what the character does with the thing follows its movement, unless the writer chose another action
   const act0 = action === "point" && !point ? "none" : action;
   const act = act0 === "none" && subjectText && motion ? MOTION_ACTION[motion] ?? "none" : act0;
-  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx, graphic, art, action: act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
+  const mark = String((raw as { mark?: unknown })?.mark ?? "").toLowerCase() === "x" || act === "no" ? ("x" as const) : undefined;
+  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx: sfx === "none" && mark ? "error" : sfx, mark, graphic, art, action: mark && act === "none" ? "no" : act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
 }
 
 // How the thing in the picture moves, and what the character does with it. Calm and smooth, never every scene.
@@ -179,7 +180,7 @@ const animHelp = () =>
 
 const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump", "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump"|"no", "mark": "x"|"none" (a big red X appears on screen: only on the line that says something is wrong, false or a myth, together with action no), "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
   (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
@@ -200,7 +201,14 @@ const CRAFT =
 
 // Shorts replay by themselves, so the last line should lead straight back into the first one.
 const LOOP_RULE =
-  "The Short LOOPS: it replays instantly, so the LAST scene must connect to scene 1 like one endless circle. Give a real payoff first, then let the final words hand over to the hook, for example the last line ends on the thing the hook then states or answers (last: 'And that is exactly why...' then the hook: 'Octopuses have three hearts.'), or it ends on a question that the hook answers. Never end with a goodbye, a thank you or a farewell. ";
+  "The Short LOOPS: it replays instantly, so the LAST scene must flow into scene 1 like one endless circle. Give the real payoff first (in the scene before the last), then the LAST scene is a NEW short closing line (max 10 words) that is NOT the hook and does not repeat or quote it, and that ends open so the hook can follow it, for example: last line 'So now you know...' then the hook 'Can the Great Wall be seen from space?' replays; or last: 'And that is exactly why...' then the hook: 'Octopuses have three hearts.'. Never end with a goodbye, a thank you or a farewell, and never reuse the words of scene 1. ";
+
+// The pictures must tell the story in order, like a mini movie, with the exact thing and the changes that the lines talk about.
+const DRAWN_STORY =
+  " THE PICTURES TELL THE STORY AS A MINI MOVIE: each \"subject\" shows exactly what the narrator says at that moment, with the real details named, and when the story changes the picture changes with it. " +
+  "Example for 'Can the Great Wall be seen from space?': scene 1 subject 'planet Earth seen from space with a long glowing stone wall winding across it' (the claim); the scene that says it is false has subject 'planet Earth seen from space with NO wall, only clouds and oceans' (the truth), plus action no and mark x. " +
+  "When a line says something is wrong, false, a myth or a mistake, give that scene \"action\": \"no\" (the character shakes his head and waves both hands) and \"mark\": \"x\" (a big red X pops up with an error sound), and the subject shows the true version. " +
+  "Never use a vague subject such as 'a question mark', 'a dotted line' or 'an icon'; always name the real object.";
 
 export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
   const script = cfg.script!;
@@ -225,7 +233,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
       : `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. `) +
     (mode === "animated" || mode === "drawn" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
     ` Sound effects library (pick the one that fits the moment, about one scene in two, never the same one twice in a row): ${sfxMenu()}.`;
-  const rules = rulesBase + ((video as StoryVideo & { chanNote?: string }).chanNote ?? "") + ((video as StoryVideo & { lessonsText?: string }).lessonsText ?? "");
+  const rules = rulesBase + (mode === "drawn" ? DRAWN_STORY : "") + ((video as StoryVideo & { chanNote?: string }).chanNote ?? "") + ((video as StoryVideo & { lessonsText?: string }).lessonsText ?? "");
   const avoid = history.length
     ? ` Videos this channel already made (never repeat these topics, characters, facts or close variations; choose something clearly different): ${history.slice(0, 70).join(" | ")}.`
     : "";
@@ -351,6 +359,30 @@ export function makeLoop(plan: StoryPlan, o: StoryOptions): void {
   last.side = first.side;
   last.loopSlide = (o.moveCharacter ? first.side : "right") === "left" ? -0.6 : 0.6;
   if (last.visual === "ai" && first.visual === "ai" && first.prompt) last.prompt = first.prompt;
+}
+
+// The writer sometimes ends a Short by repeating its hook. The loop only works when the last line is a different closing line that leads into the hook, so it is written separately.
+export async function fixLoopLine(cfg: Resolved, plan: StoryPlan, langName: string): Promise<void> {
+  const first = plan.scenes[0], last = plan.scenes[plan.scenes.length - 1];
+  if (!first || !last || first === last || last.outro || !cfg.script) return;
+  const words = (t: string) => new Set(t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter((w) => w.length > 2));
+  const a = words(first.narration), b = words(last.narration);
+  const same = [...a].filter((w) => b.has(w)).length / Math.max(1, Math.min(a.size, b.size));
+  const prev = plan.scenes[plan.scenes.length - 2];
+  try {
+    const out = await chatJson<{ line?: string }>(
+      cfg.script,
+      `A YouTube Short loops: when it ends it starts again with its first line. Write the LAST line, in ${langName}, max 10 words. It must (1) wrap up the video, (2) be a different sentence from the first line and never repeat its words (the first line is: "${first.narration}"), (3) end open, so that the first line sounds like its natural continuation when the video restarts. ` +
+        `Good examples: "So now you know..." followed by the hook; "And that is exactly why..." followed by the hook. No goodbye, no thanks, no "subscribe". Reply with JSON only: {"line": string}`,
+      `Topic: ${plan.title}. The line before the last: ${prev?.narration ?? ""}. Current last line: ${last.narration}`
+    );
+    const line = clean(String(out.line ?? ""), 120);
+    const lw = words(line);
+    const overlap = [...a].filter((w) => lw.has(w)).length / Math.max(1, Math.min(a.size, lw.size));
+    if (line && overlap < 0.5 && (same >= 0.5 || last.narration.trim() !== line)) last.narration = line;
+  } catch {
+    if (same >= 0.5) last.narration = "So now you know...";
+  }
 }
 
 export function addOutro(plan: StoryPlan, langCode: string, animated: boolean, long = false): void {
@@ -863,7 +895,7 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
   // mouth follows the voice, eyes blink (only when the character has those faces)
   const faceTrack = rig ? await buildFaceTrack(rig.faceHeads, scene.emote, p.voice, sec, i + 1, dir, `s${i}`, rig.head).catch(() => null) : null;
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null });
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null, mark: scene.mark ?? null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) {
@@ -1031,7 +1063,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
       await polishScript(cfg, plan, lang.name.split(" (")[0]);
       addOutro(plan, lang.code, animated, wide);
-      if (!wide) makeLoop(plan, o);
+      if (!wide) { makeLoop(plan, o); await fixLoopLine(cfg, plan, lang.name.split(" (")[0]); }
       await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";

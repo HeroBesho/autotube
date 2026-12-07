@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { createWriteStream } from "node:fs";
+import { writePng } from "./rig";
 import { sceneLayers, isSmooth, SMOOTH_SPRITES, GROUND_AT, type PixelArt } from "./codeart";
 import type { Rig, Limb } from "./rig";
 import { expressionShapes } from "./fx";
@@ -112,9 +113,9 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 }
 
 export type AnimGeo = { W: number; H: number; long: boolean };
-export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump"] as const;
+export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump", "no"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; mark?: "x" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -155,6 +156,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const KT = 1.0;
   const bump = (a: number, b: number) => `pow(sin(PI*clip((t-${a})/${b - a},0,1)),2)`;
   const em = act.action === "kick" ? { ...em0, rot: `(${em0.rot})-5*${bump(KT - 0.3, KT + 0.4)}`, dy: `(${em0.dy})-0.04*${bump(KT - 0.2, KT + 0.3)}` }
+    : act.action === "no" ? { ...em0, rot: `(${em0.rot})+7*sin(2*PI*t*2.8)*min(1,t/0.2)` }
     : act.action === "jump" ? { ...em0, dy: `(${em0.dy})-0.1*abs(sin(PI*t*1.3))*gte(t,0.3)` }
     : em0;
   const rig = act.rig ?? null;
@@ -218,14 +220,15 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     }
     limbs.forEach((sh, idx) => {
       const idle = `1.4*sin(2*PI*t*0.7+${(idx * 1.9).toFixed(1)})`;
-      if (idx !== actor) { limbDeg.push(idle); return; }
+      if (idx !== actor && action !== "no") { limbDeg.push(idle); return; }
       let D = 0;
-      if (action === "wave" || action === "enter") D = norm180((Math.atan2(-1, 0.4 * sh.side) * 180) / Math.PI - sh.baseAngle);
+      if (action === "wave" || action === "enter" || action === "no") D = norm180((Math.atan2(-1, 0.4 * sh.side) * 180) / Math.PI - sh.baseAngle);
       else if ((action === "point" || action === "hold" || action === "pet" || action === "throw") && act.point) {
         const sy0 = feet - ch + (sh.y / rig.h) * ch;
         D = norm180((Math.atan2((act.point.y / 100) * g.H - sy0, (act.point.x / 100) * g.W - shoulderX(sh)) * 180) / Math.PI - sh.baseAngle);
       }
-      if (action === "wave") limbDeg.push(`min(1,t/0.35)*${D.toFixed(1)}+min(1,t/0.5)*16*sin(2*PI*t*2.6)+${idle}`);
+      if (action === "no") limbDeg.push(`min(1,t/0.3)*${D.toFixed(1)}+min(1,t/0.4)*24*sin(2*PI*t*3.2+${(idx * Math.PI).toFixed(2)})+${idle}`);
+      else if (action === "wave") limbDeg.push(`min(1,t/0.35)*${D.toFixed(1)}+min(1,t/0.5)*16*sin(2*PI*t*2.6)+${idle}`);
       else if (action === "enter") limbDeg.push(`min(1,max(0,(t-0.5)/0.3))*(1-min(1,max(0,(t-2.2)/0.4)))*(${D.toFixed(1)}+16*sin(2*PI*t*2.6))+${idle}`);
       else if (action === "point") limbDeg.push(`min(1,t/0.4)*${D.toFixed(1)}+2*sin(2*PI*t*1.5)`);
       else if (action === "hold") limbDeg.push(`min(1,t/0.4)*${D.toFixed(1)}+2*sin(2*PI*t*1.1)`);
@@ -238,7 +241,12 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       else limbDeg.push(idle);
     });
   }
+  if (action === "no") headDeg = `(${headDeg})+min(1,t/0.2)*13*sin(2*PI*t*2.8)`;
   if (action === "wave" || action === "enter") headDeg = `(${headDeg})+4*sin(2*PI*t*1.3)`;
+  // a big red X for the moment the line says something is wrong (it pops in, shakes, and stays)
+  const MS = Math.round(Math.min(g.W * 0.62, g.H * 0.34) / 2) * 2;
+  const markFile = act.mark === "x" ? join(dir, `anim${i}.x.png`) : null;
+  if (markFile) await writePng(redCross(400), 400, 400, markFile);
   const bgPath = join(dir, `anim${i}.bg`), pxPath = join(dir, `anim${i}.px`), frPath = join(dir, `anim${i}.fr`), fxPath = join(dir, `anim${i}.fx`);
   const bgS = createWriteStream(bgPath), pxS = createWriteStream(pxPath), frS = createWriteStream(frPath), fxS = createWriteStream(fxPath);
   const emptyBg = Buffer.alloc(gw * gh * 4), emptyFr = Buffer.alloc(vw * vh * 4); // no popup layer without emoji: an empty picture of the same size
@@ -276,7 +284,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const shakeX = shakeAmp ? `${shakeAmp}*sin(t*55)*max(0,1-t/${shakeLen})` : "0";
   const shakeY = shakeAmp ? `${shakeAmp}*cos(t*47)*max(0,1-t/${shakeLen})` : "0";
   // the puppet: body, resting arms, head, and last the arm that waves or points, so the head never hides the hand
-  const front = rig && (action === "wave" || action === "enter" || action === "point" || action === "hold" || action === "pet" || action === "throw") ? actor : -1;
+  const front = rig && (action === "wave" || action === "enter" || action === "point" || action === "hold" || action === "pet" || action === "throw" || action === "no") ? actor : -1;
   const rigFilters = (m: number, L: string, _bg = "bg"): string[] => {
     if (!rig) return [`[${m}:v]format=rgba[${L}M]`];
     const out: string[] = [`[${m}:v]format=rgba,pad=${rig.w + 2 * P}:${rig.h + P}:${P}:${P}:color=0x00000000[${L}rb]`];
@@ -348,7 +356,19 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       `[${L}M]pad=iw:ih+${Math.round((size.h * 0.08) / 2) * 2}:0:0:color=0x00000000,scale=${Math.round((cw * kw) / G / 2) * 2}:${Math.round((ch * kh) / G / 2) * 2},pad=${a0}:${b0}:(ow-iw)/2:oh-ih:color=0x00000000,` +
         `scale=w='trunc(${a0}*${G}*(${em.sx})/2)*2':h='trunc(${b0}*${G}*(${em.sy})/2)*2':eval=frame,crop=${cwP}:${chP}:(iw-ow)/2:ih-oh,` +
         `rotate=a='(${em.rot})*PI/180':ow=${cwP}:oh=${chP}:c=none` + (S === "1" ? "" : `,scale=w='max(2,trunc(${cwP}*${S}/2)*2)':h='max(2,trunc(${chP}*${S}/2)*2)':eval=frame`) + `[${L}ch]`,
-      `[${L}${stk ? "bg2" : "bg"}][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}o]`,
+      `[${L}${stk ? "bg2" : "bg"}][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}${markFile ? "o0" : "o"}]`,
+      ...(markFile
+        ? (() => {
+            const xi = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0) + (stk ? 1 : 0);
+            const pr = "min(1,max(0,(t-0.3)/0.45))";
+            const pop = `(1+2.70158*pow(${pr}-1,3)+1.70158*pow(${pr}-1,2))`;
+            const cy = Math.round(g.H * (portrait ? 0.3 : 0.42));
+            return [
+              `[${xi}:v]format=rgba,scale=w='max(2,trunc(${MS}*${pop}/2)*2)':h='max(2,trunc(${MS}*${pop}/2)*2)':eval=frame:flags=bicubic[${L}xm]`,
+              `[${L}o0][${L}xm]overlay=x='${Math.round(g.W / 2)}-overlay_w/2+9*sin(t*45)*max(0,1-(t-0.3)/0.7)':y='${cy}-overlay_h/2':eval=frame:enable='gte(t,0.3)'[${L}o]`,
+            ];
+          })()
+        : []),
       `[${f}:v]fps=30,scale=${g.W}:${g.H}:flags=neighbor,format=rgba[${L}fx]`,
       ...(hasFront ? [`[${fr}:v]fps=30,scale=${g.W}:${g.H}:flags=bilinear,format=rgba[${L}fr]`, `[${L}o][${L}fr]overlay=0:0:eval=frame[${L}o2]`] : []),
       `[${hasFront ? L + "o2" : L + "o"}][${L}fx]overlay=0:0:eval=frame[${L}z]`,
@@ -364,6 +384,28 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       { path: bgPath, w: smooth ? vw : gw, h: smooth ? vh : gh }, { path: pxPath, w: gw, h: gh },
       { path: frPath, w: hasFront ? vw : 16, h: hasFront ? vh : 16 }, { path: fxPath, w: gw, h: gh },
     ],
-    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), act.faceTrack ? { concat: act.faceTrack } : rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : []), ...(stk ? [stk.file] : [])], fps, chain,
+    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), act.faceTrack ? { concat: act.faceTrack } : rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : []), ...(stk ? [stk.file] : []), ...(markFile ? [markFile] : [])], fps, chain,
   };
+}
+
+// A thick red X with a white outline, as raw RGBA (size x size), for "no, that is wrong".
+function redCross(S: number): Uint8Array {
+  const px = new Uint8Array(S * S * 4);
+  const m = S * 0.14, th = S * 0.075, ot = th + S * 0.025;
+  const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
+    const dx = bx - ax, dy = by - ay;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(x - (ax + k * dx), y - (ay + k * dy));
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const d = Math.min(seg(x, y, m, m, S - m, S - m), seg(x, y, S - m, m, m, S - m));
+    const aOut = Math.max(0, Math.min(1, ot - d + 0.5));
+    const aIn = Math.max(0, Math.min(1, th - d + 0.5));
+    const o = (y * S + x) * 4;
+    px[o] = Math.round(255 * (1 - aIn) + 229 * aIn);
+    px[o + 1] = Math.round(255 * (1 - aIn) + 28 * aIn);
+    px[o + 2] = Math.round(255 * (1 - aIn) + 28 * aIn);
+    px[o + 3] = Math.round(255 * aOut);
+  }
+  return px;
 }
