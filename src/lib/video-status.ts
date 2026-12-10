@@ -18,6 +18,7 @@ export const STATUS_LABELS: Record<string, { text: string; tone: string }> = {
   rendering: { text: "Rendering", tone: "bg-tally/15 text-tally" },
   voicing: { text: "Adding voice", tone: "bg-tally/15 text-tally" },
   uploading: { text: "Uploading", tone: "bg-tally/15 text-tally" },
+  review: { text: "Waiting for your OK", tone: "bg-amber-400/15 text-amber-300" },
   published: { text: "Published", tone: "bg-emerald-400/15 text-emerald-300" },
   failed: { text: "Failed", tone: "bg-live/15 text-live" },
   blocked: { text: "Blocked by safety check", tone: "bg-live/15 text-live" },

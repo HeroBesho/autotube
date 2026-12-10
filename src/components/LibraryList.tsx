@@ -63,6 +63,11 @@ export default function LibraryList({ videos }: { videos: VideoRow[] }) {
                 <a href={`/studio/library/${v.id}`} className="text-sm font-semibold text-tally underline underline-offset-2">
                   Details
                 </a>
+                {v.status === "review" && (
+                  <a href={`/studio/library/${v.id}/review`} className="btn-primary">
+                    Review script
+                  </a>
+                )}
                 {v.status === "failed" && <RetryButton video={v} />}
                 {v.status === "published" && <FeedbackButtons area="video" itemRef={v.id} prompt={v.title ?? v.prompt ?? undefined} size="sm" rightLabel="Good video" />}
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${label.tone}`}>{label.text}</span>

@@ -61,6 +61,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
   const [bgStyle, setBgStyle] = useState<BgStyle>((sv.bgStyle as BgStyle) ?? "shapes");
   const [bgImage, setBgImage] = useState<string>(sv.bgImage && backgrounds.some((b) => b.id === sv.bgImage) ? sv.bgImage : "");
   const [viral, setViral] = useState(sv.viral !== false);
+  const [reviewFirst, setReviewFirst] = useState(false);
   const [ideas, setIdeas] = useState<{ topic: string; angle: string; category: string }[]>([]);
   const [ideaBusy, setIdeaBusy] = useState(false);
   const [ideaNote, setIdeaNote] = useState("");
@@ -225,11 +226,11 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
       const res = await fetch("/api/story/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral, bgStyle, bgImage: bgImage || null }),
+        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral, bgStyle, bgImage: bgImage || null, reviewFirst }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
-      setResult({ kind: "ok", text: `Queued for ${data.cost} credits.` });
+      setResult({ kind: "ok", text: reviewFirst ? `Queued for ${data.cost} credits. When the script is ready, open the Library and press Review script.` : `Queued for ${data.cost} credits.` });
       router.refresh();
     } catch (err) {
       setResult({ kind: "error", text: err instanceof Error ? err.message : "Something went wrong." });
@@ -318,6 +319,9 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           <textarea id="topic" rows={2} maxLength={600} value={topic} onChange={(e) => setTopic(e.target.value)} className="field resize-none" placeholder="Leave empty and the AI picks a topic from your categories" />
           <label className="mt-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={viral} onChange={(e) => setViral(e.target.checked)} /> When empty, let the AI pick a viral topic that is trending now
+            </label>
+            <label className="mt-2 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={reviewFirst} onChange={(e) => setReviewFirst(e.target.checked)} /> Let me read and edit the script before the video is made
           </label>
           <button type="button" onClick={findIdeas} disabled={ideaBusy} className="btn-ghost mt-2">
             {ideaBusy ? "Searching trends..." : "Find viral topics now"}

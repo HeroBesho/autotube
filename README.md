@@ -289,3 +289,10 @@ No database change.
 - **Backup Drawing AI:** on the API keys tab, under Drawing AI, add a second painter ("4b. Backup Drawing AI"). When the main one is used up for the day (Cloudflare resets at midnight UTC), the backup paints the rest, so videos stop waiting. Together AI has a free FLUX model: choose "Any image API (OpenAI-style)", keep the address `https://api.together.xyz/v1` and the model `black-forest-labs/FLUX.1-schnell-Free`, and paste your Together key from api.together.ai.
 - The Details page now names the painter used for each picture.
 - Not added: Google Gemini has no free image generation in its API, and Pollinations without a key only allows one small picture per 45 seconds with a logo on it.
+
+## Update 35: review the script before the video is made
+
+Run `supabase/update-21-review-status.sql` (adds the `review` status; the migration `video_review_status` is already applied).
+
+- On the Story form, tick **Let me read and edit the script before the video is made**. The worker writes the script, runs the safety check, saves it and stops. Autopilot videos are never held (the tick is not saved into Autopilot's settings).
+- In the Library the video shows **Waiting for your OK** and a **Review script** button. You can edit the title and description, and for every scene the narration, feeling, action, the mark (red X, circle, arrow), the picture to draw and the backdrop; move scenes up or down or remove them. **Make the video** sends the edited script to be drawn and rendered. **Save changes** keeps it for later.

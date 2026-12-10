@@ -1089,6 +1089,12 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         if (verdict.flagged) return void (await blocked(db, video.id, verdict.categories));
       }
       await db.from("videos").update({ plan }).eq("id", video.id);
+      // "Let me review the script first": stop here until the person edits and approves it on the Review page
+      if ((o as { reviewFirst?: boolean }).reviewFirst) {
+        await db.from("videos").update({ status: "review", error: null }).eq("id", video.id);
+        console.log(`[video ${video.id}] script ready, waiting for the person to review it`);
+        return;
+      }
     }
 
     // 2. Render, unless an earlier attempt already saved the finished video.

@@ -51,7 +51,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Could not start the video. Try again." }, { status: 500 });
   }
   // Remember these settings so autopilot can make more videos the same way.
-  await db.from("channels").update({ preferences: { ...auth.channel.preferences, lastStory: o } }).eq("id", auth.channel.id);
+  await db.from("channels").update({ preferences: { ...auth.channel.preferences, lastStory: { ...o, reviewFirst: false } } }).eq("id", auth.channel.id);
   await wakeWorker();
   return NextResponse.json({ id: data, cost });
 }

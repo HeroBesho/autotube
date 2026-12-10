@@ -55,6 +55,7 @@ export const storyOptionsSchema = z.object({
   bgStyle: z.enum(["plain", "gradient", "dots", "shapes", "rays", "grid"]).default("shapes"),
   bgImage: z.string().uuid().nullable().default(null),
   viral: z.boolean().default(true),
+  reviewFirst: z.boolean().default(false), // stop after the script is written so the person can read and edit it
 });
 export type StoryOptions = z.infer<typeof storyOptionsSchema>;
 
