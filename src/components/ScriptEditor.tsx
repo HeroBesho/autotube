@@ -100,7 +100,7 @@ export default function ScriptEditor({ id, title: t0, description: d0, initial }
       ))}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-primary" disabled={busy} onClick={() => save(true)}>{busy ? "Saving..." : "Make the video"}</button>
+        <button type="button" className="btn-tally" disabled={busy} onClick={() => save(true)}>{busy ? "Saving..." : "Make the video"}</button>
         <button type="button" className="btn-ghost" disabled={busy} onClick={() => save(false)}>Save changes</button>
         <p role="status" className={`text-sm ${msg?.ok ? "text-tally" : "text-live"}`}>{msg?.text}</p>
       </div>

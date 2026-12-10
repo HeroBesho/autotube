@@ -64,7 +64,7 @@ export default function LibraryList({ videos }: { videos: VideoRow[] }) {
                   Details
                 </a>
                 {v.status === "review" && (
-                  <a href={`/studio/library/${v.id}/review`} className="btn-primary">
+                  <a href={`/studio/library/${v.id}/review`} className="btn-tally !px-3 !py-1.5 text-xs">
                     Review script
                   </a>
                 )}
