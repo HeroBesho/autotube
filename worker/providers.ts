@@ -628,6 +628,8 @@ export async function unsplashPhotoUrl(key: string, query: string, wide: boolean
 }
 
 const UA = { "User-Agent": "AutoTube/1.0 (https://autotube-sigma.vercel.app; video maker)" };
+// Never use a picture whose title or tags point to adult or disturbing content (nudity, sexual, gore, violence), whatever the search was.
+const ADULT = /(nude|naked|nudity|topless|nsfw|erotic|porn|sexual|sexy|\bsex\b|lingerie|underwear|bikini|swimsuit|brassiere|\bbra\b|breast|nipple|genital|penis|vagina|vulva|buttock|\bass\b|fetish|bdsm|stripper|striptease|prostitut|brothel|orgasm|masturbat|sperm|cleavage|boudoir|pin-?up|lap dance|gore|corpse|cadaver|dead body|autopsy|mutilat|beheading|execution|lynching|massacre|murder victim|suicide|self-harm|abortion|bloody|wound|injur|\bgun\b|shooting victim|terror|swastika|nazi)/i;
 const BAD_TITLE = /\b(logo|icon|flag|map|diagram|coat of arms|stamp|signature|chart|svg|seal|emblem|banner|poster|cover)\b/i;
 
 // Wikimedia Commons: millions of real photographs of specific places, people, objects, games and events. No key needed.
@@ -653,7 +655,7 @@ async function commonsPhotoUrl(query: string, wide: boolean, opts: PhotoOpts = {
         const lic = m.LicenseShortName?.value ?? "";
         return /^(public domain|pd|cc0|cc[- ]by(?![- ]nc|[- ]nd))/i.test(lic) && !m.Restrictions?.value && !m.NonFree?.value;
       })
-      .filter((x) => x.i && /image\/(jpeg|png)/.test(x.i.mime ?? "") && (x.i.width ?? 0) >= 900 && (x.i.height ?? 0) >= 600 && !(BAD_TITLE.test(x.t) && !BAD_TITLE.test(lower)))
+      .filter((x) => !ADULT.test(x.t) && !ADULT.test(x.i?.extmetadata?.Artist?.value ?? "")).filter((x) => x.i && /image\/(jpeg|png)/.test(x.i.mime ?? "") && (x.i.width ?? 0) >= 900 && (x.i.height ?? 0) >= 600 && !(BAD_TITLE.test(x.t) && !BAD_TITLE.test(lower)))
       .map((x) => {
         const aspect = (x.i!.width ?? 1) / (x.i!.height ?? 1);
         const fit = wide ? (aspect >= 1.2 ? 1 : 0) : aspect <= 1.1 ? 1 : 0.4;
@@ -680,7 +682,7 @@ async function openversePhotoUrl(query: string, wide: boolean, opts: PhotoOpts =
     const res = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&category=photograph&aspect_ratio=${wide ? "wide" : "tall"}&size=large&mature=false&license=cc0,pdm,by`, { headers: UA, signal: AbortSignal.timeout(20000) });
     if (!res.ok) continue;
     const data = (await res.json()) as { results?: { url?: string; thumbnail?: string; width?: number; height?: number; title?: string; license?: string; license_version?: string; creator?: string; foreign_landing_url?: string }[] };
-    const hits = (data.results ?? []).filter((r) => r.url && (r.width ?? 0) >= 900 && !WATERMARKED.test(`${r.url} ${r.foreign_landing_url ?? ""} ${r.title ?? ""}`) && !opts.used?.has(r.url));
+    const hits = (data.results ?? []).filter((r) => r.url && (r.width ?? 0) >= 900 && !WATERMARKED.test(`${r.url} ${r.foreign_landing_url ?? ""} ${r.title ?? ""}`) && !ADULT.test(`${r.title ?? ""} ${r.url} ${((r as { tags?: { name?: string }[] }).tags ?? []).map((t) => t.name).join(" ")}`) && !opts.used?.has(r.url));
     if (hits.length) {
       const pick = hits[Math.floor(Math.random() * Math.min(hits.length, 4))];
       if (pick.license === "by") opts.credits?.push(`"${(pick.title ?? "Photo").slice(0, 60)}" by ${(pick.creator ?? "unknown").slice(0, 50)} (CC BY ${pick.license_version ?? ""}), ${pick.foreign_landing_url ?? "Openverse"}`);

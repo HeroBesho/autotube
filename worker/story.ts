@@ -1240,7 +1240,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           let ok = false;
           for (let attempt = 1; attempt <= 2 && !ok; attempt++) {
             console.log(`[video ${video.id}] scene ${i + 1} failed the check (${v.problem}: ${v.note}), redrawing (try ${attempt} of 2)`);
-            const hint = v.problem === "text" ? "absolutely no text, letters, numbers, logos or watermarks" : v.problem === "cut" ? "the whole subject fully inside the picture with space around it" : v.problem === "wrong_subject" ? `it must clearly show ${prepared[i].scene.subject ?? "the subject"}` : "clean, simple, clearly drawn shapes";
+            const hint = v.problem === "unsafe" ? "a clean, family-friendly picture with no people undressed, no nudity, no blood and no weapons" : v.problem === "text" ? "absolutely no text, letters, numbers, logos or watermarks" : v.problem === "cut" ? "the whole subject fully inside the picture with space around it" : v.problem === "wrong_subject" ? `it must clearly show ${prepared[i].scene.subject ?? "the subject"}` : "clean, simple, clearly drawn shapes";
             try {
               stickers.delete(i);
               const pic = await buildPicture(prepared[i].scene, i, hint);
@@ -1255,6 +1255,10 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             }
           }
           if (ok) { rep.fixed++; rep.notes.push(`Scene ${i + 1}: fixed (${v.problem === "none" ? "redrawn" : verdicts.get(i)!.problem})`); }
+          else if (verdicts.get(i)!.problem === "unsafe" || v.problem === "unsafe") {
+            if (!protectedScene(i)) { prepared[i] = null as unknown as Prepared; rep.skipped++; rep.notes.push(`Scene ${i + 1}: removed, the picture was not family-friendly`); }
+            else throw new Error(`Scene ${i + 1} had a picture that is not family-friendly and could not be replaced, so nothing was published`);
+          }
           else if (!protectedScene(i)) { prepared[i] = null as unknown as Prepared; rep.skipped++; rep.notes.push(`Scene ${i + 1}: skipped after 2 fixes (${verdicts.get(i)!.problem})`); }
           else { rep.passed = false; rep.notes.push(`Scene ${i + 1}: still weak after 2 fixes, kept because it cannot be removed`); }
         }
@@ -1272,7 +1276,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
 
       // Quality gate: the AI looks at every scene; a scene with a clear problem is redrawn up to 2 times, then skipped.
-      if (animated && o.pictures === "drawn") {
+      if (animated) {
         step = "checking";
         const report = await qualityGate();
         await db.from("videos").update({ qc: report }).eq("id", video.id);

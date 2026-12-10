@@ -40,9 +40,9 @@ export async function blackShare(file: string): Promise<number> {
 
 const JUDGE =
   "You are a strict but fair quality checker for a cartoon YouTube Short. You get numbered frames, one per scene, and for each the narration and the thing that should be shown. " +
-  "For each frame decide if it is acceptable. Mark it NOT ok only for a CLEAR problem: wrong_subject (the main thing is clearly not what the scene is about, or is missing), text (readable words, letters, numbers, a logo or a watermark in the picture, apart from the character's own clothing), broken (blank, garbled, melted or badly distorted shapes), cut (the main thing is cut off at the edge). " +
+  "For each frame decide if it is acceptable. Mark it NOT ok only for a CLEAR problem: wrong_subject (the main thing is clearly not what the scene is about, or is missing), text (readable words, letters, numbers, a logo or a watermark in the picture, apart from the character's own clothing), broken (blank, garbled, melted or badly distorted shapes), cut (the main thing is cut off at the edge), unsafe (ANY nudity, bare skin in a sexual or suggestive way, underwear or swimwear shots, sexual content, gore, blood, dead bodies, weapons aimed at people, hate symbols or anything not suitable for children: be very strict, when in doubt mark it unsafe). " +
   "Small style differences, simple drawings and a plain background are fine. Do not judge the narration. " +
-  'Reply with JSON only: {"scenes": [{"n": number, "ok": boolean, "problem": "none"|"wrong_subject"|"text"|"broken"|"cut", "note": string (max 12 words, how to fix it)}]}.';
+  'Reply with JSON only: {"scenes": [{"n": number, "ok": boolean, "problem": "none"|"wrong_subject"|"text"|"broken"|"cut"|"unsafe", "note": string (max 12 words, how to fix it)}]}.';
 
 // Asks the picture AI about a few scenes at once. If the AI is unavailable, nothing is judged (never blocks a video).
 export async function judgeScenes(script: LlmCfg | null, items: QcItem[]): Promise<Map<number, Verdict>> {
