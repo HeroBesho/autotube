@@ -81,8 +81,8 @@ export default function StudioHero({ planName, used, limit, credits, unlimited, 
                   stroke={limit ? "#ffc933" : "#ff5a36"}
                   strokeWidth="7"
                   strokeLinecap="round"
-                  initial={{ pathLength: 0 }}
-                  animate={{ pathLength: frac }}
+                  initial={{ pathLength: 0 } as never}
+                  animate={{ pathLength: frac } as never}
                   transition={{ duration: 0.9, ease: [0.3, 0.7, 0.3, 1] }}
                 />
               </g>
