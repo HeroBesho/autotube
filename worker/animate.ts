@@ -115,7 +115,7 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 export type AnimGeo = { W: number; H: number; long: boolean };
 export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump", "no"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; mark?: "x" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -244,9 +244,12 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   if (action === "no") headDeg = `(${headDeg})+min(1,t/0.2)*13*sin(2*PI*t*2.8)`;
   if (action === "wave" || action === "enter") headDeg = `(${headDeg})+4*sin(2*PI*t*1.3)`;
   // a big red X for the moment the line says something is wrong (it pops in, shakes, and stays)
-  const MS = Math.round(Math.min(g.W * 0.62, g.H * 0.34) / 2) * 2;
-  const markFile = act.mark === "x" ? join(dir, `anim${i}.x.png`) : null;
-  if (markFile) await writePng(redCross(400), 400, 400, markFile);
+  const MS0 = Math.round(Math.min(g.W * (act.mark === "x" ? 0.62 : 0.5), g.H * (act.mark === "x" ? 0.34 : 0.28)) / 2) * 2;
+  // the circle goes around the picture that pops in, the arrow points at it from above; the X sits in the middle of the screen
+  const MS = stk && act.mark === "circle" ? Math.max(120, Math.round((Math.max(skW, skH) * 1.2) / 2) * 2) : stk && act.mark === "arrow" ? Math.max(100, Math.round((Math.min(skH, g.W * 0.3) * 0.8) / 2) * 2) : MS0;
+  const markX = Math.max(MS / 2 + 6, Math.min(g.W - MS / 2 - 6, stk && act.mark !== "x" ? skX : Math.round(g.W / 2)));
+  const markFile = act.mark ? join(dir, `anim${i}.${act.mark}.png`) : null;
+  if (markFile) await writePng(act.mark === "circle" ? redRing(400) : act.mark === "arrow" ? redArrow(400) : redCross(400), 400, 400, markFile);
   const bgPath = join(dir, `anim${i}.bg`), pxPath = join(dir, `anim${i}.px`), frPath = join(dir, `anim${i}.fr`), fxPath = join(dir, `anim${i}.fx`);
   const bgS = createWriteStream(bgPath), pxS = createWriteStream(pxPath), frS = createWriteStream(frPath), fxS = createWriteStream(fxPath);
   const emptyBg = Buffer.alloc(gw * gh * 4), emptyFr = Buffer.alloc(vw * vh * 4); // no popup layer without emoji: an empty picture of the same size
@@ -360,12 +363,13 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       ...(markFile
         ? (() => {
             const xi = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0) + (stk ? 1 : 0);
-            const pr = "min(1,max(0,(t-0.3)/0.45))";
+            const t0 = act.mark === "x" ? 0.3 : 0.9;
+            const pr = `min(1,max(0,(t-${t0})/0.45))`;
             const pop = `(1+2.70158*pow(${pr}-1,3)+1.70158*pow(${pr}-1,2))`;
-            const cy = Math.round(g.H * (portrait ? 0.3 : 0.42));
+            const cy = stk && act.mark === "circle" ? skY : stk && act.mark === "arrow" ? Math.round(skY - skH / 2 - MS * 0.4) : Math.round(g.H * (portrait ? 0.3 : 0.42)) - (act.mark === "arrow" ? Math.round(MS * 0.85) : 0);
             return [
               `[${xi}:v]format=rgba,scale=w='max(2,trunc(${MS}*${pop}/2)*2)':h='max(2,trunc(${MS}*${pop}/2)*2)':eval=frame:flags=bicubic[${L}xm]`,
-              `[${L}o0][${L}xm]overlay=x='${Math.round(g.W / 2)}-overlay_w/2+9*sin(t*45)*max(0,1-(t-0.3)/0.7)':y='${cy}-overlay_h/2':eval=frame:enable='gte(t,0.3)'[${L}o]`,
+              `[${L}o0][${L}xm]overlay=x='${markX}-overlay_w/2${act.mark === "x" ? `+9*sin(t*45)*max(0,1-(t-0.3)/0.7)` : ""}':y='${cy}-overlay_h/2${act.mark === "arrow" ? "+14*sin(t*7)" : ""}':eval=frame:enable='gte(t,${t0})'[${L}o]`,
             ];
           })()
         : []),
@@ -409,3 +413,35 @@ function redCross(S: number): Uint8Array {
   }
   return px;
 }
+
+function ringOrArrow(S: number, kind: "ring" | "arrow"): Uint8Array {
+  const px = new Uint8Array(S * S * 4);
+  const th = S * 0.04, ot = th + S * 0.02, c = S / 2;
+  const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
+    const dx = bx - ax, dy = by - ay;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(x - (ax + k * dx), y - (ay + k * dy));
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let d: number;
+    if (kind === "ring") {
+      // a slightly hand-drawn, wobbly ring
+      const a = Math.atan2(y - c, x - c);
+      d = Math.abs(Math.hypot(x - c, y - c) - (S * 0.42 + Math.sin(a * 3) * S * 0.012));
+    } else {
+      // an arrow pointing down: shaft and two head strokes
+      d = Math.min(seg(x, y, c, S * 0.1, c, S * 0.88), seg(x, y, c, S * 0.9, c - S * 0.24, S * 0.62), seg(x, y, c, S * 0.9, c + S * 0.24, S * 0.62));
+    }
+    const t2 = kind === "arrow" ? th * 1.5 : th;
+    const aOut = Math.max(0, Math.min(1, ot + (t2 - th) - d + 0.5));
+    const aIn = Math.max(0, Math.min(1, t2 - d + 0.5));
+    const o = (y * S + x) * 4;
+    px[o] = Math.round(255 * (1 - aIn) + 229 * aIn);
+    px[o + 1] = Math.round(255 * (1 - aIn) + 28 * aIn);
+    px[o + 2] = Math.round(255 * (1 - aIn) + 28 * aIn);
+    px[o + 3] = Math.round(255 * aOut);
+  }
+  return px;
+}
+function redRing(S: number): Uint8Array { return ringOrArrow(S, "ring"); }
+function redArrow(S: number): Uint8Array { return ringOrArrow(S, "arrow"); }

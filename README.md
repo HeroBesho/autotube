@@ -271,3 +271,12 @@ No database change.
 - **The "No" moment:** when a line says something is wrong, false or a myth, the character shakes his head and waves both hands (`action: no`), a big red X pops on screen and shakes, and an error buzzer plays (`mark: x`, automatic sound `error`).
 - **Real loop:** the last line is now written separately as a NEW closing line (for example "So now you know...") that is never the hook and leads into the hook when the Short replays, instead of repeating the first line.
 - Tested here: the gesture and the red X were rendered and checked frame by frame. Not tested here: the live writer's choices, so watch the first new video.
+
+## Update 33: smart director, all-drawn pictures, circles and arrows, safer photos
+
+No database change.
+
+- **Drawn videos are now fully drawn.** The writer no longer asks for real photos in Fully drawn mode, and any scene that still comes back as a photo is painted from its search words.
+- **Creative director rules** are added to every script: one central idea, the most surprising angle, a hook chosen from 3 candidates (no "Today we", "Did you know"), a real beginning, middle and payoff, no invented facts, a mood that fits the subject, varied emotes and actions.
+- **New marks:** besides the red X, a scene can have a red circle around the picture or a red arrow pointing at it (`mark: circle | arrow`).
+- **Safety:** adult or disturbing photos are blocked by a title and tag filter, the picture check now has an `unsafe` verdict, and the check runs for every video (before, photo videos were not checked at all). If a required scene cannot be made safe the video fails instead of publishing.
