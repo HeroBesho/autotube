@@ -280,3 +280,12 @@ No database change.
 - **Creative director rules** are added to every script: one central idea, the most surprising angle, a hook chosen from 3 candidates (no "Today we", "Did you know"), a real beginning, middle and payoff, no invented facts, a mood that fits the subject, varied emotes and actions.
 - **New marks:** besides the red X, a scene can have a red circle around the picture or a red arrow pointing at it (`mark: circle | arrow`).
 - **Safety:** adult or disturbing photos are blocked by a title and tag filter, the picture check now has an `unsafe` verdict, and the check runs for every video (before, photo videos were not checked at all). If a required scene cannot be made safe the video fails instead of publishing.
+
+## Update 34: cutting AI and a backup Drawing AI
+
+No database change.
+
+- **Cutting AI:** cut-outs (the object that pops in) are now cut by rembg (the free `isnet-general-use` model) on the worker. It finds the object by itself, keeps white parts inside it and gives soft edges. The worker installs it by itself (cached), and if it is missing or fails the old colour cut is used, so nothing breaks.
+- **Backup Drawing AI:** on the API keys tab, under Drawing AI, add a second painter ("4b. Backup Drawing AI"). When the main one is used up for the day (Cloudflare resets at midnight UTC), the backup paints the rest, so videos stop waiting. Together AI has a free FLUX model: choose "Any image API (OpenAI-style)", keep the address `https://api.together.xyz/v1` and the model `black-forest-labs/FLUX.1-schnell-Free`, and paste your Together key from api.together.ai.
+- The Details page now names the painter used for each picture.
+- Not added: Google Gemini has no free image generation in its API, and Pollinations without a key only allows one small picture per 45 seconds with a logo on it.

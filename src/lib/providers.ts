@@ -2,8 +2,8 @@
 export type Slot = "script" | "voice" | "video" | "art" | "youtube";
 export const KEY_SLOTS = ["script", "voice", "video", "art"] as const;
 export type KeySlot = (typeof KEY_SLOTS)[number];
-// Only these can have a backup provider (the drawing AI has none).
-export const BACKUP_SLOTS = ["script", "voice", "video"] as const;
+// Only these can have a backup provider.
+export const BACKUP_SLOTS = ["script", "voice", "video", "art"] as const;
 export type BackupSlot = (typeof BACKUP_SLOTS)[number];
 export const isBackupSlot = (v: string): v is BackupSlot => (BACKUP_SLOTS as readonly string[]).includes(v);
 
@@ -344,7 +344,7 @@ export const KINDS: KindInfo[] = [
     name: "Any image API (OpenAI-style)",
     free: false,
     needsKey: true,
-    note: "OpenAI, Together AI or any provider with an /images/generations endpoint.",
+    note: "A second painter with its own free limit. Together AI has a free FLUX model (leave the address and model as they are and paste your Together key). Any provider with an OpenAI-style /images/generations endpoint works.",
     fields: ["baseUrl", "model"],
     defaults: { baseUrl: "https://api.together.xyz/v1", model: "black-forest-labs/FLUX.1-schnell-Free" },
     link: "https://api.together.ai/settings/api-keys",

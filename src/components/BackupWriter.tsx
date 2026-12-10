@@ -7,14 +7,15 @@ import { getKind, kindsFor, EDGE_VOICES, type BackupSlot } from "@/lib/providers
 const TEXT: Record<BackupSlot, { title: string; blurb: string; none: string }> = {
   script: { title: "1b. Backup script writer (optional)", blurb: "If your main writer is busy or out of free requests, this one takes over automatically, so videos stop failing for that reason.", none: "Save your main script writer above first." },
   voice: { title: "2b. Backup voice (optional)", blurb: "If your main voice fails or runs out of free characters, this one speaks instead. The free Edge voice is always the last fallback.", none: "" },
+  art: { title: "4b. Backup Drawing AI (optional)", blurb: "A second painter with its own free limit. When your main Drawing AI is used up for the day, this one paints the rest, so videos keep being made instead of waiting until tomorrow.", none: "" },
   video: { title: "3b. Backup visuals (optional)", blurb: "If your main picture or clip provider fails or runs out, this one is used for that scene before falling back to text graphics.", none: "" },
 };
 
 // A second script writer. It takes over by itself whenever the main one fails or is overloaded.
 export default function BackupWriter({ backupKind, hasMain, slot = "script" }: { backupKind: string | null; hasMain: boolean; slot?: BackupSlot }) {
   const router = useRouter();
-  const options = kindsFor(slot);
-  const [kind, setKind] = useState(backupKind && getKind(backupKind) ? backupKind : slot === "script" ? "groq" : slot === "voice" ? "elevenlabs" : "pexels");
+  const options = kindsFor(slot).filter((k) => !(slot === "art" && k.id === "cloudflare"));
+  const [kind, setKind] = useState(backupKind && getKind(backupKind) ? backupKind : slot === "script" ? "groq" : slot === "voice" ? "elevenlabs" : slot === "art" ? "art-api" : "pexels");
   const info = getKind(kind)!;
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(info.defaults.baseUrl ?? "");

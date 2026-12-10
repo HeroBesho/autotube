@@ -37,9 +37,10 @@ export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
   const res = await fetch(`${cfg.baseUrl}/images/generations`, {
     method: "POST",
     headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: cfg.model, prompt: prompt.slice(0, 1500), n: 1 }),
+    body: JSON.stringify(/together/i.test(cfg.baseUrl) ? { model: cfg.model, prompt: prompt.slice(0, 1500), n: 1, width: 768, height: 1024, steps: 4 } : { model: cfg.model, prompt: prompt.slice(0, 1500), n: 1 }),
     signal: AbortSignal.timeout(90000),
   });
+  if (res.status === 429 || res.status === 402) throw new Error("Your free pictures from this painter for today are used up");
   if (!res.ok) throw new Error(`The image provider said ${res.status}`);
   const data = (await res.json().catch(() => null)) as { data?: { b64_json?: string; url?: string }[] } | null;
   const item = data?.data?.[0];

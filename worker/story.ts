@@ -481,7 +481,7 @@ const STYLES = [
 ];
 let videoStyle = STYLES[0];
 
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; strict?: boolean; log?: Map<number, PicLog[]> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; artOff?: Set<number>; strict?: boolean; log?: Map<number, PicLog[]> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
   // what happened to this picture, for the video's Details page
   const rec = (e: Omit<PicLog, "role">) => {
     if (scene.idx === undefined || !state.log) return;
@@ -523,18 +523,23 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
     const style = drawnStyle
       ? `${videoStyle}, vertical composition, the main subject in the upper two thirds with open space at the bottom, no text, no letters, no watermark, no people, sharp focus, clean correct anatomy and proportions`
       : "colorful detailed illustration, clean composition, no text, no watermark";
-    if (cfg.art) {
+    // the main Drawing AI first, then the backup one: when one is used up for the day, the next paints
+    const engines = cfg.arts?.length ? cfg.arts : cfg.art ? [cfg.art] : [];
+    for (let k = 0; k < engines.length; k++) {
+      if (state.artOff?.has(k)) continue;
+      const eng = engines[k];
       try {
-        const img = await paintArt(cfg.art, `${prompt}, ${style}`);
-        rec({ source: "AI drawing", provider: cfg.art.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : "image API", note: prompt.slice(0, 300) });
+        const img = await paintArt(eng, `${prompt}, ${style}`);
+        rec({ source: "AI drawing", provider: eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
         return img;
       } catch (e) {
         const why = e instanceof Error ? e.message : "error";
-        console.log(`The Drawing AI could not paint a scene: ${why.slice(0, 120)}`);
-        if (/used up/.test(why)) state.artDown = true;
-        rec({ source: "failed", provider: "Drawing AI", note: why.slice(0, 120) });
+        console.log(`Drawing AI ${k + 1} could not paint a scene: ${why.slice(0, 120)}`);
+        if (/used up/.test(why)) (state.artOff ??= new Set()).add(k);
+        rec({ source: "failed", provider: eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
       }
     }
+    if (engines.length && state.artOff && state.artOff.size >= engines.length) state.artDown = true;
     const main = cfg.videos.find((v) => v.kind === "horde" || v.kind === "imageapi" || v.kind === "images");
     try {
       if (main?.kind === "horde") { const r = await hordeImage(`${prompt}, ${style}`, wide); rec({ source: "AI drawing", provider: "AI Horde", note: prompt.slice(0, 300) }); return r; }

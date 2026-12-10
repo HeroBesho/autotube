@@ -8,6 +8,7 @@ import { buildConfig } from "@/lib/slot-config";
 import { validateKey } from "@/lib/validate-key";
 
 const schema = z.object({
+  account: z.string().trim().max(60).optional(),
   slot: z.string().default("script"),
   kind: z.string().max(40),
   key: z.string().trim().max(400).optional(),
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
   const which = parsed.data.slot;
   if (!isBackupSlot(which)) return NextResponse.json({ error: "Unknown slot." }, { status: 400 });
   const primary = await loadPrimary(auth.profile.id, which);
-  if (!primary) return NextResponse.json({ error: "Save your main script writer first." }, { status: 400 });
+  if (!primary) return NextResponse.json({ error: which === "script" ? "Save your main script writer first." : "Save your main one first." }, { status: 400 });
 
   const built = buildConfig(which, parsed.data);
   if ("error" in built) return NextResponse.json({ error: built.error }, { status: 400 });

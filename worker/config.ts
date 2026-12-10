@@ -27,6 +27,7 @@ export type Resolved = {
   voices: VoiceCfg[]; // main voice, then its backup
   videos: VideoCfg[]; // main visuals, then their backup
   art?: ArtCfg; // the Drawing AI: paints the pictures of "drawn" videos
+  arts?: ArtCfg[]; // the main Drawing AI first, then its backup: the next one paints when one is used up
   youtube?: string;
   google?: { clientId: string; clientSecret: string };
 };
@@ -131,5 +132,15 @@ export async function loadConfig(db: Db, userId: string, channelId?: string | nu
     else if (ac.kind === "art-api" && ac.baseUrl && ac.model) art = { kind: "api", baseUrl: ac.baseUrl.replace(/\/+$/, ""), model: ac.model, key: ac.key };
   }
 
-  return { script, voice, video, voices, videos, art, youtube: raw.youtube, google };
+  const toArt = (c: SlotConfig | null | undefined): ArtCfg | undefined => {
+    if (!c?.key) return undefined;
+    if (c.kind === "cloudflare" && c.account && /^[a-f0-9]{32}$/i.test(c.account)) return { kind: "cloudflare", account: c.account.toLowerCase(), key: c.key };
+    if (c.kind === "art-api" && c.baseUrl && c.model) return { kind: "api", baseUrl: c.baseUrl.replace(/\/+$/, ""), model: c.model, key: c.key };
+    return undefined;
+  };
+  const artBackup = toArt(ac?.backup);
+  const arts = [art, artBackup].filter((a): a is ArtCfg => Boolean(a));
+  if (!art && artBackup) art = artBackup;
+
+  return { script, voice, video, voices, videos, art, arts, youtube: raw.youtube, google };
 }

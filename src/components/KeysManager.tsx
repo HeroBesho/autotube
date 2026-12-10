@@ -265,7 +265,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
               </p>
             </div>
           </li>
-          {(slot === "script" || slot === "voice" || slot === "video") && (
+          {(slot === "script" || slot === "voice" || slot === "video" || slot === "art") && (
             <BackupWriter slot={slot} backupKind={status[slot]?.backup ?? null} hasMain={slot === "script" ? Boolean(status.script) : true} />
           )}
           </Fragment>
