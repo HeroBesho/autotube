@@ -1,9 +1,33 @@
 // Turns a painted picture of ONE object on a plain white background into a cut-out (transparent background) picture.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readRgba, writePng } from "./rig";
 
+const run = promisify(execFile);
+
 export type Sticker = { file: string; w: number; h: number };
+
+// The cutting AI (rembg, a free open model that runs on the worker): it finds the object by itself, so it also works on busy backgrounds, white parts inside the object and soft edges.
+// If it is not installed or fails, the colour-based cut below is used instead.
+let rembgOff = false;
+async function aiAlpha(src: string, dir: string, tag: string, w: number, h: number): Promise<Uint8Array | null> {
+  if (rembgOff) return null;
+  const out = join(dir, `${tag}.cut.png`);
+  try {
+    await run("rembg", ["i", "-m", process.env.REMBG_MODEL || "isnet-general-use", src, out], { timeout: 180000, maxBuffer: 1 << 24 });
+    const r = await readRgba(out);
+    if (r.w !== w || r.h !== h) return null;
+    const a = new Uint8Array(w * h);
+    for (let p = 0; p < a.length; p++) a[p] = r.px[p * 4 + 3];
+    return a;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") { rembgOff = true; console.log("The cutting AI (rembg) is not installed, using the colour cut"); }
+    else console.log(`The cutting AI failed (${String((e as Error)?.message ?? e).slice(0, 80)}), using the colour cut for this picture`);
+    return null;
+  }
+}
 
 export async function makeSticker(buf: Buffer, dir: string, tag: string): Promise<Sticker | null> {
   const raw = join(dir, `${tag}.src`);
@@ -28,13 +52,15 @@ export async function makeSticker(buf: Buffer, dir: string, tag: string): Promis
   const br = ((top[0] >> 8) & 15) * 17, bgc = ((top[0] >> 4) & 15) * 17, bb = (top[0] & 15) * 17;
   const dist = (p: number) => Math.hypot(px[p * 4] - br, px[p * 4 + 1] - bgc, px[p * 4 + 2] - bb);
   const TOL = 42;
+  const ai = await aiAlpha(raw, dir, tag, w, h);
 
   // flood in from the border: only background that touches the edge is removed, so white parts inside the object stay
   const bg = new Uint8Array(N);
   const stack: number[] = [];
+  if (ai) for (let p = 0; p < N; p++) bg[p] = ai[p] < 40 ? 1 : 0;
   const push = (p: number) => { if (!bg[p] && dist(p) <= TOL) { bg[p] = 1; stack.push(p); } };
-  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
-  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  if (!ai) for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  if (!ai) for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
   while (stack.length) {
     const p = stack.pop()!, x = p % w, y = (p / w) | 0;
     if (x > 0) push(p - 1);
@@ -67,6 +93,7 @@ export async function makeSticker(buf: Buffer, dir: string, tag: string): Promis
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const p = y * w + x;
     if (a[p] === 0) { soft[p] = 0; continue; }
+    if (ai) { soft[p] = Math.max(ai[p], 40); continue; }
     let off = 0;
     for (const t of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (t < 0 || a[t] === 0) off++;
     soft[p] = off ? 255 - off * 60 : 255;

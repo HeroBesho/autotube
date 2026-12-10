@@ -42,6 +42,21 @@ jobs:
         run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core)
       - if: steps.check.outputs.work == 'true'
         run: npm install --no-audit --no-fund
+      # The cutting AI (rembg) for clean cut-outs. If this step fails, the worker falls back to the simple cut.
+      - if: steps.check.outputs.work == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.u2net
+          key: rembg-isnet-v1
+      - if: steps.check.outputs.work == 'true'
+        continue-on-error: true
+        run: |
+          pip install --user "rembg[cpu,cli]" pillow
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/python3" -c 1 2>/dev/null || true
+          python3 -c "from rembg import new_session; new_session('isnet-general-use')"
       - if: steps.check.outputs.work == 'true'
         run: npx tsx worker/index.ts
         env:
