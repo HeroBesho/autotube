@@ -352,6 +352,36 @@ export const KINDS: KindInfo[] = [
     placeholder: "Your API key",
     steps: ["Get a key from your image provider.", "Check the provider address and the image model name below.", "Paste your key and save."],
   },
+  {
+    id: "huggingface",
+    slot: "art",
+    name: "Hugging Face FLUX (free token)",
+    free: true,
+    needsKey: true,
+    note: "A strong second painter: FLUX.1-schnell on Hugging Face. A free account gets a monthly free allowance, and it is separate from Cloudflare, so it keeps painting when Cloudflare is used up.",
+    fields: [],
+    defaults: {},
+    link: "https://huggingface.co/settings/tokens",
+    linkLabel: "Open Hugging Face tokens",
+    placeholder: "hf_...",
+    steps: [
+      "Create a free account at huggingface.co.",
+      "Open Settings, then Access Tokens, then Create new token.",
+      "Choose the Fine-grained type and tick Make calls to Inference Providers, then create it.",
+      "Copy the token (it starts with hf_) and paste it below.",
+    ],
+  },
+  {
+    id: "horde-art",
+    slot: "art",
+    name: "Stable Horde (free, no limit, slow)",
+    free: true,
+    needsKey: false,
+    note: "No key and no daily limit: volunteers paint the pictures. It can take a few minutes per picture, so it is best as the backup that keeps videos going when the others are used up.",
+    fields: [],
+    defaults: {},
+    steps: ["No key needed. Select Use this. Pictures are slow because the service is community run."],
+  },
 ];
 
 export const getKind = (id: string | null | undefined) => KINDS.find((k) => k.id === id);

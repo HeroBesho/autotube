@@ -7,7 +7,7 @@ import { readRgba, writePng } from "./rig";
 
 const run = promisify(execFile);
 
-export type Sticker = { file: string; w: number; h: number };
+export type Sticker = { file: string; w: number; h: number; cut?: string };
 
 // The cutting AI (rembg, a free open model that runs on the worker): it finds the object by itself, so it also works on busy backgrounds, white parts inside the object and soft edges.
 // If it is not installed or fails, the colour-based cut below is used instead.
@@ -120,7 +120,7 @@ export async function makeSticker(buf: Buffer, dir: string, tag: string): Promis
   }
   const file = join(dir, `${tag}.png`);
   await writePng(out, cw, chh, file);
-  return { file, w: cw, h: chh };
+  return { file, w: cw, h: chh, cut: ai ? "AI cutter (rembg)" : "colour cut" };
 }
 
 // The like and subscribe buttons for the end of every video are drawn by code, so they are always exactly right.

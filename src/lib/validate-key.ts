@@ -22,6 +22,10 @@ export async function validateKey(cfg: SlotConfig): Promise<string | null> {
         // Some providers have no /models list, so only a clear "wrong key" answer counts as a failure.
         return r.status === 401 || r.status === 403 ? `${info.name} did not accept this key. Check that you copied all of it.` : null;
       }
+      case "huggingface": {
+        const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${key}` } });
+        return r.ok ? null : "Hugging Face did not accept this token. Copy all of it, it starts with hf_.";
+      }
       case "cloudflare": {
         // Lists the AI models of that account: costs nothing, and fails clearly when the token or the Account ID is wrong.
         const acc = cfg.account ?? "";

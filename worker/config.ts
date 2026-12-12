@@ -125,19 +125,17 @@ export async function loadConfig(db: Db, userId: string, channelId?: string | nu
     google = { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET };
   }
 
-  let art: ArtCfg | undefined;
   const ac = parse(raw.art);
-  if (ac?.key) {
-    if (ac.kind === "cloudflare" && ac.account && /^[a-f0-9]{32}$/i.test(ac.account)) art = { kind: "cloudflare", account: ac.account.toLowerCase(), key: ac.key };
-    else if (ac.kind === "art-api" && ac.baseUrl && ac.model) art = { kind: "api", baseUrl: ac.baseUrl.replace(/\/+$/, ""), model: ac.model, key: ac.key };
-  }
-
   const toArt = (c: SlotConfig | null | undefined): ArtCfg | undefined => {
-    if (!c?.key) return undefined;
+    if (!c) return undefined;
+    if (c.kind === "horde-art") return { kind: "horde" };
+    if (!c.key) return undefined;
+    if (c.kind === "huggingface") return { kind: "hf", key: c.key };
     if (c.kind === "cloudflare" && c.account && /^[a-f0-9]{32}$/i.test(c.account)) return { kind: "cloudflare", account: c.account.toLowerCase(), key: c.key };
     if (c.kind === "art-api" && c.baseUrl && c.model) return { kind: "api", baseUrl: c.baseUrl.replace(/\/+$/, ""), model: c.model, key: c.key };
     return undefined;
   };
+  let art = toArt(ac);
   const artBackup = toArt(ac?.backup);
   const arts = [art, artBackup].filter((a): a is ArtCfg => Boolean(a));
   if (!art && artBackup) art = artBackup;

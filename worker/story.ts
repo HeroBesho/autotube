@@ -530,13 +530,13 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       const eng = engines[k];
       try {
         const img = await paintArt(eng, `${prompt}, ${style}`);
-        rec({ source: "AI drawing", provider: eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
+        rec({ source: "AI drawing", provider: eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : eng.kind === "hf" ? "Hugging Face FLUX.1-schnell" : eng.kind === "horde" ? "Stable Horde" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
         return img;
       } catch (e) {
         const why = e instanceof Error ? e.message : "error";
         console.log(`Drawing AI ${k + 1} could not paint a scene: ${why.slice(0, 120)}`);
         if (/used up/.test(why)) (state.artOff ??= new Set()).add(k);
-        rec({ source: "failed", provider: eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
+        rec({ source: "failed", provider: eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : eng.kind === "hf" ? "Drawing AI (Hugging Face)" : eng.kind === "horde" ? "Drawing AI (Stable Horde)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
       }
     }
     if (engines.length && state.artOff && state.artOff.size >= engines.length) state.artDown = true;
@@ -1156,8 +1156,10 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
               const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai");
               st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
             }
-            if (st) stickers.set(i, st);
-            else backdrop = { ...s, prompt: `${s.subject}, ${s.prompt}` };
+            if (st) {
+              stickers.set(i, st);
+              (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "subject", source: "cut-out", provider: st.cut, note: "the drawn object was cut out of its background" });
+            } else backdrop = { ...s, prompt: `${s.subject}, ${s.prompt}` };
           }
           let buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
           if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);

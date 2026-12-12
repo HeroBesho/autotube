@@ -20,6 +20,7 @@ const SOURCE_LABEL: Record<string, { text: string; tone: string }> = {
   "AI drawing": { text: "Drawn by AI", tone: "bg-tally/15 text-tally" },
   "real photo": { text: "Real photo", tone: "bg-ink-line text-snow" },
   failed: { text: "Failed", tone: "bg-live/15 text-live" },
+  "cut-out": { text: "Cut out", tone: "bg-ink-line text-snow" },
   "built-in": { text: "Built-in picture", tone: "bg-ink-line text-snow" },
   "code-drawn shapes": { text: "Shapes drawn by code", tone: "bg-ink-line text-snow" },
   "same as scene 1": { text: "Same as scene 1 (loop)", tone: "bg-ink-line text-snow" },

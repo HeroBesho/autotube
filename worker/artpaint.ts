@@ -4,9 +4,35 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ArtCfg =
   | { kind: "cloudflare"; account: string; key: string }
-  | { kind: "api"; baseUrl: string; model: string; key: string };
+  | { kind: "api"; baseUrl: string; model: string; key: string }
+  | { kind: "hf"; key: string }
+  | { kind: "horde" };
 
 export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
+  if (cfg.kind === "horde") {
+    const { hordeImage } = await import("./providers");
+    return hordeImage(prompt.slice(0, 900), false);
+  }
+  if (cfg.kind === "hf") {
+    let last = "";
+    for (const url of ["https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell", "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell"]) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json", Accept: "image/png" },
+          body: JSON.stringify({ inputs: prompt.slice(0, 1500), parameters: { width: 768, height: 1024, num_inference_steps: 4 } }),
+          signal: AbortSignal.timeout(90000),
+        });
+        if (res.ok && (res.headers.get("content-type") ?? "").startsWith("image/")) return Buffer.from(await res.arrayBuffer());
+        if (res.status === 402 || res.status === 429) throw new Error("Your free Hugging Face pictures for this month are used up");
+        last = `${res.status}`;
+      } catch (e) {
+        if (e instanceof Error && /used up/.test(e.message)) throw e;
+        last = e instanceof Error ? e.message : "error";
+      }
+    }
+    throw new Error(`Hugging Face could not paint it (${last})`);
+  }
   if (cfg.kind === "cloudflare") {
     const url = `https://api.cloudflare.com/client/v4/accounts/${cfg.account}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
     let last = "";

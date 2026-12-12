@@ -296,3 +296,8 @@ Run `supabase/update-21-review-status.sql` (adds the `review` status; the migrat
 
 - On the Story form, tick **Let me read and edit the script before the video is made**. The worker writes the script, runs the safety check, saves it and stops. Autopilot videos are never held (the tick is not saved into Autopilot's settings).
 - In the Library the video shows **Waiting for your OK** and a **Review script** button. You can edit the title and description, and for every scene the narration, feeling, action, the mark (red X, circle, arrow), the picture to draw and the backdrop; move scenes up or down or remove them. **Make the video** sends the edited script to be drawn and rendered. **Save changes** keeps it for later.
+
+## Update 36: more Drawing AIs you can see and pick, and the cutter shown in Details
+
+- On the API keys tab, the Drawing AI now offers four painters: **Cloudflare FLUX**, **Hugging Face FLUX** (free token, separate allowance), **Together / any OpenAI-style image API**, and **Stable Horde** (free, no key, no daily limit, slow). Pick one as the main painter and add another under **4b. Backup Drawing AI**; when the first is used up the second paints.
+- The **Details** page now shows "Cut out: AI cutter (rembg)" or "colour cut" for every picture that was cut out, so you can see the cutting AI at work. The worker log shows the cutter is installed and its model is downloaded on every run.
