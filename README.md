@@ -301,3 +301,9 @@ Run `supabase/update-21-review-status.sql` (adds the `review` status; the migrat
 
 - On the API keys tab, the Drawing AI now offers four painters: **Cloudflare FLUX**, **Hugging Face FLUX** (free token, separate allowance), **Together / any OpenAI-style image API**, and **Stable Horde** (free, no key, no daily limit, slow). Pick one as the main painter and add another under **4b. Backup Drawing AI**; when the first is used up the second paints.
 - The **Details** page now shows "Cut out: AI cutter (rembg)" or "colour cut" for every picture that was cut out, so you can see the cutting AI at work. The worker log shows the cutter is installed and its model is downloaded on every run.
+
+## Update 37: animated-series look
+
+- The director now picks **one picture look for the whole video** from the subject: cute flat cartoon, street cartoon, space, history storybook, neon tech, nature, science lab or mystery. Every backdrop and every cut-out is painted in that look, so the video feels like one cartoon (shown on the Details page as "Picture look").
+- Each backdrop is a **complete rich cartoon scene** (place, props, mood, small details) with an open floor area for your character.
+- Drawn Shorts cut faster (about 2.9 seconds per scene instead of 3.4) and may use up to 40 pictures. With more pictures per video, add a backup Drawing AI (Hugging Face or Stable Horde) so the free limit does not run out.

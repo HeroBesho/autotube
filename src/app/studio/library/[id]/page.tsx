@@ -13,7 +13,7 @@ type SceneD = {
 };
 type Details = {
   madeAt?: string; pictures?: string; format?: string; language?: string; voice?: string; music?: string; musicVolume?: number;
-  title?: string; description?: string; tags?: string[]; category?: string; credits?: string[]; scenes?: SceneD[];
+  title?: string; description?: string; tags?: string[]; category?: string; credits?: string[]; look?: string | null; scenes?: SceneD[];
 };
 
 const SOURCE_LABEL: Record<string, { text: string; tone: string }> = {
@@ -90,6 +90,7 @@ export default async function VideoDetailsPage({ params }: { params: { id: strin
           <Row label="Format">{d?.format}</Row>
           <Row label="Pictures">{d?.pictures === "drawn" ? "Drawn by AI" : d?.pictures === "photos" ? "Real photos" : d?.pictures}</Row>
           <Row label="Language">{d?.language}</Row>
+          <Row label="Picture look">{d?.look ? ({ cute: "Cute flat cartoon", street: "Street cartoon", space: "Space", history: "History storybook", tech: "Neon tech", nature: "Nature", science: "Science lab", mystery: "Mystery" } as Record<string, string>)[d.look] ?? d.look : ""}</Row>
           <Row label="Voice">{d?.voice}</Row>
           <Row label="Music">{d?.music ? `${d.music}${d.musicVolume != null ? ` (volume ${d.musicVolume}%)` : ""}` : ""}</Row>
           <Row label="Category">{d?.category ?? v.category}</Row>

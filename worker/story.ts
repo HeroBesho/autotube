@@ -59,7 +59,7 @@ type Graphic = { kind: GraphicKind; title: string; items: { label: string; value
 type PicLog = { role: string; source: string; provider?: string; url?: string; note?: string };
 type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" | "circle" | "arrow" };
 type EmoteInfo = { name: string; description: string };
-type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; scenes: Scene[] };
+type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; look?: string; scenes: Scene[] };
 
 const isSavedStory = (p: unknown): p is StoryPlan => {
   const o = p as StoryPlan | null;
@@ -215,7 +215,7 @@ const DIRECTOR =
 
 // The pictures must tell the story in order, like a mini movie, with the exact thing and the changes that the lines talk about.
 const DRAWN_STORY =
-  " THE PICTURES TELL THE STORY AS A MINI MOVIE: each \"subject\" shows exactly what the narrator says at that moment, with the real details named, and when the story changes the picture changes with it. " +
+  " EVERY BACKDROP \"prompt\" IS A COMPLETE, RICH CARTOON SCENE in the video's look, like a frame from an animated series: the place, the props, the mood and a few small fun details that match the line (for example a stage with curtains, a busy street with shops, a lab with bubbling jars), with an open floor area in the lower middle for the presenter and no people in it. Scenes are short (about 3 seconds), so make every picture clear at a glance. THE PICTURES TELL THE STORY AS A MINI MOVIE: each \"subject\" shows exactly what the narrator says at that moment, with the real details named, and when the story changes the picture changes with it. " +
   "Example for 'Can the Great Wall be seen from space?': scene 1 subject 'planet Earth seen from space with a long glowing stone wall winding across it' (the claim); the scene that says it is false has subject 'planet Earth seen from space with NO wall, only clouds and oceans' (the truth), plus action no and mark x. " +
   "When a line says something is wrong, false, a myth or a mistake, give that scene \"action\": \"no\" (the character shakes his head and waves both hands) and \"mark\": \"x\" (a big red X pops up with an error sound), and the subject shows the true version. " +
   "Never use a vague subject such as 'a question mark', 'a dotted line' or 'an icon'; always name the real object.";
@@ -228,7 +228,7 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
   const SCENE_SHAPE = sceneShape(mode);
   const allowed = o.categories.length ? o.categories : long ? LONG_CATEGORIES : SHORT_CATEGORIES;
   const shortSec = Math.min(40, o.durationSec); // Shorts are 20 to 40 seconds (older saved settings of 45 or 60 are shortened)
-  const sceneCount = long ? Math.round(o.durationSec / 5) : Math.max(5, Math.round((shortSec - 3) / 3.4)); // 3 s are kept for the subscribe line
+  const sceneCount = long ? Math.round(o.durationSec / 5) : Math.max(5, Math.round((shortSec - 3) / (o.pictures === "drawn" ? 2.9 : 3.4))); // 3 s are kept for the subscribe line
   const lang = `Write narration, title, description and tags in ${langName}. Everything else in English. Tone: ${tone}.`;
   const rulesBase =
     "Never include hateful, sexual, graphically violent or misleading content. " +
@@ -256,17 +256,17 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
 
   if (!long) {
     const words = Math.round((shortSec - 3) * 2.4);
-    const out = await chatJson<{ title?: string; description?: string; tags?: string[]; category?: string; musicTrack?: string; scenes?: Partial<Scene>[] }>(
+    const out = await chatJson<{ title?: string; description?: string; tags?: string[]; category?: string; musicTrack?: string; look?: string; scenes?: Partial<Scene>[] }>(
       script,
       `You write a ${shortSec}-second vertical YouTube Short told by a cartoon character. Reply with JSON only: ` +
-        `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "scenes": [${SCENE_SHAPE}]}. ` +
+        `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "look": "cute"|"street"|"space"|"history"|"tech"|"nature"|"science"|"mystery" (the ONE picture style for the whole video, pick the one that fits the subject: cute = animals, kids, food, friendly topics; street = people, society, money, everyday stories; space = space and the universe; history = the past; tech = technology, games, AI, internet; nature = animals in the wild, planet, weather; science = body, brain, physics, chemistry; mystery = unexplained, dark, scary), "scenes": [${SCENE_SHAPE}]}. ` +
         `Exactly ${sceneCount} scenes, about ${words} words of narration in total, each scene one or two short sentences (max 22 words). ` +
         `${CRAFT}${LOOP_RULE} Never ask to subscribe or like (a short line for that is added automatically after the hook). ${rules} ${lang}`,
       idea
     );
     const scenes = (out.scenes ?? []).map((s, i) => normScene(s, emoteNames, i)).filter((s): s is Scene => Boolean(s)).slice(0, sceneCount + 3);
     if (!out.title || scenes.length < 3) throw new ProviderError("The writer did not return a usable story.");
-    return { kind: "story", title: clean(out.title, 100), description: clean(out.description ?? "", 1500), tags: (out.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 8), category: clean(out.category ?? allowed[0], 60), musicTrack: String(out.musicTrack ?? "none"), scenes };
+    return { kind: "story", title: clean(out.title, 100), description: clean(out.description ?? "", 1500), tags: (out.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 8), category: clean(out.category ?? allowed[0], 60), musicTrack: String(out.musicTrack ?? "none"), look: typeof out.look === "string" && out.look in LOOKS ? out.look : undefined, scenes };
   }
 
   // Long video: an outline first, then each chapter on its own, so a free writer never has to write 1,200 words at once.
@@ -479,6 +479,17 @@ const STYLES = [
   "vivid anime background art, detailed clouds and light, crisp lines, saturated sky colours",
   "retro poster illustration, bold geometric shapes, limited bright palette, subtle grain, clean outlines",
 ];
+// The director picks ONE look for the whole video so every scene matches, like a real cartoon channel.
+const LOOKS: Record<string, string> = {
+  cute: "cute kawaii flat vector cartoon, thick clean dark outlines, bright candy and pastel colours, sunburst rays, tiny sparkles and confetti, soft rounded sticker-like shapes, children's animation style",
+  street: "bold animated-series cartoon illustration, thick black outlines, flat saturated colours, warm sunset city street with neon signs and shop windows, simple blocky props, stylised background art",
+  space: "flat vector illustration, deep blue and purple night palette, glowing stars and planets, bold clean outlines, soft glow, kids science show style",
+  history: "warm flat storybook illustration, aged paper tones, bold outlines, ochre and teal palette, vintage poster details",
+  tech: "neon flat vector illustration, dark background with glowing cyan and magenta accents, bold outlines, retro arcade, circuit and pixel details",
+  nature: "bright flat vector illustration, lush greens and sky blues, thick friendly outlines, sunny storybook scenery with plants and animals",
+  science: "clean flat vector science-lab scene, white and mint background, bold outlines, bright accent colours, friendly educational cartoon",
+  mystery: "moody flat vector illustration, dark teal and purple palette, bold outlines, fog, moonlight and glowing eyes in the dark, spooky-cute cartoon style",
+};
 let videoStyle = STYLES[0];
 
 async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; artOff?: Set<number>; strict?: boolean; log?: Map<number, PicLog[]> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
@@ -521,7 +532,7 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
     const prompt = scene.prompt || scene.search || scene.text;
     if (!prompt) return null;
     const style = drawnStyle
-      ? `${videoStyle}, vertical composition, the main subject in the upper two thirds with open space at the bottom, no text, no letters, no watermark, no people, sharp focus, clean correct anatomy and proportions`
+      ? `${videoStyle}, a complete rich illustrated scene with environment, props, depth and small details, vertical composition, the main subject in the upper two thirds with a clear open floor area at the bottom centre, no text, no letters, no watermark, no people, sharp focus, clean correct anatomy and proportions`
       : "colorful detailed illustration, clean composition, no text, no watermark";
     // the main Drawing AI first, then the backup one: when one is used up for the day, the next paints
     const engines = cfg.arts?.length ? cfg.arts : cfg.art ? [cfg.art] : [];
@@ -1125,9 +1136,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       if (usedKits.size > 0) await loadKitImages(db, usedKits, dir);
 
       // Pictures (a limited number of free AI pictures, so long videos finish).
-      videoStyle = STYLES[[...video.id].reduce((a, c) => a + c.charCodeAt(0), 0) % STYLES.length];
+      videoStyle = (plan.look && LOOKS[plan.look]) || STYLES[[...video.id].reduce((a, c) => a + c.charCodeAt(0), 0) % STYLES.length];
       const stickers = new Map<number, Sticker>();
-      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 30 : 14, credits: [] as string[], used: new Set<string>(), strict: o.pictures === "drawn", log: new Map<number, PicLog[]>() };
+      const state = { ai: wide ? 70 : o.pictures === "drawn" ? 40 : 14, credits: [] as string[], used: new Set<string>(), strict: o.pictures === "drawn", log: new Map<number, PicLog[]>() };
       photoCredits = state.credits;
       picLog = state.log!;
       // Makes one scene's picture (and the cut-out subject). "fix" is an instruction added when a scene is redrawn after the quality check.
@@ -1391,7 +1402,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           madeAt: new Date().toISOString(),
           pictures: o.pictures, format: o.format, language: lang.code,
           voice: lv ? (lv.kind === "edge" ? `Microsoft Edge voice ${lv.voice}` : lv.kind === "elevenlabs" ? "ElevenLabs voice" : `OpenAI-style voice ${lv.voice}`) : "unknown",
-          music: musicUsed, musicVolume: o.musicVolume,
+          music: musicUsed, musicVolume: o.musicVolume, look: plan.look ?? null,
           title: plan.title, description: plan.description, tags: plan.tags, category: plan.category,
           credits: [...new Set(photoCredits)],
           scenes: scenes.map((s, i) => ({
