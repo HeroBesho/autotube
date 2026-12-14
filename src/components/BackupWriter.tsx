@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { getKind, kindsFor, EDGE_VOICES, type BackupSlot } from "@/lib/providers";
+import { getKind, kindsFor, type BackupSlot } from "@/lib/providers";
+import EdgeVoicePicker from "./EdgeVoicePicker";
 
 const TEXT: Record<BackupSlot, { title: string; blurb: string; none: string }> = {
   script: { title: "1b. Backup script writer (optional)", blurb: "If your main writer is busy or out of free requests, this one takes over automatically, so videos stop failing for that reason.", none: "Save your main script writer above first." },
@@ -116,13 +117,10 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
           {info.fields.includes("voice") && (
             <div>
               <label htmlFor="backup-voice" className="text-sm text-mist">Voice name</label>
-              <input id="backup-voice" value={voice} onChange={(e) => setVoice(e.target.value)} list={info.id === "edge" ? "backup-edge-voices" : undefined} className="field mt-1 w-full max-w-md" />
-              {info.id === "edge" && (
-                <datalist id="backup-edge-voices">
-                  {EDGE_VOICES.map((v) => (
-                    <option key={v} value={v} />
-                  ))}
-                </datalist>
+              {info.id === "edge" ? (
+                <EdgeVoicePicker value={voice} onChange={setVoice} />
+              ) : (
+                <input id="backup-voice" value={voice} onChange={(e) => setVoice(e.target.value)} className="field mt-1 w-full max-w-md" />
               )}
             </div>
           )}

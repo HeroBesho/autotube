@@ -307,3 +307,7 @@ Run `supabase/update-21-review-status.sql` (adds the `review` status; the migrat
 - The director now picks **one picture look for the whole video** from the subject: cute flat cartoon, street cartoon, space, history storybook, neon tech, nature, science lab or mystery. Every backdrop and every cut-out is painted in that look, so the video feels like one cartoon (shown on the Details page as "Picture look").
 - Each backdrop is a **complete rich cartoon scene** (place, props, mood, small details) with an open floor area for your character.
 - Drawn Shorts cut faster (about 2.9 seconds per scene instead of 3.4) and may use up to 40 pictures. With more pictures per video, add a backup Drawing AI (Hugging Face or Stable Horde) so the free limit does not run out.
+
+## Update 38: pick the Edge voice by listening
+
+On the API keys tab, the free Edge voice is no longer a typed name. Choose a language, filter male or female, press **Play** on any voice to hear a short sample (in that voice's own language), and press **Choose** on the one you like. It lists every free Edge voice, and works for the backup voice too.

@@ -2,13 +2,13 @@
 
 import { Fragment, useState } from "react";
 import BackupWriter from "@/components/BackupWriter";
+import EdgeVoicePicker from "@/components/EdgeVoicePicker";
 import { useRouter } from "next/navigation";
 import {
   KEY_SLOTS,
   SLOT_INFO,
   getKind,
   kindsFor,
-  EDGE_VOICES,
   type Field,
   type KeySlot,
   type Slot,
@@ -216,24 +216,20 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
                   <label htmlFor={`${slot}-${field}`} className="text-sm text-mist">
                     {FIELD_LABEL[field]}
                   </label>
-                  <input
-                    id={`${slot}-${field}`}
-                    type="text"
-                    autoComplete="off"
-                    value={f[field]}
-                    onChange={(e) => setField(slot, field, e.target.value)}
-                    list={field === "voice" && info.id === "edge" ? "edge-voices" : undefined}
-                    className="field mt-1 w-full max-w-md"
-                  />
+                  {field === "voice" && info.id === "edge" ? (
+                    <EdgeVoicePicker value={f[field]} onChange={(v) => setField(slot, field, v)} />
+                  ) : (
+                    <input
+                      id={`${slot}-${field}`}
+                      type="text"
+                      autoComplete="off"
+                      value={f[field]}
+                      onChange={(e) => setField(slot, field, e.target.value)}
+                      className="field mt-1 w-full max-w-md"
+                    />
+                  )}
                 </div>
               ))}
-              {info.id === "edge" && (
-                <datalist id="edge-voices">
-                  {EDGE_VOICES.map((v) => (
-                    <option key={v} value={v} />
-                  ))}
-                </datalist>
-              )}
               <div className="flex flex-wrap gap-3">
                 {info.needsKey && (
                   <>
