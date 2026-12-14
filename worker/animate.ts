@@ -115,7 +115,7 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 export type AnimGeo = { W: number; H: number; long: boolean };
 export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump", "no"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; photoFg?: string | null; clip?: string | null; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; photoFg?: string | null; clip?: string | null; confetti?: boolean; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -266,7 +266,25 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     await write(bgS, Buffer.from(L.back.buffer));
     await write(pxS, Buffer.from(L.pix));
     await write(frS, L.front ? Buffer.from(L.front.buffer) : emptyFr);
-    await write(fxS, emptyBg);
+    if (act.confetti) {
+      // a burst of confetti that falls and sways, drawn in the effects layer (chunky squares, like the cartoon references)
+      const fb = Buffer.alloc(gw * gh * 4);
+      const PAL = [[255, 80, 90], [255, 209, 60], [70, 200, 255], [120, 230, 120], [255, 130, 220], [255, 150, 50]];
+      for (let k = 0; k < 46; k++) {
+        const r1 = Math.abs(Math.sin((k + 1) * 12.9898 + i * 7.1)), r2 = Math.abs(Math.sin((k + 1) * 78.233 + i * 3.3)), r3 = Math.abs(Math.sin((k + 1) * 37.719 + i));
+        const born = 0.1 + r3 * 0.9, age = t - born;
+        if (age < 0 || age > 2.4) continue;
+        const x = Math.round(r1 * (gw - 1) + Math.sin(age * 4 + k) * 1.2);
+        const y = Math.round(-2 + age * (gh * (0.3 + r2 * 0.35)));
+        if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
+        const c = PAL[k % PAL.length];
+        for (const [dx, dy] of k % 3 === 0 ? [[0, 0], [1, 0]] : [[0, 0]]) {
+          const xx = x + dx; if (xx >= gw) continue;
+          const o = (y * gw + xx) * 4; fb[o] = c[0]; fb[o + 1] = c[1]; fb[o + 2] = c[2]; fb[o + 3] = 255;
+        }
+      }
+      await write(fxS, fb);
+    } else await write(fxS, emptyBg);
   }
   await Promise.all([bgS, pxS, frS, fxS].map((x) => new Promise((r) => x.end(r))));
 
