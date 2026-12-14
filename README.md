@@ -320,3 +320,6 @@ If a Hugging Face token is saved (as a Drawing AI, main or backup), the worker s
 
 ## Update 41 — Confetti
 Confetti falls on the hook scene, on excited or laughing scenes, and on scenes with a tada, applause or success sound.
+
+## Update 42 — Flash cuts
+Drawn videos get a quick white flash at every cut after the first scene.

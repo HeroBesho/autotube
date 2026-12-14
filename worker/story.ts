@@ -936,6 +936,7 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   let cur = built.out;
   const tail: string[] = [];
   if (o.transition === "fade") tail.push(`fade=t=in:st=0:d=0.15`, `fade=t=out:st=${(sec - 0.15).toFixed(2)}:d=0.15`);
+  else if (o.pictures === "drawn" && i > 0) tail.push("fade=t=in:st=0:d=0.14:color=white"); // a quick white flash on every cut, like the animated references
   if (o.captions !== "none") {
     const ass = join(dir, `cap${i}.ass`);
     await writeFile(ass, sceneAss(scene.narration, p.voiceSec, o, g, false, { top: null, left: g.capMarginH, right: g.capMarginH }));
