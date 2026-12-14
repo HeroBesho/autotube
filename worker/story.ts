@@ -24,7 +24,7 @@ import {
 } from "./providers";
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
-import { makeOutroSticker, makeSticker, type Sticker } from "./sticker";
+import { cutForeground, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
 import { TONES, languageFor } from "../src/lib/languages";
@@ -921,7 +921,8 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
   // mouth follows the voice, eyes blink (only when the character has those faces)
   const faceTrack = rig ? await buildFaceTrack(rig.faceHeads, scene.emote, p.voice, sec, i + 1, dir, `s${i}`, rig.head).catch(() => null) : null;
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null, mark: scene.mark ?? null });
+  const photoFg = o.pictures === "drawn" && p.picture ? await cutForeground(p.picture, dir, `bgfg${i}`).catch(() => null) : null; // depth layers
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, photoFg, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null, mark: scene.mark ?? null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) {

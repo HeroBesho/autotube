@@ -115,7 +115,7 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 export type AnimGeo = { W: number; H: number; long: boolean };
 export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump", "no"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; photoFg?: string | null; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -307,6 +307,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     return out;
   };
   const N = Math.max(2, Math.ceil(sec * 30) + 1);
+  const fgIn = Boolean(act.photo && act.photoFg);
   const zoomOut = i % 2 === 1 || act.loopSlide != null, driftDir = i % 3 === 0 ? 1 : -1;
   const chain = (b: number, px: number, fr: number, f: number, m: number, base: string) => {
     const L = `a${i}`;
@@ -316,7 +317,23 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
           [
             `[${m + (rig ? limbs.length + 2 : 1)}:v]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgb24,` +
               `zoompan=z='${zoomOut ? "1.11-0.11" : "1+0.11"}*(on/${N})*(on/${N})*(3-2*on/${N})':x='iw/2-iw/zoom/2+${driftDir}*(on/${N}-0.5)*iw*0.035':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30,` +
-              `eq=brightness=-0.04:saturation=1.05,format=rgba[${L}bg]`,
+              `eq=brightness=-0.04:saturation=1.05,format=rgba[${L}${fgIn ? "bgf" : "bg"}]`,
+            ...(fgIn
+              ? (() => {
+                  // depth: what stands in front moves faster than what is far behind it (the two layers use the same easing, the front one a bigger zoom and a drift the other way)
+                  const fi = m + (rig ? limbs.length + 2 : 1) + 1;
+                  const ez = `(on/${N})*(on/${N})*(3-2*on/${N})`;
+                  const zf = `${zoomOut ? "1.2-0.2" : "1+0.2"}*${ez}`;
+                  const zp = (fmt: string) => `trim=end_frame=1,setpts=PTS-STARTPTS,scale=${g.W * 2}:${g.H * 2},format=${fmt},zoompan=z='${zf}':x='iw/2-iw/zoom/2-${driftDir}*(on/${N}-0.5)*iw*0.05':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30`;
+                  return [
+                    `[${fi}:v]format=rgba,split[${L}f1][${L}f2]`,
+                    `[${L}f1]${zp("rgb24")},format=rgba[${L}fc]`,
+                    `[${L}f2]alphaextract,${zp("gray")},format=gray[${L}fa]`,
+                    `[${L}fc][${L}fa]alphamerge[${L}fg]`,
+                    `[${L}bgf][${L}fg]overlay=0:0:eval=frame:shortest=0[${L}bg]`,
+                  ];
+                })()
+              : []),
           ]
         : [
             `[${b}:v]fps=30,scale=${g.W}:${g.H}:flags=${smooth ? "bilinear" : "neighbor"},format=rgba[${L}b]`,
@@ -325,7 +342,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
           ]),
       ...(stk
         ? (() => {
-            const si = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0);
+            const si = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0) + (fgIn ? 1 : 0);
             const t0 = 0.3;
             const pr = `min(1,max(0,(t-${t0})/0.5))`;
             // four ways to arrive and move, so the scenes do not all look alike: pop, slide in and bounce, drop from above, pulse
@@ -362,7 +379,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       `[${L}${stk ? "bg2" : "bg"}][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}${markFile ? "o0" : "o"}]`,
       ...(markFile
         ? (() => {
-            const xi = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0) + (stk ? 1 : 0);
+            const xi = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0) + (fgIn ? 1 : 0) + (stk ? 1 : 0);
             const t0 = act.mark === "x" ? 0.3 : 0.9;
             const pr = `min(1,max(0,(t-${t0})/0.45))`;
             const pop = `(1+2.70158*pow(${pr}-1,3)+1.70158*pow(${pr}-1,2))`;
@@ -388,7 +405,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       { path: bgPath, w: smooth ? vw : gw, h: smooth ? vh : gh }, { path: pxPath, w: gw, h: gh },
       { path: frPath, w: hasFront ? vw : 16, h: hasFront ? vh : 16 }, { path: fxPath, w: gw, h: gh },
     ],
-    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), act.faceTrack ? { concat: act.faceTrack } : rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : []), ...(stk ? [stk.file] : []), ...(markFile ? [markFile] : [])], fps, chain,
+    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), act.faceTrack ? { concat: act.faceTrack } : rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : []), ...(fgIn ? [act.photoFg as string] : []), ...(stk ? [stk.file] : []), ...(markFile ? [markFile] : [])], fps, chain,
   };
 }
 

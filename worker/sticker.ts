@@ -142,3 +142,23 @@ export async function makeOutroSticker(dir: string, tag: string): Promise<Sticke
     return null;
   }
 }
+
+// Splits a full painted scene into "what stands in front" and the rest, so the two can move at different speeds (depth parallax).
+// Returns the path of a PNG with the front part opaque (same size as the picture), or null when there is no useful split.
+export async function cutForeground(src: string, dir: string, tag: string): Promise<string | null> {
+  if (rembgOff) return null;
+  try {
+    const im = await readRgba(src);
+    const out = join(dir, `${tag}.fg.png`);
+    await run("rembg", ["i", "-m", process.env.REMBG_MODEL || "isnet-general-use", src, out], { timeout: 180000, maxBuffer: 1 << 24 });
+    const r = await readRgba(out);
+    if (r.w !== im.w || r.h !== im.h) return null;
+    let on = 0;
+    for (let p = 3; p < r.px.length; p += 4) if (r.px[p] > 128) on++;
+    const cover = on / (r.w * r.h);
+    return cover > 0.04 && cover < 0.7 ? out : null; // nothing found, or almost everything: no depth to show
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") rembgOff = true;
+    return null;
+  }
+}

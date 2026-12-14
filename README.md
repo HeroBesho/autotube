@@ -311,3 +311,6 @@ Run `supabase/update-21-review-status.sql` (adds the `review` status; the migrat
 ## Update 38: pick the Edge voice by listening
 
 On the API keys tab, the free Edge voice is no longer a typed name. Choose a language, filter male or female, press **Play** on any voice to hear a short sample (in that voice's own language), and press **Choose** on the one you like. It lists every free Edge voice, and works for the backup voice too.
+
+## Update 39 — Depth parallax
+Every drawn backdrop is split by the cutting AI (rembg) into "what stands in front" and the rest. The two layers move at different speeds (front zooms and drifts more), so each scene gets real camera depth. If rembg is missing or finds nothing, the old single-layer camera move is used.
