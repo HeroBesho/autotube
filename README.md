@@ -323,3 +323,6 @@ Confetti falls on the hook scene, on excited or laughing scenes, and on scenes w
 
 ## Update 42 — Flash cuts
 Drawn videos get a quick white flash at every cut after the first scene.
+
+## Update 43 — Film-director brief
+The script writer now follows the "animated film director" brief: one emotional goal per scene, no repeated emote or action back to back, curiosity gaps, a strong sound on the reveal, a quiet beat between fast ones, and an ending that connects to the hook with a new line.
