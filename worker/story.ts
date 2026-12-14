@@ -24,6 +24,7 @@ import {
 } from "./providers";
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
+import { animatePicture } from "./i2v";
 import { cutForeground, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
@@ -686,7 +687,7 @@ function wrapText(text: string, max: number): string {
 }
 
 // ------------------------------------------------------------------ one scene
-export type Prepared = { sticker?: Sticker | null; scene: Scene; voice: string; voiceSec: number; picture: string | null; still?: boolean; emotePath: string };
+export type Prepared = { clip?: string | null; sticker?: Sticker | null; scene: Scene; voice: string; voiceSec: number; picture: string | null; still?: boolean; emotePath: string };
 export type Look = { dark: boolean; bgPath: string | null };
 
 // ------------------------------------------------------------------ graphics drawn by code (facts, numbers, lists)
@@ -921,12 +922,13 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   const slideIn = Boolean(o.moveCharacter && (!prev || prev.scene.side !== scene.side));
   // mouth follows the voice, eyes blink (only when the character has those faces)
   const faceTrack = rig ? await buildFaceTrack(rig.faceHeads, scene.emote, p.voice, sec, i + 1, dir, `s${i}`, rig.head).catch(() => null) : null;
-  const photoFg = o.pictures === "drawn" && p.picture ? await cutForeground(p.picture, dir, `bgfg${i}`).catch(() => null) : null; // depth layers
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, photoFg, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null, mark: scene.mark ?? null });
+  const photoFg = o.pictures === "drawn" && p.picture && !p.clip ? await cutForeground(p.picture, dir, `bgfg${i}`).catch(() => null) : null; // depth layers
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, photoFg: p.clip ? null : photoFg, clip: p.clip ?? null, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null, mark: scene.mark ?? null });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) {
-    if (typeof img === "string") inputs.push("-loop", "1", "-framerate", "30", "-t", sec.toFixed(2), "-i", img);
+    if (typeof img === "object" && "loopVideo" in img) inputs.push("-stream_loop", "-1", "-t", sec.toFixed(2), "-i", img.loopVideo);
+    else if (typeof img === "string") inputs.push("-loop", "1", "-framerate", "30", "-t", sec.toFixed(2), "-i", img);
     else inputs.push("-f", "concat", "-safe", "0", "-t", sec.toFixed(2), "-i", img.concat);
   }
   const built = a.chain(0, 1, 2, 3, 4, `m${i}`);
@@ -1244,6 +1246,18 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const prepared: Prepared[] = [];
       for (let i = 0; i < scenes.length; i++) {
         prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], sticker: stickers.get(i) ?? null, still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
+      }
+      // the free picture-to-video AI: only for the hook and one key scene, because free GPU time is small (needs a Hugging Face token)
+      if (o.pictures === "drawn" && cfg.hfToken && !wide && scenes.length > 3) {
+        for (const i of [0, Math.floor(scenes.length / 2)]) {
+          const pic = prepared[i]?.picture;
+          if (!pic) continue;
+          const v = await animatePicture(pic, `${scenes[i].prompt || scenes[i].subject || "cartoon scene"}, gentle natural motion, cartoon animation`, cfg.hfToken, dir, `i2v${i}`, Math.min(4, voices[i].sec)).catch(() => null);
+          if (v) {
+            prepared[i].clip = v.file;
+            (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "motion", source: "AI video", provider: v.space, note: "this picture was animated by a free picture-to-video AI" });
+          }
+        }
       }
       const look = await prepareLook(db, video, o, g, dir);
       const rendered: { file: string; sec: number }[] = [];

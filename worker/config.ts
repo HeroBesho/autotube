@@ -26,6 +26,7 @@ export type Resolved = {
   video: VideoCfg;
   voices: VoiceCfg[]; // main voice, then its backup
   videos: VideoCfg[]; // main visuals, then their backup
+  hfToken?: string; // a Hugging Face token (from a Hugging Face Drawing AI): also used for the free picture-to-video AI
   art?: ArtCfg; // the Drawing AI: paints the pictures of "drawn" videos
   arts?: ArtCfg[]; // the main Drawing AI first, then its backup: the next one paints when one is used up
   youtube?: string;
@@ -140,5 +141,6 @@ export async function loadConfig(db: Db, userId: string, channelId?: string | nu
   const arts = [art, artBackup].filter((a): a is ArtCfg => Boolean(a));
   if (!art && artBackup) art = artBackup;
 
-  return { script, voice, video, voices, videos, art, arts, youtube: raw.youtube, google };
+  const hf = [ac, ac?.backup].find((c) => c?.kind === "huggingface" && c.key);
+  return { script, voice, video, voices, videos, art, arts, hfToken: process.env.HF_TOKEN || hf?.key, youtube: raw.youtube, google };
 }

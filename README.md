@@ -314,3 +314,6 @@ On the API keys tab, the free Edge voice is no longer a typed name. Choose a lan
 
 ## Update 39 — Depth parallax
 Every drawn backdrop is split by the cutting AI (rembg) into "what stands in front" and the rest. The two layers move at different speeds (front zooms and drifts more), so each scene gets real camera depth. If rembg is missing or finds nothing, the old single-layer camera move is used.
+
+## Update 40 — Free picture-to-video AI
+If a Hugging Face token is saved (as a Drawing AI, main or backup), the worker sends the hook scene and one middle scene of each drawn Short to a free video model on a public Hugging Face Space (default Lightricks LTX-Video; change with the `HF_VIDEO_SPACES` env, comma-separated). The Space describes its own inputs, so the call adapts to it. The clip replaces the backdrop camera move for that scene. Free GPU time is small: when it is used up, busy or the Space changed, the scene keeps the normal depth animation. The Details page shows "AI video" for the scenes that got one.

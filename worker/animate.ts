@@ -115,7 +115,7 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 export type AnimGeo = { W: number; H: number; long: boolean };
 export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump", "no"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; photoFg?: string | null; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; photoFg?: string | null; clip?: string | null; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -128,7 +128,7 @@ const norm180 = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
 
 // Writes the raw frames and returns the pieces renderScene needs.
 export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0: PixelArt, emotion: string, side: "left" | "right" | "center", slideIn0: boolean, modelPath: string, sec: number, act: AnimAct = { action: "none" }): Promise<{
-  raws: { path: string; w: number; h: number }[]; images: (string | { concat: string })[]; fps: number; chain: (b: number, p: number, fr: number, f: number, m: number, base: string) => { filters: string[]; out: string };
+  raws: { path: string; w: number; h: number }[]; images: (string | { concat: string } | { loopVideo: string })[]; fps: number; chain: (b: number, p: number, fr: number, f: number, m: number, base: string) => { filters: string[]; out: string };
 }> {
   // The thing the line is about (drawn on its own, background removed): it pops in, floats, and the character points at it.
   const portrait = g.H > g.W;
@@ -307,12 +307,15 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
     return out;
   };
   const N = Math.max(2, Math.ceil(sec * 30) + 1);
-  const fgIn = Boolean(act.photo && act.photoFg);
+  const clipIn = Boolean(act.photo && act.clip);
+  const fgIn = Boolean(act.photo && act.photoFg && !clipIn);
   const zoomOut = i % 2 === 1 || act.loopSlide != null, driftDir = i % 3 === 0 ? 1 : -1;
   const chain = (b: number, px: number, fr: number, f: number, m: number, base: string) => {
     const L = `a${i}`;
     const filters = [
-      ...(act.photo
+      ...(clipIn
+        ? [`[${m + (rig ? limbs.length + 2 : 1)}:v]fps=30,setpts=PTS-STARTPTS,scale=${g.W}:${g.H}:force_original_aspect_ratio=increase,crop=${g.W}:${g.H},format=rgba[${L}bg]`]
+        : act.photo
         ? // a picture behind the character: one slow, eased camera move (zoom + drift) made from a double-size copy so it never jitters
           [
             `[${m + (rig ? limbs.length + 2 : 1)}:v]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgb24,` +
@@ -405,7 +408,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       { path: bgPath, w: smooth ? vw : gw, h: smooth ? vh : gh }, { path: pxPath, w: gw, h: gh },
       { path: frPath, w: hasFront ? vw : 16, h: hasFront ? vh : 16 }, { path: fxPath, w: gw, h: gh },
     ],
-    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), act.faceTrack ? { concat: act.faceTrack } : rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [act.photo] : []), ...(fgIn ? [act.photoFg as string] : []), ...(stk ? [stk.file] : []), ...(markFile ? [markFile] : [])], fps, chain,
+    images: [...(rig ? [rig.body, ...limbs.map((l) => l.file), act.faceTrack ? { concat: act.faceTrack } : rig.faceHeads?.[emotion] ?? rig.head] : [modelPath]), ...(act.photo ? [clipIn ? { loopVideo: act.clip as string } : act.photo] : []), ...(fgIn ? [act.photoFg as string] : []), ...(stk ? [stk.file] : []), ...(markFile ? [markFile] : [])], fps, chain,
   };
 }
 
