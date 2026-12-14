@@ -58,9 +58,9 @@ type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "sha
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
 type PicLog = { role: string; source: string; provider?: string; url?: string; note?: string };
-type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" | "circle" | "arrow" };
+type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" | "circle" | "arrow"; camera?: "push" | "pull" | "pan" | "punch"; trans?: "cut" | "flash" | "whip" };
 type EmoteInfo = { name: string; description: string };
-type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; look?: string; scenes: Scene[] };
+type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; look?: string; sources?: string[]; scenes: Scene[] };
 
 const isSavedStory = (p: unknown): p is StoryPlan => {
   const o = p as StoryPlan | null;
@@ -144,7 +144,11 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   const act = act0 === "none" && subjectText && motion ? MOTION_ACTION[motion] ?? "none" : act0;
   const markRaw = String((raw as { mark?: unknown })?.mark ?? "").toLowerCase();
   const mark = act === "no" || markRaw === "x" ? ("x" as const) : markRaw === "circle" || markRaw === "arrow" ? (markRaw as "circle" | "arrow") : undefined;
-  return { narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx: sfx === "none" && mark === "x" ? "error" : sfx, mark, graphic, art, action: mark === "x" && act === "none" ? "no" : act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
+  const camRaw = String((raw as { camera?: unknown })?.camera ?? "").toLowerCase();
+  const camera = camRaw === "push" || camRaw === "pull" || camRaw === "pan" || camRaw === "punch" ? (camRaw as "push" | "pull" | "pan" | "punch") : undefined;
+  const trRaw = String((raw as { transition?: unknown })?.transition ?? "").toLowerCase();
+  const trans = trRaw === "cut" || trRaw === "flash" || trRaw === "whip" ? (trRaw as "cut" | "flash" | "whip") : undefined;
+  return { camera, trans, narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx: sfx === "none" && mark === "x" ? "error" : sfx, mark, graphic, art, action: mark === "x" && act === "none" ? "no" : act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
 }
 
 // How the thing in the picture moves, and what the character does with it. Calm and smooth, never every scene.
@@ -182,7 +186,7 @@ const animHelp = () =>
 
 const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump"|"no", "mark": "x"|"circle"|"arrow"|"none" (x = a big red X, only on the line that says something is wrong, false or a myth, together with action no; circle = a red circle drawn around the subject and arrow = a red arrow pointing at it, for the line that tells the viewer to look at a detail), "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump"|"no", "camera": "push"|"pull"|"pan"|"punch" (push = slow zoom in, pull = slow zoom out for a big or dramatic moment, pan = sideways drift to reveal, punch = a fast zoom-in for a shock or reveal), "transition": "cut"|"flash"|"whip" (how this scene is entered: cut = hard cut for fast facts, flash = a white flash for a reveal, whip = a fast whip-pan blur for energy or a change of place), "mark": "x"|"circle"|"arrow"|"none" (x = a big red X, only on the line that says something is wrong, false or a myth, together with action no; circle = a red circle drawn around the subject and arrow = a red arrow pointing at it, for the line that tells the viewer to look at a detail), "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
   (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
@@ -222,6 +226,7 @@ const DRAWN_STORY =
   " EVERY BACKDROP \"prompt\" IS A COMPLETE, RICH CARTOON SCENE in the video's look, like a frame from an animated series: the place, the props, the mood and a few small fun details that match the line (for example a stage with curtains, a busy street with shops, a lab with bubbling jars), with an open floor area in the lower middle for the presenter and no people in it. Scenes are short (about 3 seconds), so make every picture clear at a glance. THE PICTURES TELL THE STORY AS A MINI MOVIE: each \"subject\" shows exactly what the narrator says at that moment, with the real details named, and when the story changes the picture changes with it. " +
   "Example for 'Can the Great Wall be seen from space?': scene 1 subject 'planet Earth seen from space with a long glowing stone wall winding across it' (the claim); the scene that says it is false has subject 'planet Earth seen from space with NO wall, only clouds and oceans' (the truth), plus action no and mark x. " +
   "When a line says something is wrong, false, a myth or a mistake, give that scene \"action\": \"no\" (the character shakes his head and waves both hands) and \"mark\": \"x\" (a big red X pops up with an error sound), and the subject shows the true version. " +
+  "CAMERA AND CUTS: choose a camera for every scene (punch on a shock or reveal, pull for a big dramatic moment, pan to reveal, push otherwise; do not use the same camera twice in a row) and a transition (cut for fast facts, flash for a reveal, whip when the place or topic changes); do not use more than 2 whips in a video. " +
   "Never use a vague subject such as 'a question mark', 'a dotted line' or 'an icon'; always name the real object.";
 
 export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
@@ -263,14 +268,14 @@ export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOption
     const out = await chatJson<{ title?: string; description?: string; tags?: string[]; category?: string; musicTrack?: string; look?: string; scenes?: Partial<Scene>[] }>(
       script,
       `You write a ${shortSec}-second vertical YouTube Short told by a cartoon character. Reply with JSON only: ` +
-        `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "look": "cute"|"street"|"space"|"history"|"tech"|"nature"|"science"|"mystery" (the ONE picture style for the whole video, pick the one that fits the subject: cute = animals, kids, food, friendly topics; street = people, society, money, everyday stories; space = space and the universe; history = the past; tech = technology, games, AI, internet; nature = animals in the wild, planet, weather; science = body, brain, physics, chemistry; mystery = unexplained, dark, scary), "scenes": [${SCENE_SHAPE}]}. ` +
+        `{"title": string (max 80 chars, honest), "description": string (2-3 sentences), "tags": string[] (5-8), "category": string, ${music}, "sources": string[] (2 to 4 REAL, well-known sources that back the main facts, such as an organisation or a well-known article title like "NASA" or "Britannica: Great Wall of China"; only ones you are sure exist, no web addresses), "look": "cute"|"street"|"space"|"history"|"tech"|"nature"|"science"|"mystery" (the ONE picture style for the whole video, pick the one that fits the subject: cute = animals, kids, food, friendly topics; street = people, society, money, everyday stories; space = space and the universe; history = the past; tech = technology, games, AI, internet; nature = animals in the wild, planet, weather; science = body, brain, physics, chemistry; mystery = unexplained, dark, scary), "scenes": [${SCENE_SHAPE}]}. ` +
         `Exactly ${sceneCount} scenes, about ${words} words of narration in total, each scene one or two short sentences (max 22 words). ` +
         `${CRAFT}${LOOP_RULE} Never ask to subscribe or like (a short line for that is added automatically after the hook). ${rules} ${lang}`,
       idea
     );
     const scenes = (out.scenes ?? []).map((s, i) => normScene(s, emoteNames, i)).filter((s): s is Scene => Boolean(s)).slice(0, sceneCount + 3);
     if (!out.title || scenes.length < 3) throw new ProviderError("The writer did not return a usable story.");
-    return { kind: "story", title: clean(out.title, 100), description: clean(out.description ?? "", 1500), tags: (out.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 8), category: clean(out.category ?? allowed[0], 60), musicTrack: String(out.musicTrack ?? "none"), look: typeof out.look === "string" && out.look in LOOKS ? out.look : undefined, scenes };
+    return { kind: "story", title: clean(out.title, 100), description: clean(out.description ?? "", 1500), tags: (out.tags ?? []).map((t) => clean(String(t), 30)).filter(Boolean).slice(0, 8), category: clean(out.category ?? allowed[0], 60), musicTrack: String(out.musicTrack ?? "none"), look: typeof out.look === "string" && out.look in LOOKS ? out.look : undefined, sources: Array.isArray((out as { sources?: unknown }).sources) ? ((out as { sources?: unknown[] }).sources ?? []).map((x) => clean(String(x), 90)).filter(Boolean).slice(0, 4) : undefined, scenes };
   }
 
   // Long video: an outline first, then each chapter on its own, so a free writer never has to write 1,200 words at once.
@@ -659,8 +664,11 @@ function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark:
       const t0 = assTime(starts[idx]);
       const t1 = assTime(Math.min(end, pageEnd));
       // layer 0: only the spoken word gets a visible yellow box (its letters are hidden); layer 1: the real white letters
-      const boxBody = page.map((w, k) => (k === j ? `{\\3c${boxCol}\\3a&H00&\\1a&HFF&\\bord16\\shad0}${w}{\\3a&HFF&\\bord0}` : w)).join(" ");
-      const textBody = page.join(" ");
+      // the spoken word pops in; a key word (a number, a CAPITAL word or a long word) pops bigger and turns orange-red
+      const kw = /\d/.test(page[j]) || (page[j].length > 2 && page[j] === page[j].toUpperCase() && /[A-Z]/.test(page[j])) || page[j].replace(/[^\p{L}]/gu, "").length >= 9;
+      const pop = kw ? `{\\fscx135\\fscy135\\t(0,170,\\fscx100\\fscy100)}` : `{\\fscx114\\fscy114\\t(0,110,\\fscx100\\fscy100)}`;
+      const boxBody = page.map((w, k) => (k === j ? `${pop}{\\3c${boxCol}\\3a&H00&\\1a&HFF&\\bord16\\shad0}${w}{\\3a&HFF&\\bord0\\fscx100\\fscy100}` : w)).join(" ");
+      const textBody = page.map((w, k) => (k === j ? `${pop}${kw ? "{\\1c&H2A3CFF&}" : ""}${w}{\\1c${assColor(base)}\\fscx100\\fscy100}` : w)).join(" ");
       const enter = j === 0 ? `{\\fad(60,0)\\fscx86\\fscy86\\t(0,120,\\fscx100\\fscy100)}` : "";
       lines.push(`Dialogue: 0,${t0},${t1},Box,,0,0,0,,${enter}${boxBody}`);
       lines.push(`Dialogue: 1,${t0},${t1},Cap,,0,0,0,,${enter}${textBody}`);
@@ -926,7 +934,7 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   // mouth follows the voice, eyes blink (only when the character has those faces)
   const faceTrack = rig ? await buildFaceTrack(rig.faceHeads, scene.emote, p.voice, sec, i + 1, dir, `s${i}`, rig.head).catch(() => null) : null;
   const photoFg = o.pictures === "drawn" && p.picture && !p.clip ? await cutForeground(p.picture, dir, `bgfg${i}`).catch(() => null) : null; // depth layers
-  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, photoFg: p.clip ? null : photoFg, clip: p.clip ?? null, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null, mark: scene.mark ?? null, confetti: i === 0 || scene.emote === "excited" || scene.emote === "laughing" || scene.sfx === "tada" || scene.sfx === "applause" || scene.sfx === "success" });
+  const a = await prepareAnimScene(i, dir, { W: g.W, H: g.H, long }, art, scene.emote, side, slideIn, modelPath, sec, { action: scene.action && scene.action !== "none" ? scene.action : i === 0 ? "enter" : "none", point: scene.point, rig, photo: o.pictures === "drawn" ? p.picture : scene.visual === "photo" ? p.picture : null, sticker: p.sticker ?? null, photoFg: p.clip ? null : photoFg, clip: p.clip ?? null, faceTrack, motion: scene.motion ?? null, loopSlide: scene.loopSlide ?? null, mark: scene.mark ?? null, camera: scene.camera ?? null, confetti: i === 0 || scene.emote === "excited" || scene.emote === "laughing" || scene.sfx === "tada" || scene.sfx === "applause" || scene.sfx === "success" });
   const inputs: string[] = [];
   for (const r of a.raws) inputs.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${r.w}x${r.h}`, "-framerate", String(a.fps), "-i", r.path);
   for (const img of a.images) {
@@ -939,7 +947,11 @@ export async function renderAnimScene(i: number, p: Prepared, prev: Prepared | n
   let cur = built.out;
   const tail: string[] = [];
   if (o.transition === "fade") tail.push(`fade=t=in:st=0:d=0.15`, `fade=t=out:st=${(sec - 0.15).toFixed(2)}:d=0.15`);
-  else if (o.pictures === "drawn" && i > 0) tail.push("fade=t=in:st=0:d=0.14:color=white"); // a quick white flash on every cut, like the animated references
+  else if (o.pictures === "drawn" && i > 0 && scene.trans !== "cut") {
+    // the writer chooses how the scene is entered: a white flash (default), a whip-pan blur streak, or a plain hard cut
+    if (scene.trans === "whip") tail.push("avgblur=sizeX=70:sizeY=1:enable='lt(t,0.17)'");
+    else tail.push("fade=t=in:st=0:d=0.14:color=white");
+  }
   if (o.captions !== "none") {
     const ass = join(dir, `cap${i}.ass`);
     await writeFile(ass, sceneAss(scene.narration, p.voiceSec, o, g, false, { top: null, left: g.capMarginH, right: g.capMarginH }));
@@ -1421,7 +1433,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           madeAt: new Date().toISOString(),
           pictures: o.pictures, format: o.format, language: lang.code,
           voice: lv ? (lv.kind === "edge" ? `Microsoft Edge voice ${lv.voice}` : lv.kind === "elevenlabs" ? "ElevenLabs voice" : `OpenAI-style voice ${lv.voice}`) : "unknown",
-          music: musicUsed, musicVolume: o.musicVolume, look: plan.look ?? null,
+          music: musicUsed, musicVolume: o.musicVolume, look: plan.look ?? null, sources: plan.sources ?? [],
           title: plan.title, description: plan.description, tags: plan.tags, category: plan.category,
           credits: [...new Set(photoCredits)],
           scenes: scenes.map((s, i) => ({
@@ -1457,7 +1469,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     await setStatus(db, video.id, "uploading");
     const token = await youtubeAccessToken(cfg.youtube, cfg.google);
     const footer = clean(prefs.footer ?? "", 500);
-    const description = `${clean(plan.description, 4000)}${footer ? `\n\n${footer}` : ""}${photoCredits.length ? `\n\nPhoto credits:\n${[...new Set(photoCredits)].slice(0, 8).join("\n")}` : ""}\n\nThis video was made with AI.${o.format === "short" ? "\n\n#Shorts" : ""}`;
+    const description = `${clean(plan.description, 4000)}${footer ? `\n\n${footer}` : ""}${plan.sources?.length ? `\n\nSources:\n${plan.sources.map((x) => `- ${x}`).join("\n")}` : ""}${photoCredits.length ? `\n\nPhoto credits:\n${[...new Set(photoCredits)].slice(0, 8).join("\n")}` : ""}\n\nThis video was made with AI.${o.format === "short" ? "\n\n#Shorts" : ""}`;
     const ytId = await youtubeUpload(token, outPath, {
       title: clean(plan.title, 100),
       description,

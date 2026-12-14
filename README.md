@@ -326,3 +326,9 @@ Drawn videos get a quick white flash at every cut after the first scene.
 
 ## Update 43 — Film-director brief
 The script writer now follows the "animated film director" brief: one emotional goal per scene, no repeated emote or action back to back, curiosity gaps, a strong sound on the reveal, a quiet beat between fast ones, and an ending that connects to the hook with a new line.
+
+## Update 44 — Director tools
+- Camera per scene (push, pull, pan, punch) chosen by the writer; the depth layers follow it.
+- Transition per scene (cut, flash, whip-pan blur).
+- Caption words pop in as they are spoken; numbers, CAPITAL and long words pop bigger and turn red.
+- The writer lists 2-4 real sources; they go in the YouTube description ("Sources:") and the Details page data.

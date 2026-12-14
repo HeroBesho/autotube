@@ -115,7 +115,7 @@ async function imageSize(path: string): Promise<{ w: number; h: number }> {
 export type AnimGeo = { W: number; H: number; long: boolean };
 export const ACTIONS = ["none", "enter", "wave", "point", "present", "kick", "throw", "hold", "pet", "jump", "no"] as const;
 export type Action = (typeof ACTIONS)[number];
-export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; photoFg?: string | null; clip?: string | null; confetti?: boolean; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
+export type AnimAct = { action: Action; point?: { x: number; y: number }; rig?: Rig | null; photo?: string | null; sticker?: { file: string; w: number; h: number } | null; faceTrack?: string | null; motion?: Motion | null; loopSlide?: number | null; photoFg?: string | null; clip?: string | null; camera?: "push" | "pull" | "pan" | "punch" | null; confetti?: boolean; mark?: "x" | "circle" | "arrow" | null }; // loopSlide: this is the last scene of a looping Short: the character leaves the way he comes in, so the end matches the start // photo: a real photo behind the character instead of the drawn scene
 
 // How the head turns for each feeling (degrees, clockwise), around the neck.
 const HEAD: Record<string, string> = {
@@ -326,6 +326,13 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   };
   const N = Math.max(2, Math.ceil(sec * 30) + 1);
   const clipIn = Boolean(act.photo && act.clip);
+  // the camera the director chose for this scene: a slow push in, a pull out, a sideways pan, or a fast punch-in for a reveal (otherwise it alternates)
+  const camEz = `(on/${Math.max(2, Math.ceil(sec * 30) + 1)})*(on/${Math.max(2, Math.ceil(sec * 30) + 1)})*(3-2*on/${Math.max(2, Math.ceil(sec * 30) + 1)})`;
+  const camN = Math.max(2, Math.ceil(sec * 30) + 1);
+  const cam = act.camera ?? null;
+  const zoomOutDefault = i % 2 === 1 || act.loopSlide != null;
+  const zBg = cam === "punch" ? `1+0.2*(1-pow(1-min(1,on/14),3))+0.03*on/${camN}` : cam === "pull" ? `1.14-0.14*${camEz}` : cam === "push" ? `1+0.14*${camEz}` : cam === "pan" ? "1.1" : `${zoomOutDefault ? "1.11-0.11" : "1+0.11"}*${camEz}`;
+  const dAmp = cam === "pan" ? 0.11 : 0.035;
   const fgIn = Boolean(act.photo && act.photoFg && !clipIn);
   const zoomOut = i % 2 === 1 || act.loopSlide != null, driftDir = i % 3 === 0 ? 1 : -1;
   const chain = (b: number, px: number, fr: number, f: number, m: number, base: string) => {
@@ -337,15 +344,15 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
         ? // a picture behind the character: one slow, eased camera move (zoom + drift) made from a double-size copy so it never jitters
           [
             `[${m + (rig ? limbs.length + 2 : 1)}:v]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgb24,` +
-              `zoompan=z='${zoomOut ? "1.11-0.11" : "1+0.11"}*(on/${N})*(on/${N})*(3-2*on/${N})':x='iw/2-iw/zoom/2+${driftDir}*(on/${N}-0.5)*iw*0.035':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30,` +
+              `zoompan=z='${zBg}':x='iw/2-iw/zoom/2+${driftDir}*(on/${N}-0.5)*iw*${dAmp}':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30,` +
               `eq=brightness=-0.04:saturation=1.05,format=rgba[${L}${fgIn ? "bgf" : "bg"}]`,
             ...(fgIn
               ? (() => {
                   // depth: what stands in front moves faster than what is far behind it (the two layers use the same easing, the front one a bigger zoom and a drift the other way)
                   const fi = m + (rig ? limbs.length + 2 : 1) + 1;
                   const ez = `(on/${N})*(on/${N})*(3-2*on/${N})`;
-                  const zf = `${zoomOut ? "1.2-0.2" : "1+0.2"}*${ez}`;
-                  const zp = (fmt: string) => `trim=end_frame=1,setpts=PTS-STARTPTS,scale=${g.W * 2}:${g.H * 2},format=${fmt},zoompan=z='${zf}':x='iw/2-iw/zoom/2-${driftDir}*(on/${N}-0.5)*iw*0.05':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30`;
+                  const zf = `1+(${zBg.replace(/on\//g, "on/")}-1)*1.8`;
+                  const zp = (fmt: string) => `trim=end_frame=1,setpts=PTS-STARTPTS,scale=${g.W * 2}:${g.H * 2},format=${fmt},zoompan=z='${zf}':x='iw/2-iw/zoom/2-${driftDir}*(on/${N}-0.5)*iw*${dAmp * 1.5}':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30`;
                   return [
                     `[${fi}:v]format=rgba,split[${L}f1][${L}f2]`,
                     `[${L}f1]${zp("rgb24")},format=rgba[${L}fc]`,
