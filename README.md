@@ -336,3 +336,7 @@ The script writer now follows the "animated film director" brief: one emotional 
 ## Update 45 — Fix: random like-and-subscribe scene, stronger motion
 - The like-and-subscribe scene now uses a sunburst backdrop drawn by code. Before, the Drawing AI was asked for a "gradient background" and invented random pictures (a motorcycle).
 - Stronger movement: bigger camera push/pull (18-20%), bigger float and pulse on the drawn object, and up to 4 scenes per video (not 2) get a real moving clip from the picture-to-video AI (never the subscribe scene).
+
+## Update 46 — Stronger real animation
+- Up to 8 scenes per video (hook first, then spread out) are sent to the free picture-to-video AI; when the free GPU time is used up the rest keep the normal animation. Each clip plays forward then backward so it loops smoothly.
+- Every scene has a gentle hand-held camera roll and drifting sparkles on top of the camera move.

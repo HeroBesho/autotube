@@ -3,6 +3,9 @@
 // Any failure (no free GPU time left, Space asleep or changed, timeout) just returns null and the scene keeps the normal animation.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+const sh = promisify(execFile);
 
 const DEFAULT_SPACES = ["Lightricks/LTX-Video-Distilled", "Lightricks/ltx-video-distilled", "multimodalart/wan2-1-fast"];
 export const i2vSpaces = (): string[] => (process.env.HF_VIDEO_SPACES ? process.env.HF_VIDEO_SPACES.split(",").map((s) => s.trim()).filter(Boolean) : DEFAULT_SPACES);
@@ -65,7 +68,14 @@ export async function animatePicture(pic: string, prompt: string, token: string,
         const file = join(dir, `${tag}.clip.mp4`);
         await writeFile(file, Buffer.from(await r.arrayBuffer()));
         done = true;
-        return { file, space };
+        // forward then backward, so the clip loops smoothly instead of jumping back to the start
+        const pp = join(dir, `${tag}.pp.mp4`);
+        try {
+          await sh("ffmpeg", ["-y", "-i", file, "-an", "-filter_complex", "[0:v]fps=30,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1[o]", "-map", "[o]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", pp], { maxBuffer: 1 << 26 });
+          return { file: pp, space };
+        } catch {
+          return { file, space };
+        }
       }
       if (!done) dead.add(space);
     } catch (e) {

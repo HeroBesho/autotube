@@ -1273,9 +1273,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       for (let i = 0; i < scenes.length; i++) {
         prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], sticker: stickers.get(i) ?? null, still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
       }
-      // the free picture-to-video AI: only for the hook and one key scene, because free GPU time is small (needs a Hugging Face token)
+      // the free picture-to-video AI: as many scenes as the free GPU time allows (hook first, then spread out); when the free time is used up the rest keep the normal animation (needs a Hugging Face token)
       if (o.pictures === "drawn" && cfg.hfToken && !wide && scenes.length > 3) {
-        for (const i of [...new Set([0, Math.floor(scenes.length * 0.3), Math.floor(scenes.length * 0.55), Math.floor(scenes.length * 0.8)])].slice(0, Number(process.env.HF_VIDEO_CLIPS) || 4)) {
+        for (const i of [...new Set([0, 3, 6, 9, 1, 4, 7, 2, 5, 8, 10, 11].filter((k) => k < scenes.length))].slice(0, Number(process.env.HF_VIDEO_CLIPS) || 8)) {
           const pic = prepared[i]?.picture;
           if (!pic || prepared[i]?.scene.outro) continue;
           const v = await animatePicture(pic, `${scenes[i].prompt || scenes[i].subject || "cartoon scene"}, gentle natural motion, cartoon animation`, cfg.hfToken, dir, `i2v${i}`, Math.min(4, voices[i].sec)).catch(() => null);

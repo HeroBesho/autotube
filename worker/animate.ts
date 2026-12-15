@@ -284,7 +284,19 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
         }
       }
       await write(fxS, fb);
-    } else await write(fxS, emptyBg);
+    } else {
+      // ambient life: a few soft sparkles drift upward in every scene
+      const fb = Buffer.alloc(gw * gh * 4);
+      for (let k = 0; k < 14; k++) {
+        const r1 = Math.abs(Math.sin((k + 1) * 91.7 + i * 5.3)), r2 = Math.abs(Math.sin((k + 1) * 43.1 + i * 2.1)), r3 = Math.abs(Math.sin((k + 1) * 17.9 + i));
+        const y = Math.round(gh * (1 - ((t * (0.05 + r2 * 0.07) + r3) % 1)));
+        const x = Math.round(r1 * (gw - 1) + Math.sin(t * 1.5 + k) * 1.5);
+        if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
+        const o = (y * gw + x) * 4; const tw = 0.5 + 0.5 * Math.sin(t * 4 + k * 2);
+        fb[o] = 255; fb[o + 1] = 244; fb[o + 2] = 200; fb[o + 3] = Math.round(130 + 110 * tw);
+      }
+      await write(fxS, fb);
+    }
   }
   await Promise.all([bgS, pxS, frS, fxS].map((x) => new Promise((r) => x.end(r))));
 
@@ -326,6 +338,8 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   };
   const N = Math.max(2, Math.ceil(sec * 30) + 1);
   const clipIn = Boolean(act.photo && act.clip);
+  // a gentle camera roll, like a hand-held camera (the picture is enlarged 7% first so no corner shows)
+  const ROLL = `scale=${Math.round((g.W * 1.07) / 2) * 2}:${Math.round((g.H * 1.07) / 2) * 2},rotate=a='${0.018 * (i % 2 ? -1 : 1)}*sin(2*PI*t/3.2)':ow=${g.W}:oh=${g.H}:c=black,`;
   // the camera the director chose for this scene: a slow push in, a pull out, a sideways pan, or a fast punch-in for a reveal (otherwise it alternates)
   const camEz = `(on/${Math.max(2, Math.ceil(sec * 30) + 1)})*(on/${Math.max(2, Math.ceil(sec * 30) + 1)})*(3-2*on/${Math.max(2, Math.ceil(sec * 30) + 1)})`;
   const camN = Math.max(2, Math.ceil(sec * 30) + 1);
@@ -345,7 +359,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
           [
             `[${m + (rig ? limbs.length + 2 : 1)}:v]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgb24,` +
               `zoompan=z='${zBg}':x='iw/2-iw/zoom/2+${driftDir}*(on/${N}-0.5)*iw*${dAmp}':y='ih/2-ih/zoom/2':d=${N}:s=${g.W}x${g.H}:fps=30,` +
-              `eq=brightness=-0.04:saturation=1.05,format=rgba[${L}${fgIn ? "bgf" : "bg"}]`,
+              `eq=brightness=-0.04:saturation=1.05,${fgIn ? "" : ROLL}format=rgba[${L}${fgIn ? "bgf" : "bg"}]`,
             ...(fgIn
               ? (() => {
                   // depth: what stands in front moves faster than what is far behind it (the two layers use the same easing, the front one a bigger zoom and a drift the other way)
@@ -358,7 +372,8 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
                     `[${L}f1]${zp("rgb24")},format=rgba[${L}fc]`,
                     `[${L}f2]alphaextract,${zp("gray")},format=gray[${L}fa]`,
                     `[${L}fc][${L}fa]alphamerge[${L}fg]`,
-                    `[${L}bgf][${L}fg]overlay=0:0:eval=frame:shortest=0[${L}bg]`,
+                    `[${L}bgf][${L}fg]overlay=0:0:eval=frame:shortest=0[${L}bgm]`,
+                    `[${L}bgm]${ROLL}format=rgba[${L}bg]`,
                   ];
                 })()
               : []),
