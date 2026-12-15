@@ -162,3 +162,27 @@ export async function cutForeground(src: string, dir: string, tag: string): Prom
     return null;
   }
 }
+
+// The like-and-subscribe scene gets a backdrop drawn by code (a bright sunburst with confetti dots). A painting AI given "plain gradient" invents random things (a motorcycle...) instead.
+export async function makeOutroBackdrop(W: number, H: number): Promise<Buffer | null> {
+  try {
+    const sharp = (await import("sharp")).default;
+    const cx = W / 2, cy = H * 0.42, R = Math.hypot(W, H);
+    const rays: string[] = [];
+    const n = 20;
+    for (let k = 0; k < n; k += 2) {
+      const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
+      rays.push(`<polygon points="${cx},${cy} ${cx + R * Math.cos(a0)},${cy + R * Math.sin(a0)} ${cx + R * Math.cos(a1)},${cy + R * Math.sin(a1)}" fill="#ffffff" fill-opacity="0.13"/>`);
+    }
+    const cols = ["#ffd23f", "#3bceac", "#ff6b9d", "#4cc9f0", "#ffffff"];
+    const dots: string[] = [];
+    for (let k = 0; k < 40; k++) {
+      const x = Math.abs(Math.sin(k * 12.9898)) * W, y = Math.abs(Math.sin(k * 78.233)) * H, r = 8 + Math.abs(Math.sin(k * 37.7)) * 18;
+      dots.push(`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${r.toFixed(0)}" fill="${cols[k % cols.length]}" fill-opacity="0.85"/>`);
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><radialGradient id="g" cx="50%" cy="42%" r="75%"><stop offset="0" stop-color="#8e44ff"/><stop offset="1" stop-color="#3a1c9e"/></radialGradient></defs><rect width="${W}" height="${H}" fill="url(#g)"/>${rays.join("")}${dots.join("")}</svg>`;
+    return await sharp(Buffer.from(svg)).png().toBuffer();
+  } catch {
+    return null;
+  }
+}

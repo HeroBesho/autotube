@@ -331,7 +331,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
   const camN = Math.max(2, Math.ceil(sec * 30) + 1);
   const cam = act.camera ?? null;
   const zoomOutDefault = i % 2 === 1 || act.loopSlide != null;
-  const zBg = cam === "punch" ? `1+0.2*(1-pow(1-min(1,on/14),3))+0.03*on/${camN}` : cam === "pull" ? `1.14-0.14*${camEz}` : cam === "push" ? `1+0.14*${camEz}` : cam === "pan" ? "1.1" : `${zoomOutDefault ? "1.11-0.11" : "1+0.11"}*${camEz}`;
+  const zBg = cam === "punch" ? `1+0.2*(1-pow(1-min(1,on/14),3))+0.03*on/${camN}` : cam === "pull" ? `1.2-0.2*${camEz}` : cam === "push" ? `1+0.2*${camEz}` : cam === "pan" ? "1.1" : `${zoomOutDefault ? "1.18-0.18" : "1+0.18"}*${camEz}`;
   const dAmp = cam === "pan" ? 0.11 : 0.035;
   const fgIn = Boolean(act.photo && act.photoFg && !clipIn);
   const zoomOut = i % 2 === 1 || act.loopSlide != null, driftDir = i % 3 === 0 ? 1 : -1;
@@ -377,14 +377,14 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
             const v = i % 4;
             const dir = skX < g.W / 2 ? -1 : 1;
             const pop = `(1+2.70158*pow(${pr}-1,3)+1.70158*pow(${pr}-1,2))`;
-            const sc = v === 0 ? `${pop}*(1+0.018*sin(2*PI*t/2.2)*${pr})` : v === 3 ? `${pop}*(1+0.06*sin(2*PI*t/0.9)*${pr})` : `(1+0.02*sin(2*PI*t/2.2)*${pr})`;
+            const sc = v === 0 ? `${pop}*(1+0.018*sin(2*PI*t/2.2)*${pr})` : v === 3 ? `${pop}*(1+0.06*sin(2*PI*t/0.9)*${pr})` : `(1+0.045*sin(2*PI*t/2.2)*${pr})`;
             const xe =
               v === 1 ? `${skX}-overlay_w/2+${dir}*pow(1-${pr},2)*${Math.round(g.W * 0.8)}+${6 * (i % 2 ? 1 : -1)}*sin(2*PI*t/2.7)`
-              : `${skX}-overlay_w/2+${(i % 2 ? 1 : -1) * 10}*sin(2*PI*t/3.1)`;
+              : `${skX}-overlay_w/2+${(i % 2 ? 1 : -1) * 22}*sin(2*PI*t/3.1)`;
             const ye =
               v === 1 ? `${skY}-overlay_h/2-22*abs(sin(PI*t/1.1))*${pr}`
               : v === 2 ? `${skY}-overlay_h/2-pow(1-${pr},2)*${Math.round(g.H * 0.55)}+12*sin(2*PI*t/2.0)*${pr}`
-              : `${skY}-overlay_h/2+14*sin(2*PI*t/2.4)`;
+              : `${skY}-overlay_h/2+30*sin(2*PI*t/2.4)`;
             if (plan) {
               // the object does what the line says (kick, throw, roll...): it pops in where it starts, then follows its path
               const D = Math.ceil((Math.hypot(skW, skH) * 1.5) / 2) * 2;

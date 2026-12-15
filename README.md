@@ -332,3 +332,7 @@ The script writer now follows the "animated film director" brief: one emotional 
 - Transition per scene (cut, flash, whip-pan blur).
 - Caption words pop in as they are spoken; numbers, CAPITAL and long words pop bigger and turn red.
 - The writer lists 2-4 real sources; they go in the YouTube description ("Sources:") and the Details page data.
+
+## Update 45 — Fix: random like-and-subscribe scene, stronger motion
+- The like-and-subscribe scene now uses a sunburst backdrop drawn by code. Before, the Drawing AI was asked for a "gradient background" and invented random pictures (a motorcycle).
+- Stronger movement: bigger camera push/pull (18-20%), bigger float and pulse on the drawn object, and up to 4 scenes per video (not 2) get a real moving clip from the picture-to-video AI (never the subscribe scene).

@@ -25,7 +25,7 @@ import {
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
-import { cutForeground, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
+import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
 import { TONES, languageFor } from "../src/lib/languages";
@@ -1176,7 +1176,17 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           let backdrop = s;
           if (s.outro) {
             const ob = await makeOutroSticker(dir, `sticker${i}`);
-            if (ob) { stickers.set(i, ob); state.log?.set(i, [{ role: "subject", source: "built-in", note: "like and subscribe buttons drawn by code" }]); }
+            const log0: PicLog[] = [];
+            if (ob) { stickers.set(i, ob); log0.push({ role: "subject", source: "built-in", note: "like and subscribe buttons drawn by code" }); }
+            const obg = await makeOutroBackdrop(g.W * 2, g.H * 2);
+            if (obg) {
+              log0.push({ role: "backdrop", source: "built-in", note: "sunburst backdrop drawn by code (no AI, so nothing random appears)" });
+              state.log?.set(i, log0);
+              const raw0 = join(dir, `pic${i}.img`);
+              await writeFile(raw0, obg);
+              return normalizePicture(raw0, join(dir, `pic${i}.png`), g.W * 2, g.H * 2, true);
+            }
+            state.log?.set(i, log0);
             backdrop = { ...s, prompt: s.prompt };
           } else if (first === "ai" && s.subject) {
             const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
@@ -1265,9 +1275,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
       // the free picture-to-video AI: only for the hook and one key scene, because free GPU time is small (needs a Hugging Face token)
       if (o.pictures === "drawn" && cfg.hfToken && !wide && scenes.length > 3) {
-        for (const i of [0, Math.floor(scenes.length / 2)]) {
+        for (const i of [...new Set([0, Math.floor(scenes.length * 0.3), Math.floor(scenes.length * 0.55), Math.floor(scenes.length * 0.8)])].slice(0, Number(process.env.HF_VIDEO_CLIPS) || 4)) {
           const pic = prepared[i]?.picture;
-          if (!pic) continue;
+          if (!pic || prepared[i]?.scene.outro) continue;
           const v = await animatePicture(pic, `${scenes[i].prompt || scenes[i].subject || "cartoon scene"}, gentle natural motion, cartoon animation`, cfg.hfToken, dir, `i2v${i}`, Math.min(4, voices[i].sec)).catch(() => null);
           if (v) {
             prepared[i].clip = v.file;
