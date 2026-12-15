@@ -501,7 +501,7 @@ const LOOKS: Record<string, string> = {
 };
 let videoStyle = STYLES[0];
 
-async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; artOff?: Set<number>; strict?: boolean; log?: Map<number, PicLog[]> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
+async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; artOff?: Set<number>; artFail?: Map<number, number>; strict?: boolean; log?: Map<number, PicLog[]> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
   // what happened to this picture, for the video's Details page
   const rec = (e: Omit<PicLog, "role">) => {
     if (scene.idx === undefined || !state.log) return;
@@ -549,17 +549,32 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       if (state.artOff?.has(k)) continue;
       const eng = engines[k];
       try {
-        const img = await paintArt(eng, `${prompt}, ${style}`);
+        let img: Buffer;
+        try {
+          img = await paintArt(eng, `${prompt}, ${style}`);
+        } catch (e0) {
+          // the painter's safety filter sometimes rejects an innocent prompt: try once more with a plain, family-friendly version
+          if (!/NSFW/i.test(e0 instanceof Error ? e0.message : "")) throw e0;
+          img = await paintArt(eng, `a cute family-friendly cartoon illustration of ${(scene.subject || prompt).slice(0, 90)}, ${style}`);
+        }
+        (state.artFail ??= new Map()).set(k, 0);
         rec({ source: "AI drawing", provider: eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : eng.kind === "hf" ? "Hugging Face FLUX.1-schnell" : eng.kind === "horde" ? "Stable Horde" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
         return img;
       } catch (e) {
         const why = e instanceof Error ? e.message : "error";
         console.log(`Drawing AI ${k + 1} could not paint a scene: ${why.slice(0, 120)}`);
         if (/used up/.test(why)) (state.artOff ??= new Set()).add(k);
+        else {
+          // a painter that keeps failing (not answering, broken) is switched off for the rest of this video
+          const f = ((state.artFail ??= new Map()).get(k) ?? 0) + 1;
+          state.artFail.set(k, f);
+          if (f >= 3) { (state.artOff ??= new Set()).add(k); console.log(`Drawing AI ${k + 1} keeps failing: switched off for this video`); }
+        }
         rec({ source: "failed", provider: eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : eng.kind === "hf" ? "Drawing AI (Hugging Face)" : eng.kind === "horde" ? "Drawing AI (Stable Horde)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
       }
     }
     if (engines.length && state.artOff && state.artOff.size >= engines.length) state.artDown = true;
+    if (state.strict && state.artDown) return null; // drawn videos never fall back to random pictures: they wait for the painters to come back
     const main = cfg.videos.find((v) => v.kind === "horde" || v.kind === "imageapi" || v.kind === "images");
     try {
       if (main?.kind === "horde") { const r = await hordeImage(`${prompt}, ${style}`, wide); rec({ source: "AI drawing", provider: "AI Horde", note: prompt.slice(0, 300) }); return r; }
@@ -1275,7 +1290,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
       // the free picture-to-video AI: as many scenes as the free GPU time allows (hook first, then spread out); when the free time is used up the rest keep the normal animation (needs a Hugging Face token)
       if (o.pictures === "drawn" && cfg.hfToken && !wide && scenes.length > 3) {
-        for (const i of [...new Set([0, 3, 6, 9, 1, 4, 7, 2, 5, 8, 10, 11].filter((k) => k < scenes.length))].slice(0, Number(process.env.HF_VIDEO_CLIPS) || 8)) {
+        for (const i of [...new Set([0, 3, 6, 9, 1, 4, 7, 2, 5, 8, 10, 11].filter((k) => k < scenes.length))].slice(0, Number(process.env.HF_VIDEO_CLIPS) || 3)) {
           const pic = prepared[i]?.picture;
           if (!pic || prepared[i]?.scene.outro) continue;
           const v = await animatePicture(pic, `${scenes[i].prompt || scenes[i].subject || "cartoon scene"}, gentle natural motion, cartoon animation`, cfg.hfToken, dir, `i2v${i}`, Math.min(4, voices[i].sec)).catch(() => null);

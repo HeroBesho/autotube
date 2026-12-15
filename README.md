@@ -340,3 +340,10 @@ The script writer now follows the "animated film director" brief: one emotional 
 ## Update 46 — Stronger real animation
 - Up to 8 scenes per video (hook first, then spread out) are sent to the free picture-to-video AI; when the free GPU time is used up the rest keep the normal animation. Each clip plays forward then backward so it loops smoothly.
 - Every scene has a gentle hand-held camera roll and drifting sparkles on top of the camera move.
+
+## Update 47 — Never publish a degraded drawn video
+Found in the last videos: Cloudflare's free pictures were used up, the Hugging Face painter kept failing ("fetch failed"), and the worker fell back to random stock pictures and published anyway (26 failed attempts in one video).
+- A painter that fails 3 times in a row is switched off for that video. Drawn videos never fall back to random pictures: when every painter is down, the video waits (until the Cloudflare quota refreshes at 00:00 UTC) and is then painted properly.
+- Hugging Face drawing has a second route: the public FLUX.1-schnell Space (same route as the picture-to-video AI), used when the direct service does not answer.
+- A painter's "NSFW" rejection of an innocent prompt is retried once with a plain family-friendly prompt.
+- Picture-to-video clips default to 3 per video: each clip costs about 2 minutes of the free Hugging Face GPU time, which is shared with drawing.

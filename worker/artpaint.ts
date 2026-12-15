@@ -31,6 +31,13 @@ export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
         last = e instanceof Error ? e.message : "error";
       }
     }
+    // the direct service did not answer: ask the public FLUX.1-schnell Space instead (the same route the picture-to-video AI uses, which works from the worker)
+    try {
+      return await spaceImage(prompt, cfg.key);
+    } catch (e) {
+      if (e instanceof Error && /used up/.test(e.message)) throw e;
+      last = `${last}; Space: ${e instanceof Error ? e.message.slice(0, 80) : "error"}`;
+    }
     throw new Error(`Hugging Face could not paint it (${last})`);
   }
   if (cfg.kind === "cloudflare") {
@@ -76,4 +83,46 @@ export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
     if (r.ok) return Buffer.from(await r.arrayBuffer());
   }
   throw new Error("The image provider sent back no picture");
+}
+
+async function spaceImage(prompt: string, token: string): Promise<Buffer> {
+  const mod = await import("@gradio/client");
+  const client = await Promise.race([mod.Client.connect(process.env.HF_ART_SPACE || "black-forest-labs/FLUX.1-schnell", { hf_token: token as `hf_${string}` }), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 60000))]);
+  const api = (await client.view_api()) as { named_endpoints?: Record<string, { parameters?: { parameter_name?: string; label?: string; component?: string; parameter_has_default?: boolean; parameter_default?: unknown }[] }> };
+  const eps = Object.entries(api.named_endpoints ?? {}).filter(([, e]) => (e.parameters ?? []).some((p) => /textbox/i.test(p.component ?? "")) && !(e.parameters ?? []).some((p) => /image/i.test(p.component ?? "")));
+  if (!eps.length) throw new Error("no usable endpoint");
+  eps.sort(([a], [b]) => Number(/infer|generate/i.test(b)) - Number(/infer|generate/i.test(a)));
+  const [name, ep] = eps[0];
+  const args: Record<string, unknown> = {};
+  let usedText = false;
+  for (const p of ep.parameters ?? []) {
+    const key = p.parameter_name ?? "";
+    const tag = `${key} ${p.label ?? ""}`;
+    if (!usedText && /textbox/i.test(p.component ?? "")) { args[key] = prompt.slice(0, 1500); usedText = true; }
+    else if (/randomi[sz]e/i.test(tag)) args[key] = true;
+    else if (/width/i.test(tag)) args[key] = 768;
+    else if (/height/i.test(tag)) args[key] = 1024;
+    else if (/step/i.test(tag)) args[key] = 4;
+    else if (p.parameter_has_default) args[key] = p.parameter_default;
+  }
+  let res: { data?: unknown };
+  try {
+    res = (await Promise.race([client.predict(name, args), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 180000))])) as { data?: unknown };
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    if (/quota|GPU|exceeded/i.test(m)) throw new Error("Your free Hugging Face pictures for today are used up");
+    throw e;
+  }
+  const find = (x: unknown): string | null => {
+    if (!x) return null;
+    if (typeof x === "string") return /^https?:\/\/.+\.(png|webp|jpe?g)/i.test(x) ? x : null;
+    if (Array.isArray(x)) { for (const v of x) { const u = find(v); if (u) return u; } return null; }
+    if (typeof x === "object") { const o = x as Record<string, unknown>; if (typeof o.url === "string" && /\.(png|webp|jpe?g)/i.test(o.url)) return o.url; for (const v of Object.values(o)) { const u = find(v); if (u) return u; } }
+    return null;
+  };
+  const url = find(res.data);
+  if (!url) throw new Error("no picture returned");
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`download ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
 }
