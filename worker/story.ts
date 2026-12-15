@@ -25,6 +25,7 @@ import {
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
+import { makeVectorScene, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
 import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
@@ -58,7 +59,7 @@ type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "sha
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
 type PicLog = { role: string; source: string; provider?: string; url?: string; note?: string };
-type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" | "circle" | "arrow"; camera?: "push" | "pull" | "pan" | "punch"; trans?: "cut" | "flash" | "whip" };
+type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" | "circle" | "arrow"; camera?: "push" | "pull" | "pan" | "punch"; vector?: VectorSpec; trans?: "cut" | "flash" | "whip" };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; look?: string; sources?: string[]; scenes: Scene[] };
 
@@ -148,7 +149,9 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   const camera = camRaw === "push" || camRaw === "pull" || camRaw === "pan" || camRaw === "punch" ? (camRaw as "push" | "pull" | "pan" | "punch") : undefined;
   const trRaw = String((raw as { transition?: unknown })?.transition ?? "").toLowerCase();
   const trans = trRaw === "cut" || trRaw === "flash" || trRaw === "whip" ? (trRaw as "cut" | "flash" | "whip") : undefined;
-  return { camera, trans, narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx: sfx === "none" && mark === "x" ? "error" : sfx, mark, graphic, art, action: mark === "x" && act === "none" ? "no" : act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
+  const vr = (raw as { vector?: { type?: unknown; text?: unknown; text2?: unknown } | null })?.vector;
+  const vector: VectorSpec | undefined = vr && typeof vr === "object" && VECTOR_TYPES.includes(String(vr.type) as VectorType) ? { type: String(vr.type) as VectorType, text: clean(String(vr.text ?? ""), 10) || undefined, text2: clean(String(vr.text2 ?? ""), 10) || undefined } : undefined;
+  return { vector, camera, trans, narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx: sfx === "none" && mark === "x" ? "error" : sfx, mark, graphic, art, action: mark === "x" && act === "none" ? "no" : act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
 }
 
 // How the thing in the picture moves, and what the character does with it. Calm and smooth, never every scene.
@@ -186,7 +189,7 @@ const animHelp = () =>
 
 const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
-  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump"|"no", "camera": "push"|"pull"|"pan"|"punch" (push = slow zoom in, pull = slow zoom out for a big or dramatic moment, pan = sideways drift to reveal, punch = a fast zoom-in for a shock or reveal), "transition": "cut"|"flash"|"whip" (how this scene is entered: cut = hard cut for fast facts, flash = a white flash for a reveal, whip = a fast whip-pan blur for energy or a change of place), "mark": "x"|"circle"|"arrow"|"none" (x = a big red X, only on the line that says something is wrong, false or a myth, together with action no; circle = a red circle drawn around the subject and arrow = a red arrow pointing at it, for the line that tells the viewer to look at a detail), "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
+  (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump"|"no", "vector": null | {"type": "landscape"|"stage"|"sunburst"|"questions"|"numbers"|"globe"|"vs", "text": "", "text2": ""} (a backdrop DRAWN BY CODE in the cute flat cartoon style: free, never wrong; see VECTOR SCENES), "camera": "push"|"pull"|"pan"|"punch" (push = slow zoom in, pull = slow zoom out for a big or dramatic moment, pan = sideways drift to reveal, punch = a fast zoom-in for a shock or reveal), "transition": "cut"|"flash"|"whip" (how this scene is entered: cut = hard cut for fast facts, flash = a white flash for a reveal, whip = a fast whip-pan blur for energy or a change of place), "mark": "x"|"circle"|"arrow"|"none" (x = a big red X, only on the line that says something is wrong, false or a myth, together with action no; circle = a red circle drawn around the subject and arrow = a red arrow pointing at it, for the line that tells the viewer to look at a detail), "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
   (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
@@ -226,6 +229,7 @@ const DRAWN_STORY =
   " EVERY BACKDROP \"prompt\" IS A COMPLETE, RICH CARTOON SCENE in the video's look, like a frame from an animated series: the place, the props, the mood and a few small fun details that match the line (for example a stage with curtains, a busy street with shops, a lab with bubbling jars), with an open floor area in the lower middle for the presenter and no people in it. Scenes are short (about 3 seconds), so make every picture clear at a glance. THE PICTURES TELL THE STORY AS A MINI MOVIE: each \"subject\" shows exactly what the narrator says at that moment, with the real details named, and when the story changes the picture changes with it. " +
   "Example for 'Can the Great Wall be seen from space?': scene 1 subject 'planet Earth seen from space with a long glowing stone wall winding across it' (the claim); the scene that says it is false has subject 'planet Earth seen from space with NO wall, only clouds and oceans' (the truth), plus action no and mark x. " +
   "When a line says something is wrong, false, a myth or a mistake, give that scene \"action\": \"no\" (the character shakes his head and waves both hands) and \"mark\": \"x\" (a big red X pops up with an error sound), and the subject shows the true version. " +
+  "VECTOR SCENES: use a vector backdrop instead of a painted one for about half of the scenes (they are free and always look right): numbers = a big figure or year on screen, put it in text (like 2001 or 3x or 90%); questions = three big question marks, for a mystery, an unknown or several possible explanations; globe = the whole world or many countries; vs = two things compared side by side, put the two short labels (max 10 characters) in text and text2; stage = a neutral cartoon stage, landscape = outdoors, sunburst = an exciting reveal. Use null when the scene needs a specific painted place or thing. With numbers, questions, globe or vs the subject is the drawing itself, so keep subject short. " +
   "CAMERA AND CUTS: choose a camera for every scene (punch on a shock or reveal, pull for a big dramatic moment, pan to reveal, push otherwise; do not use the same camera twice in a row) and a transition (cut for fast facts, flash for a reveal, whip when the place or topic changes); do not use more than 2 whips in a video. " +
   "Never use a vague subject such as 'a question mark', 'a dotted line' or 'an icon'; always name the real object.";
 
@@ -1189,6 +1193,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           const first = s.visual === "photo" ? "stock" : "ai";
           // the thing the line is about is painted on its own and cut out, so it can pop in, float and be pointed at
           let backdrop = s;
+          let vecBuf: Buffer | null = null;
           if (s.outro) {
             const ob = await makeOutroSticker(dir, `sticker${i}`);
             const log0: PicLog[] = [];
@@ -1203,6 +1208,21 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             }
             state.log?.set(i, log0);
             backdrop = { ...s, prompt: s.prompt };
+          } else if (s.vector && (await makeVectorScene(s.vector, g.W * 2, g.H * 2).then(async (vb) => { vecBuf = vb; return Boolean(vb); }))) {
+            // drawn by code: no painting AI, no quota
+            if (!VECTOR_IS_SUBJECT.has(s.vector.type) && s.subject) {
+              const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
+              let st: Sticker | null = null;
+              for (let attempt = 0; attempt < 2 && !st; attempt++) {
+                const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, same art style as: ${videoStyle}, bold outlines`, search: s.subject, visual: "ai" }, cfg, wide, state, "ai", true);
+                st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
+              }
+              if (st) stickers.set(i, st);
+            }
+            (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "backdrop", source: "built-in", note: `${s.vector.type} scene drawn by code${s.vector.text ? ` ("${s.vector.text}${s.vector.text2 ? ` / ${s.vector.text2}` : ""}")` : ""}: no AI used` });
+            const rawv = join(dir, `pic${i}.img`);
+            await writeFile(rawv, vecBuf as Buffer);
+            return normalizePicture(rawv, join(dir, `pic${i}.png`), g.W * 2, g.H * 2, true);
           } else if (first === "ai" && s.subject) {
             const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
             let st: Sticker | null = null;

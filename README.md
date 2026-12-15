@@ -347,3 +347,6 @@ Found in the last videos: Cloudflare's free pictures were used up, the Hugging F
 - Hugging Face drawing has a second route: the public FLUX.1-schnell Space (same route as the picture-to-video AI), used when the direct service does not answer.
 - A painter's "NSFW" rejection of an innocent prompt is retried once with a plain family-friendly prompt.
 - Picture-to-video clips default to 3 per video: each clip costs about 2 minutes of the free Hugging Face GPU time, which is shared with drawing.
+
+## Update 48 — Scenes drawn by code (the reference style, free)
+New `worker/cartoonscene.ts`: flat, thick-outlined cartoon scenes drawn by code, like the reference videos: landscape, stage with curtains, sunburst, three big question marks, a big number or year, a globe, and "A vs B" cards with the two labels. The writer picks one for about half of the scenes (numbers, mysteries, the whole world, comparisons). They use no painting AI, so they cost no free quota, never come out wrong and look the same in every video; only a specific object is still painted. Camera, depth, sparkles and the character animate on top as before. The Details page shows them as "built-in".
