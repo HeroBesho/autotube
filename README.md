@@ -350,3 +350,9 @@ Found in the last videos: Cloudflare's free pictures were used up, the Hugging F
 
 ## Update 48 — Scenes drawn by code (the reference style, free)
 New `worker/cartoonscene.ts`: flat, thick-outlined cartoon scenes drawn by code, like the reference videos: landscape, stage with curtains, sunburst, three big question marks, a big number or year, a globe, and "A vs B" cards with the two labels. The writer picks one for about half of the scenes (numbers, mysteries, the whole world, comparisons). They use no painting AI, so they cost no free quota, never come out wrong and look the same in every video; only a specific object is still painted. Camera, depth, sparkles and the character animate on top as before. The Details page shows them as "built-in".
+
+## Update 49 — Tested against the real worker log
+- Cloudflare still said "used up" at 00:11 UTC (just after the reset) and a video was parked for 24 h: after midnight UTC it now looks again in 20 minutes.
+- When every painting AI is down, scenes are drawn by code (numbers, question marks, stage, landscape, sunburst) instead of stalling the video: the video is finished in the same cartoon style. Details shows these as "built-in".
+- The Hugging Face "fetch failed" error now shows its real cause in the log, and the Space route reports its error text.
+- Big numbers/years are smaller so they are not cut at the edges.

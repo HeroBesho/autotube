@@ -8,6 +8,8 @@ export function limitWaitMs(e: unknown): number | null {
   // Cloudflare's free drawing quota refreshes at midnight UTC
   if (/Cloudflare pictures for today are used up/i.test(msg)) {
     const now = new Date();
+    // just after midnight UTC the quota may not be refreshed yet: look again in 20 minutes instead of waiting a whole day
+    if (now.getUTCHours() < 3) return 20 * 60 * 1000;
     const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 10);
     return Math.max(10 * 60 * 1000, next - now.getTime());
   }

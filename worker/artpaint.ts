@@ -28,7 +28,8 @@ export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
         last = `${res.status}`;
       } catch (e) {
         if (e instanceof Error && /used up/.test(e.message)) throw e;
-        last = e instanceof Error ? e.message : "error";
+        const c = e instanceof Error ? (e as Error & { cause?: { code?: string; message?: string } }).cause : undefined;
+        last = e instanceof Error ? `${e.message}${c ? ` [${c.code ?? c.message ?? ""}]` : ""}` : "error";
       }
     }
     // the direct service did not answer: ask the public FLUX.1-schnell Space instead (the same route the picture-to-video AI uses, which works from the worker)
@@ -36,7 +37,7 @@ export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
       return await spaceImage(prompt, cfg.key);
     } catch (e) {
       if (e instanceof Error && /used up/.test(e.message)) throw e;
-      last = `${last}; Space: ${e instanceof Error ? e.message.slice(0, 80) : "error"}`;
+      last = `${last}; Space: ${(e instanceof Error ? e.message : typeof e === "object" ? JSON.stringify(e) : String(e)).slice(0, 120)}`;
     }
     throw new Error(`Hugging Face could not paint it (${last})`);
   }

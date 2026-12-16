@@ -50,7 +50,7 @@ ${Array.from({ length: 9 }, (_, k) => `<rect x="${k * 120}" y="0" width="60" hei
     }
     case "numbers": {
       const t = esc(v.text || "?").slice(0, 8);
-      const size = t.length <= 2 ? 520 : t.length <= 4 ? 360 : 250;
+      const size = t.length <= 2 ? 440 : t.length <= 4 ? 280 : 200;
       return `<defs><radialGradient id="pk" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffe3ea"/><stop offset="1" stop-color="#ffb3c7"/></radialGradient></defs><rect width="1080" height="1920" fill="url(#pk)"/>${rays(540, 700, 24, "#fff", 0.35)}
 <rect x="110" y="380" width="860" height="${size * 0.95}" rx="90" fill="#2fa8ff" stroke="${OUT}" stroke-width="16" transform="rotate(-3 540 700)"/>
 <g transform="rotate(-3 540 700)">${bigText(t, 540, 380 + size * 0.75, size, "#fff", OUT, 24)}</g>${star(130, 300, 36, "#fff")}${star(960, 300, 30, "#ffd43b")}${star(900, 1150, 28, "#fff")}${floor(1500, "#f3cf94")}`;

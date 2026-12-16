@@ -1194,6 +1194,19 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           // the thing the line is about is painted on its own and cut out, so it can pop in, float and be pointed at
           let backdrop = s;
           let vecBuf: Buffer | null = null;
+          // the painters are all down (quota used up or not answering): the scene is drawn by code in the same cartoon style instead of stalling the video for a day
+          const FALL: VectorType[] = ["stage", "landscape", "sunburst"];
+          const vecFallback = async (): Promise<string | null> => {
+            const num = /\b\d[\d.,%x]*\b/.exec(s.narration)?.[0];
+            const spec: VectorSpec = num && s.narration.length < 140 && i % 2 === 0 ? { type: "numbers", text: num.slice(0, 8) } : /\?|\b(why|how|maybe|mystery|unknown|nobody knows)\b/i.test(s.narration) ? { type: "questions" } : { type: FALL[i % FALL.length] };
+            const vb = await makeVectorScene(spec, g.W * 2, g.H * 2);
+            if (!vb) return null;
+            const raw1 = join(dir, `pic${i}.img`);
+            await writeFile(raw1, vb);
+            (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "backdrop", source: "built-in", note: `the painting AIs were not available, so a ${spec.type} scene was drawn by code${spec.text ? ` ("${spec.text}")` : ""}` });
+            return normalizePicture(raw1, join(dir, `pic${i}.png`), g.W * 2, g.H * 2, true);
+          };
+          if (!s.outro && !s.vector && state.strict && state.artDown) { const f = await vecFallback(); if (f) return f; }
           if (s.outro) {
             const ob = await makeOutroSticker(dir, `sticker${i}`);
             const log0: PicLog[] = [];
@@ -1228,7 +1241,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             let st: Sticker | null = null;
             // one retry, because a painting can occasionally come out wrong or the cut-out can fail
             for (let attempt = 0; attempt < 2 && !st; attempt++) {
-              const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai");
+              if (state.strict && state.artDown) break;
+              const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai").catch((e) => { if (state.strict && state.artDown && limitWaitMs(e)) return null; throw e; });
               st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
             }
             if (st) {
@@ -1236,8 +1250,16 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
               (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "subject", source: "cut-out", provider: st.cut, note: "the drawn object was cut out of its background" });
             } else backdrop = { ...s, prompt: `${s.subject}, ${s.prompt}` };
           }
-          let buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
-          if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
+          let buf: Buffer | null = null;
+          try {
+            buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
+            if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
+          } catch (e) {
+            if (!(state.strict && state.artDown && limitWaitMs(e))) throw e;
+            const f = await vecFallback();
+            if (f) return f;
+            throw e;
+          }
           if (!buf) return null;
           const raw = join(dir, `pic${i}.img`);
           await writeFile(raw, buf);
