@@ -85,3 +85,21 @@ export async function makeVectorScene(v: VectorSpec, W: number, H: number): Prom
   }
 }
 export const vectorSvg = (v: VectorSpec) => `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">${body(v)}</svg>`;
+
+// The writer AI almost never chooses a vector scene on its own, so the program picks them from the narration (at most 4 per video, never next to each other,
+// never the first scene, the like-and-subscribe scene or the loop-closing last scene, and never a scene that already has a mark such as the red X).
+type PickScene = { narration: string; outro?: boolean; vector?: VectorSpec; mark?: unknown; action?: string };
+export function pickVectors(scenes: PickScene[]): number {
+  let n = scenes.filter((s) => s.vector).length, q = 0, gl = 0, count = 0;
+  for (let i = 1; i < scenes.length - 1 && n < 4; i++) {
+    const s = scenes[i];
+    if (s.outro || s.vector || s.mark || s.action === "no" || scenes[i - 1]?.vector) continue;
+    const t = s.narration;
+    const year = /\b(1[0-9]{3}|20[0-9]{2})\b/.exec(t)?.[0];
+    const num = year ?? /\b\d[\d,.]*\s?(%|x|km|miles|years|million|billion|percent)?/i.exec(t)?.[0]?.trim();
+    if (num && num.length <= 8) { s.vector = { type: "numbers", text: num }; n++; count++; continue; }
+    if (q < 1 && /\?|\b(mystery|unknown|nobody knows|no one knows|secret|why|how)\b/i.test(t)) { s.vector = { type: "questions" }; q++; n++; count++; continue; }
+    if (gl < 1 && /\b(world|worldwide|global|planet|earth|countries|everywhere)\b/i.test(t)) { s.vector = { type: "globe" }; gl++; n++; count++; }
+  }
+  return count;
+}

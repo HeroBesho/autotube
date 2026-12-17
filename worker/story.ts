@@ -25,7 +25,7 @@ import {
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
-import { makeVectorScene, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
+import { makeVectorScene, pickVectors, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
 import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
@@ -1206,7 +1206,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "backdrop", source: "built-in", note: `the painting AIs were not available, so a ${spec.type} scene was drawn by code${spec.text ? ` ("${spec.text}")` : ""}` });
             return normalizePicture(raw1, join(dir, `pic${i}.png`), g.W * 2, g.H * 2, true);
           };
-          if (!s.outro && !s.vector && state.strict && state.artDown) { const f = await vecFallback(); if (f) return f; }
+          if (!fix && !s.outro && !s.vector && state.strict && state.artDown) { const f = await vecFallback(); if (f) return f; }
           if (s.outro) {
             const ob = await makeOutroSticker(dir, `sticker${i}`);
             const log0: PicLog[] = [];
@@ -1255,7 +1255,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
             if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
           } catch (e) {
-            if (!(state.strict && state.artDown && limitWaitMs(e))) throw e;
+            if (fix || !(state.strict && state.artDown && limitWaitMs(e))) throw e;
             const f = await vecFallback();
             if (f) return f;
             throw e;
@@ -1284,6 +1284,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         await writeFile(raw, buf);
         return normalizePicture(raw, join(dir, `pic${i}.png`), g.photo.w, g.photo.h);
       };
+      if (o.pictures === "drawn" && !wide) console.log(`[video ${video.id}] ${pickVectors(scenes)} scenes will be drawn by code`);
       const pictures = await mapLimit(scenes, 2, (s, i) => buildPicture(s, i));
 
       // the last picture is the first one again, so the loop has no jump (Shorts only)
@@ -1384,7 +1385,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
               v = (await look([i])).get(i) ?? { ok: true, problem: "none", note: "" };
               ok = v.ok;
             } catch (e) {
-              if (limitWaitMs(e)) throw e; // a used-up free limit: the whole video waits for it
+              if (limitWaitMs(e)) { console.log(`[video ${video.id}] the painters are used up: scene ${i + 1} keeps its current picture`); break; }
               console.log(`[video ${video.id}] redraw of scene ${i + 1} failed: ${e instanceof Error ? e.message.slice(0, 80) : "error"}`);
             }
           }

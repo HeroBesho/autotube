@@ -356,3 +356,7 @@ New `worker/cartoonscene.ts`: flat, thick-outlined cartoon scenes drawn by code,
 - When every painting AI is down, scenes are drawn by code (numbers, question marks, stage, landscape, sunburst) instead of stalling the video: the video is finished in the same cartoon style. Details shows these as "built-in".
 - The Hugging Face "fetch failed" error now shows its real cause in the log, and the Space route reports its error text.
 - Big numbers/years are smaller so they are not cut at the edges.
+
+## Update 50 — Code-drawn scenes are chosen by the program; no more stalls in the quality check
+- The writer AI never picked the code-drawn scenes (checked in the saved plans of the last 4 videos), so the program now picks up to 4 per video from the narration: a year or number → big number scene, "why/mystery/nobody knows" → question marks, "world/planet/countries" → globe. Never the first scene, the like-and-subscribe scene, the last scene, a scene with a red X, or two in a row.
+- A used-up painter during the quality check no longer parks the whole video for hours: the scene keeps its current picture.
