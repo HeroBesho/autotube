@@ -93,7 +93,22 @@ export async function makeSticker(buf: Buffer, dir: string, tag: string): Promis
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const p = y * w + x;
     if (a[p] === 0) { soft[p] = 0; continue; }
-    if (ai) { soft[p] = Math.max(ai[p], 40); continue; }
+    if (ai) {
+      // halo clean-up: a pixel within 2 px of the removed background that still has the background's colour is leftover fringe, so it goes;
+      // the remaining soft edge is tightened (smoothstep) so it does not glow
+      let near = false;
+      for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const t = yy * w + xx;
+        if (a[t] === 0 || bg[t]) { near = true; break; }
+      }
+      if (near && dist(p) <= TOL * 1.7) { soft[p] = 0; continue; }
+      const u = Math.min(1, Math.max(0, (ai[p] - 60) / 150));
+      soft[p] = Math.round(255 * u * u * (3 - 2 * u));
+      if (soft[p] < 8) soft[p] = 0;
+      continue;
+    }
     let off = 0;
     for (const t of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (t < 0 || a[t] === 0) off++;
     soft[p] = off ? 255 - off * 60 : 255;

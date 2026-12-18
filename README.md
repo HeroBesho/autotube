@@ -363,3 +363,6 @@ New `worker/cartoonscene.ts`: flat, thick-outlined cartoon scenes drawn by code,
 
 ### Update 52 - Vector motion graphics
 Number, question and VS scenes are now animated by code: the figure shoots in with overshoot and pulses, percentage figures fill a bar, years draw a timeline that ends in a popping dot, question marks drop in and squash, VS cards slide in. They are drawn in the caption layer (sharp, in time with the voice, no AI used).
+
+### Update 53 - Cleaner cut-outs
+After the cutting AI (rembg) runs, leftover background-coloured fringe within 2 px of the edge is removed and the soft edge is tightened, so cut-out objects have no white halo.
