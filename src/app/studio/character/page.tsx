@@ -5,7 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import CharacterManager from "@/components/CharacterManager";
 
 export default async function CharacterPage() {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!tabAllowed(profile, "character")) redirect("/studio");
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();

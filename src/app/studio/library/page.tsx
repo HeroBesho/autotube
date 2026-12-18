@@ -10,7 +10,8 @@ import LibraryList from "@/components/LibraryList";
 import LearnedPanel, { type Lesson, type TopVideo } from "@/components/LearnedPanel";
 
 export default async function LibraryPage() {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!tabAllowed(profile, "library")) redirect("/studio");
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();

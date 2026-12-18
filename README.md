@@ -366,3 +366,7 @@ Number, question and VS scenes are now animated by code: the figure shoots in wi
 
 ### Update 53 - Cleaner cut-outs
 After the cutting AI (rembg) runs, leftover background-coloured fringe within 2 px of the edge is removed and the soft edge is tightened, so cut-out objects have no white halo.
+
+### Update 54 - Health check fixes
+- The studio pages no longer crash when a logged-out visitor opens them (library error in the Vercel logs); they go to the start page.
+- The safety reviewer no longer stops harmless explainers as "misleading" (it had stopped 6 of the last 10 videos). It still blocks hate, sexual content, graphic violence, self-harm and harmful instructions.

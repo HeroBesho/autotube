@@ -7,7 +7,8 @@ import { originFromHeaders } from "@/lib/site";
 import KeysManager from "@/components/KeysManager";
 
 export default async function KeysPage({ searchParams }: { searchParams: { youtube?: string } }) {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!tabAllowed(profile, "keys")) redirect("/studio");
   const status = await getKeyStatus(profile.id, (await getActiveChannel(profile))?.id);
   const h = headers();

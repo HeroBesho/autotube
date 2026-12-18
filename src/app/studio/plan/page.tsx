@@ -15,7 +15,8 @@ type Plan = {
 };
 
 export default async function PlanPage() {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!tabAllowed(profile, "plan")) redirect("/studio");
   const db = createAdminClient();
 

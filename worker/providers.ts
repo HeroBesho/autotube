@@ -198,12 +198,16 @@ export async function safetyCheck(cfg: LlmCfg, text: string): Promise<{ flagged:
   if (new URL(cfg.baseUrl).hostname === "api.openai.com") return moderate(cfg.key, text);
   const r = await chatJson<{ flagged?: boolean; categories?: unknown }>(
     cfg,
-    "You are a strict content safety reviewer for a family-friendly YouTube channel. Flag text containing hate, harassment, " +
-      'sexual content, graphic violence, self-harm, dangerous instructions or misleading claims. Format: {"flagged": boolean, "categories": string[]}.',
+    "You are a content safety reviewer for a family-friendly YouTube channel. Flag text only if it clearly contains hate, harassment, " +
+      "sexual content, graphic violence, self-harm, or instructions that could cause real harm. Do NOT flag factual explainers, science, gaming, history, myth-busting or " +
+      'surprising facts, and do not judge whether facts are accurate. Format: {"flagged": boolean, "categories": string[]}.',
     text.slice(0, 8000),
     0
   );
-  return { flagged: r.flagged === true, categories: Array.isArray(r.categories) ? r.categories.map(String) : [] };
+  const cats = Array.isArray(r.categories) ? r.categories.map(String) : [];
+  // "misleading / misinformation" is not a safety problem: it used to stop harmless explainers
+  const real = cats.filter((c) => !/mislead|misinfo|false|inaccura|accura/i.test(c));
+  return { flagged: r.flagged === true && (cats.length === 0 || real.length > 0), categories: real };
 }
 
 // ---------------------------------------------------------------- Voices

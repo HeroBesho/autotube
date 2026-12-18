@@ -7,7 +7,8 @@ import { cleanCustomCategories } from "@/lib/story";
 import StoryForm from "@/components/StoryForm";
 
 export default async function StoryPage() {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!tabAllowed(profile, "story")) redirect("/studio");
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();

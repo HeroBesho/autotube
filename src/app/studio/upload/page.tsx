@@ -5,7 +5,8 @@ import InlineAd from "@/components/InlineAd";
 import UploadForm from "@/components/UploadForm";
 
 export default async function UploadPage() {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!tabAllowed(profile, "upload")) redirect("/studio");
   const status = await getKeyStatus(profile.id, (await getActiveChannel(profile))?.id);
 

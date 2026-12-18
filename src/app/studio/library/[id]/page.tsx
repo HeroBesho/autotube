@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCurrentProfile } from "@/lib/auth";
@@ -37,7 +38,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export default async function VideoDetailsPage({ params }: { params: { id: string } }) {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!/^[0-9a-f-]{36}$/i.test(params.id)) notFound();
   const db = createAdminClient();
   const { data: v } = await db.from("videos").select("*").eq("id", params.id).eq("user_id", profile.id).maybeSingle();

@@ -7,7 +7,8 @@ import ScriptEditor, { type EditScene } from "@/components/ScriptEditor";
 export const dynamic = "force-dynamic";
 
 export default async function ReviewPage({ params }: { params: { id: string } }) {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   if (!/^[0-9a-f-]{36}$/i.test(params.id)) notFound();
   const { data: v } = await createAdminClient().from("videos").select("id,status,plan").eq("id", params.id).eq("user_id", profile.id).maybeSingle();
   if (!v) notFound();

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getActiveChannel, getCurrentProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -12,7 +13,8 @@ import StudioForm from "@/components/StudioForm";
 import StudioHero from "@/components/StudioHero";
 
 export default async function StudioPage() {
-  const profile = (await getCurrentProfile())!;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/");
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
 
