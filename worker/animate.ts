@@ -419,7 +419,10 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
       `[${L}M]pad=iw:ih+${Math.round((size.h * 0.08) / 2) * 2}:0:0:color=0x00000000,scale=${Math.round((cw * kw) / G / 2) * 2}:${Math.round((ch * kh) / G / 2) * 2},pad=${a0}:${b0}:(ow-iw)/2:oh-ih:color=0x00000000,` +
         `scale=w='trunc(${a0}*${G}*(${em.sx})/2)*2':h='trunc(${b0}*${G}*(${em.sy})/2)*2':eval=frame,crop=${cwP}:${chP}:(iw-ow)/2:ih-oh,` +
         `rotate=a='(${em.rot})*PI/180':ow=${cwP}:oh=${chP}:c=none` + (S === "1" ? "" : `,scale=w='max(2,trunc(${cwP}*${S}/2)*2)':h='max(2,trunc(${chP}*${S}/2)*2)':eval=frame`) + `[${L}ch]`,
-      `[${L}${stk ? "bg2" : "bg"}][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}${markFile ? "o0" : "o"}]`,
+      // a soft contact shadow under the feet, so the character stands on the ground of the scene instead of floating on top of it
+      `color=c=black:s=${Math.round((cw * 0.8) / 2) * 2}x${Math.round((cw * 0.14) / 2) * 2}:r=30,format=rgba,geq=r='0':g='0':b='0':a='110*max(0,1-pow((X-W/2)/(W/2),2)-pow((Y-H/2)/(H/2),2))'[${L}shd]`,
+      `[${L}${stk ? "bg2" : "bg"}][${L}shd]overlay=x='${cx}-w/2+${sl}':y='${feet}-h*0.4':shortest=1[${L}bgs]`,
+      `[${L}bgs][${L}ch]overlay=x='${cx}-w/2+(${em.dx})*${ch}+${sl}':y='${feet}-h+(${em.dy})*${ch}+${marg}*(${S})':eval=frame[${L}${markFile ? "o0" : "o"}]`,
       ...(markFile
         ? (() => {
             const xi = m + (rig ? limbs.length + 2 : 1) + (act.photo ? 1 : 0) + (fgIn ? 1 : 0) + (stk ? 1 : 0);
