@@ -25,7 +25,7 @@ import {
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
-import { makeVectorScene, pickVectors, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
+import { makeVectorScene, motionEvents, MOTION_STYLE, STILL_TYPES, pickVectors, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
 import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
 import { FONT, FONTS_DIR, STEP_LABEL, blocked, clean, download, makeVoice, mapLimit, probeSeconds, pruneRenders, setStatus, type Db } from "./pipeline";
@@ -651,7 +651,7 @@ const assTime = (t: number) => {
 };
 
 // Full lines of text; the word being said is highlighted. Word times follow word length across the real voice length.
-function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark: boolean, place: { top: number | null; left: number; right: number }): string {
+function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark: boolean, place: { top: number | null; left: number; right: number }, vec?: { type: string; text?: string; text2?: string } | null): string {
   void dark;
   // white letters, black outline, and a yellow box behind the word that is being said
   const base = "#ffffff";
@@ -693,13 +693,14 @@ function sceneAss(text: string, voiceSec: number, o: StoryOptions, g: Geo, dark:
       lines.push(`Dialogue: 1,${t0},${t1},Cap,,0,0,0,,${enter}${textBody}`);
     });
   }
+  const motion = vec && STILL_TYPES.has(vec.type as VectorType) ? motionEvents(vec as VectorSpec, g.W, voiceSec + 0.6) : [];
   return [
     "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${g.W}`, `PlayResY: ${g.H}`, "WrapStyle: 0", "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
     `Style: Cap,DejaVu Sans,${g.font},${assColor(base)},${assColor(base)},${assColor(edge)},&H00000000&,1,0,0,0,100,100,0,0,1,${g.outline},0,${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
     `Style: Box,DejaVu Sans,${g.font},&HFF000000&,&HFF000000&,&HFF000000&,&HFF000000&,1,0,0,0,100,100,0,0,3,0,0,${place.top === null ? 2 : 8},${place.left},${place.right},${place.top === null ? g.capMarginV : place.top},1`,
-    "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", ...lines, "",
+    "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", ...motion, ...lines, "",
   ].join("\n");
 }
 
@@ -908,7 +909,7 @@ export async function renderScene(i: number, p: Prepared, prev: Prepared | null,
     const place = long
       ? { top: alone ? g.capTopBig : null, left: !alone && side === "left" ? 780 : g.capMarginH, right: !alone && side === "right" ? 780 : g.capMarginH }
       : { top: alone ? g.capTopBig : g.capTopPhoto, left: g.capMarginH, right: g.capMarginH };
-    await writeFile(ass, sceneAss(scene.narration, p.voiceSec, o, g, dark, place));
+    await writeFile(ass, sceneAss(scene.narration, p.voiceSec, o, g, dark, place, scene.vector));
     tail.push(`subtitles=${ass}${existsSync(FONTS_DIR) ? `:fontsdir=${FONTS_DIR}` : ""}`);
   }
   tail.push("format=yuv420p");

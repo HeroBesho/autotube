@@ -45,16 +45,10 @@ ${Array.from({ length: 9 }, (_, k) => `<rect x="${k * 120}" y="0" width="60" hei
     case "sunburst":
       return `<rect width="1080" height="1920" fill="#ffc933"/>${rays(540, 820, 28, "#ffe066", 1)}${star(150, 300, 38, "#fff")}${star(930, 520, 30, "#fff")}${star(200, 1100, 26, "#fff")}${floor(1500, "#f3cf94")}`;
     case "questions": {
-      const q = (x: number, y: number, c: string, rot: number) => `<g transform="rotate(${rot} ${x} ${y})">${bigText("?", x, y, 520, c, OUT, 26)}</g>`;
-      return `<rect width="1080" height="1920" fill="#ffc933"/>${rays(540, 760, 28, "#ffe066", 1)}${q(230, 900, "#2fa8ff", -8)}${q(540, 800, "#ff4d4d", 0)}${q(850, 900, "#2ed18a", 8)}${floor(1500, "#f3cf94")}`;
+      return `<rect width="1080" height="1920" fill="#ffc933"/>${rays(540, 760, 28, "#ffe066", 1)}${star(150, 300, 38, "#fff")}${star(930, 520, 30, "#fff")}${floor(1500, "#f3cf94")}`;
     }
-    case "numbers": {
-      const t = esc(v.text || "?").slice(0, 8);
-      const size = t.length <= 2 ? 440 : t.length <= 4 ? 280 : 200;
-      return `<defs><radialGradient id="pk" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffe3ea"/><stop offset="1" stop-color="#ffb3c7"/></radialGradient></defs><rect width="1080" height="1920" fill="url(#pk)"/>${rays(540, 700, 24, "#fff", 0.35)}
-<rect x="110" y="380" width="860" height="${size * 0.95}" rx="90" fill="#2fa8ff" stroke="${OUT}" stroke-width="16" transform="rotate(-3 540 700)"/>
-<g transform="rotate(-3 540 700)">${bigText(t, 540, 380 + size * 0.75, size, "#fff", OUT, 24)}</g>${star(130, 300, 36, "#fff")}${star(960, 300, 30, "#ffd43b")}${star(900, 1150, 28, "#fff")}${floor(1500, "#f3cf94")}`;
-    }
+    case "numbers":
+      return `<defs><radialGradient id="pk" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffe3ea"/><stop offset="1" stop-color="#ffb3c7"/></radialGradient></defs><rect width="1080" height="1920" fill="url(#pk)"/>${rays(540, 700, 24, "#fff", 0.35)}${star(130, 300, 36, "#fff")}${star(960, 300, 30, "#ffd43b")}${star(900, 1150, 28, "#fff")}${floor(1500, "#f3cf94")}`;
     case "globe": {
       let s = "";
       for (let k = 0; k < 40; k++) s += `<circle cx="${(rnd(k) * 1080).toFixed(0)}" cy="${(rnd(k + 50) * 1600).toFixed(0)}" r="${(3 + rnd(k + 9) * 5).toFixed(0)}" fill="#fff" fill-opacity="0.85"/>`;
@@ -66,11 +60,8 @@ ${Array.from({ length: 9 }, (_, k) => `<rect x="${k * 120}" y="0" width="60" hei
 <ellipse cx="400" cy="560" rx="60" ry="30" fill="#fff" fill-opacity="0.35" transform="rotate(-30 400 560)"/>`;
     }
     case "vs": {
-      const a = esc(v.text || "A").slice(0, 10), b = esc(v.text2 || "B").slice(0, 10);
-      const fs = (t: string) => (t.length <= 2 ? 230 : t.length <= 5 ? 130 : 84);
-      const card = (x: number, c: string, t: string) => `<rect x="${x}" y="420" width="440" height="560" rx="70" fill="${c}" stroke="${OUT}" stroke-width="14"/><rect x="${x + 28}" y="450" width="384" height="60" rx="30" fill="#fff" fill-opacity="0.35"/>${bigText(t, x + 220, 780, fs(t), "#fff", OUT, 20)}`;
-      return `<rect width="1080" height="1920" fill="#d8f4e6"/>${rays(540, 700, 24, "#fff", 0.5)}${card(60, "#ff9f1c", a)}${card(580, "#2fa8ff", b)}
-<circle cx="540" cy="700" r="76" fill="#ff4d6d" stroke="${OUT}" stroke-width="12"/>${bigText("VS", 540, 735, 84, "#fff", OUT, 10)}${floor(1500, "#f3cf94")}`;
+      const card = (x: number, c: string) => `<rect x="${x}" y="420" width="440" height="560" rx="70" fill="${c}" stroke="${OUT}" stroke-width="14"/><rect x="${x + 28}" y="450" width="384" height="60" rx="30" fill="#fff" fill-opacity="0.35"/>`;
+      return `<rect width="1080" height="1920" fill="#d8f4e6"/>${rays(540, 700, 24, "#fff", 0.5)}${card(60, "#ff9f1c")}${card(580, "#2fa8ff")}${floor(1500, "#f3cf94")}`;
     }
   }
 }
@@ -102,4 +93,55 @@ export function pickVectors(scenes: PickScene[]): number {
     if (gl < 1 && /\b(world|worldwide|global|planet|earth|countries|everywhere)\b/i.test(t)) { s.vector = { type: "globe" }; gl++; n++; count++; }
   }
   return count;
+}
+
+// ---------------------------------------------------------------- motion graphics (drawn in the caption layer, so they stay sharp and in time with the voice)
+// The picture of these scenes holds no camera move, so the moving parts line up with it. Coordinates are in the 1080x1920 design space and scaled to the video.
+const t2 = (sec: number) => { const cs = Math.max(0, Math.round(sec * 100)); const h = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), s2 = Math.floor((cs % 6000) / 100); return `${h}:${String(m).padStart(2, "0")}:${String(s2).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`; };
+const bgr = (hex: string) => `&H${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}&`;
+export const MOTION_STYLE = "Style: Mot,DejaVu Sans,60,&H00FFFFFF&,&H00FFFFFF&,&H00402B2B&,&H00000000&,1,0,0,0,100,100,0,0,1,10,0,5,0,0,0,1";
+export const STILL_TYPES = new Set<VectorType>(["numbers", "questions", "vs"]);
+
+export function motionEvents(v: VectorSpec, W: number, sec: number): string[] {
+  const k = W / 1080, ev: string[] = [];
+  const P = (x: number) => Math.round(x * k);
+  const end = t2(Math.max(1, sec));
+  const line = (a: number, layer: number, text: string) => ev.push(`Dialogue: ${layer},${t2(a)},${end},Mot,,0,0,0,,${text}`);
+  const pulse = (from: number) => { let o = ""; for (let t = from; t < sec * 1000 - 800; t += 900) o += `\\t(${t},${t + 450},\\fscx106\\fscy106)\\t(${t + 450},${t + 900},\\fscx100\\fscy100)`; return o.replace(/\\\\/g, "\\"); };
+  if (v.type === "numbers") {
+    const txt = esc(v.text || "?").slice(0, 8);
+    const fs = P(txt.length <= 2 ? 560 : txt.length <= 4 ? 400 : 280);
+    const pct = /%$/.test(txt) ? Number.parseFloat(txt) : NaN;
+    const year = /^(1[0-9]{3}|20[0-9]{2})$/.test(txt);
+    // the figure shoots in with overshoot, wobbles once, then pulses
+    line(0.12, 3, `{\\an5\\pos(${P(540)},${P(760)})\\fs${fs}\\bord${P(26)}\\1c&HFFFFFF&\\3c&H402B2B&\\fscx0\\fscy0\\frz-8\\t(0,260,\\fscx128\\fscy128\\frz4)\\t(260,420,\\fscx100\\fscy100\\frz0)${pulse(700)}}${txt}`);
+    // colour echo behind the figure, a little lower and to the side, for a cartoon sticker look
+    line(0.12, 2, `{\\an5\\pos(${P(552)},${P(776)})\\fs${fs}\\bord${P(26)}\\1c&HFFA82F&\\3c&HFFA82F&\\fscx0\\fscy0\\t(0,260,\\fscx128\\fscy128)\\t(260,420,\\fscx100\\fscy100)${pulse(700)}}${txt}`);
+    if (!Number.isNaN(pct)) {
+      // a bar that fills up to the percentage
+      const w = 760, h = 70, x0 = 160, y0 = 1180, fill = Math.max(2, Math.min(100, pct)) / 100;
+      const rr = (ww: number) => `m 0 0 l ${ww} 0 ${ww} ${h} 0 ${h}`;
+      line(0.3, 2, `{\\an7\\pos(${P(x0)},${P(y0)})\\p1\\bord${P(8)}\\3c&H402B2B&\\1c&HFFFFFF&\\fscx${P(1) ? Math.round(k * 100) : 100}\\fscy${Math.round(k * 100)}}${rr(w)}{\\p0}`);
+      line(0.45, 3, `{\\an7\\pos(${P(x0)},${P(y0)})\\p1\\bord0\\1c&H2FA8FF&\\fscx0\\fscy${Math.round(k * 100)}\\t(0,900,\\fscx${Math.round(k * 100 * fill)})}${rr(w)}{\\p0}`);
+    } else if (year) {
+      // a timeline that draws itself and ends in a dot that pops
+      line(0.3, 2, `{\\an4\\pos(${P(140)},${P(1230)})\\p1\\bord0\\1c&H402B2B&\\fscx0\\fscy${Math.round(k * 100)}\\t(0,800,\\fscx${Math.round(k * 100)})}m 0 0 l 800 0 800 18 0 18{\\p0}`);
+      line(1.1, 3, `{\\an5\\pos(${P(940)},${P(1239)})\\p1\\bord${P(6)}\\3c&H402B2B&\\1c&H4D4DFF&\\fscx0\\fscy0\\t(0,200,\\fscx${Math.round(k * 140)}\\fscy${Math.round(k * 140)})\\t(200,320,\\fscx${Math.round(k * 100)}\\fscy${Math.round(k * 100)})}m 0 -34 b 19 -34 34 -19 34 0 b 34 19 19 34 0 34 b -19 34 -34 19 -34 0 b -34 -19 -19 -34 0 -34{\\p0}`);
+    }
+  } else if (v.type === "questions") {
+    const marks: [number, number, string, number][] = [[230, 900, "&HFFA82F&", -8], [540, 800, "&H4D4DFF&", 0], [850, 900, "&H8AD12E&", 8]];
+    marks.forEach(([x, y, c, r], n) => {
+      const a = 0.15 + n * 0.22;
+      // each question mark drops in from above, squashes on landing, then bobs
+      line(a, 3, `{\\an5\\move(${P(x)},${P(-200)},${P(x)},${P(y)},0,380)\\fs${P(560)}\\bord${P(28)}\\1c${c}\\3c&H402B2B&\\frz${r}\\fscx90\\fscy120\\t(380,480,\\fscx125\\fscy80)\\t(480,640,\\fscx100\\fscy100)${pulse(900 + n * 300)}}?`);
+    });
+  } else if (v.type === "vs") {
+    const a = esc(v.text || "A").slice(0, 10), b = esc(v.text2 || "B").slice(0, 10);
+    const fs = (t: string) => P(t.length <= 2 ? 250 : t.length <= 5 ? 140 : 90);
+    line(0.1, 3, `{\\an5\\move(${P(-300)},${P(780)},${P(280)},${P(780)},0,380)\\fs${fs(a)}\\bord${P(20)}\\1c&HFFFFFF&\\3c&H402B2B&\\fscx110\\t(380,520,\\fscx100)}${a}`);
+    line(0.3, 3, `{\\an5\\move(${P(1380)},${P(780)},${P(800)},${P(780)},0,380)\\fs${fs(b)}\\bord${P(20)}\\1c&HFFFFFF&\\3c&H402B2B&\\fscx110\\t(380,520,\\fscx100)}${b}`);
+    line(0.7, 4, `{\\an5\\pos(${P(540)},${P(700)})\\fs${P(90)}\\bord${P(12)}\\1c&HFFFFFF&\\3c&H402B2B&\\fscx0\\fscy0\\frz-30\\t(0,240,\\fscx140\\fscy140\\frz8)\\t(240,380,\\fscx100\\fscy100\\frz0)}VS`);
+  }
+  void bgr;
+  return ev;
 }

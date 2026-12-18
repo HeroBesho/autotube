@@ -360,3 +360,6 @@ New `worker/cartoonscene.ts`: flat, thick-outlined cartoon scenes drawn by code,
 ## Update 50 — Code-drawn scenes are chosen by the program; no more stalls in the quality check
 - The writer AI never picked the code-drawn scenes (checked in the saved plans of the last 4 videos), so the program now picks up to 4 per video from the narration: a year or number → big number scene, "why/mystery/nobody knows" → question marks, "world/planet/countries" → globe. Never the first scene, the like-and-subscribe scene, the last scene, a scene with a red X, or two in a row.
 - A used-up painter during the quality check no longer parks the whole video for hours: the scene keeps its current picture.
+
+### Update 52 - Vector motion graphics
+Number, question and VS scenes are now animated by code: the figure shoots in with overshoot and pulses, percentage figures fill a bar, years draw a timeline that ends in a popping dot, question marks drop in and squash, VS cards slide in. They are drawn in the caption layer (sharp, in time with the voice, no AI used).
