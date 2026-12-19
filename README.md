@@ -373,3 +373,8 @@ After the cutting AI (rembg) runs, leftover background-coloured fringe within 2 
 
 ### Update 55 - Real facts only
 The free writer was inventing "facts" and sources (for example "NASA simulates Martian moods with The Sims", "Quake engine trains ISS astronauts"). Now every video starts from a real Wikipedia article (free, no key): the writer picks real article titles, the article text becomes the fact sheet, the writer may only use what it says, and the video's Sources line lists that article. If Wikipedia cannot be reached the old way is used. Set the worker variable REAL_FACTS=off to switch this off.
+
+### Update 56 - No more double picture, livelier objects
+- The backdrop of a scene is now painted as the empty place only. Before, it was painted from the writer's full scene text (astronauts, consoles, droplets...), and the same thing was painted again as the pop-in cut-out, so the original stayed in the background behind it. The program also removes the subject's words and people words from the backdrop text, and the writer is told to describe only the place.
+- The writer must pick one concrete drawable object as the subject (not "30% faster" or "a scenario").
+- The cut-out object now sways and squashes and stretches like a bouncing cartoon object instead of only sliding and floating.

@@ -226,13 +226,23 @@ const DIRECTOR =
   "The character is a curious presenter who discovers things together with the viewer: in about two scenes (never the first or the last) he asks the viewer one short, relevant question aloud (like 'Wait... how is that even possible?', 'Can you guess what happens next?' or 'Would you have noticed this?') and the very next scene answers it with a reveal; use different questions in every video and never more than two. Reveal information step by step with a surprising connection in each scene, tell it as a story and not as a list of facts. The ending connects back to the idea of the hook with a NEW memorable line or a thought-provoking question, never a generic call to action. ";
 
 // The pictures must tell the story in order, like a mini movie, with the exact thing and the changes that the lines talk about.
+// The backdrop of a scene whose subject is painted and cut out separately must show the empty PLACE only. Otherwise the picture holds the
+// subject (and the people, tools, screens the writer listed) twice: once in the backdrop and once as the pop-in cut-out on top of it.
+function placeOnly(prompt: string, subject: string): string {
+  const drop = new Set((subject.toLowerCase().match(/[\p{L}]{4,}/gu) ?? []).map((w) => w.replace(/s$/, "")));
+  const people = /\b(astronauts?|people|persons?|crowds?|characters?|men|man|women|woman|kids?|children|boys?|girls?|players?|gamers?|scientists?|engineers?|workers?|teens?|students?|animals?|creatures?|robots?|figures?|silhouettes?)\b/gi;
+  const words = prompt.replace(people, " ").split(/(\s+|,)/).filter((w) => !drop.has(w.toLowerCase().replace(/[^\p{L}]/gu, "").replace(/s$/, "")));
+  const place = words.join("").replace(/\s{2,}/g, " ").replace(/(,\s*){2,}/g, ", ").replace(/^[\s,]+|[\s,]+$/g, "");
+  return `${place || "a simple cartoon place"}, an empty scene: only the place and its background, nothing in the middle, the centre of the picture is open empty space`;
+}
+
 const DRAWN_STORY =
-  " EVERY BACKDROP \"prompt\" IS A COMPLETE, RICH CARTOON SCENE in the video's look, like a frame from an animated series: the place, the props, the mood and a few small fun details that match the line (for example a stage with curtains, a busy street with shops, a lab with bubbling jars), with an open floor area in the lower middle for the presenter and no people in it. Scenes are short (about 3 seconds), so make every picture clear at a glance. THE PICTURES TELL THE STORY AS A MINI MOVIE: each \"subject\" shows exactly what the narrator says at that moment, with the real details named, and when the story changes the picture changes with it. " +
+  " EVERY BACKDROP \"prompt\" IS ONLY THE EMPTY PLACE (the subject is painted separately and put on top of it, so never name the subject, people, characters, animals or the main object in the backdrop prompt): a RICH CARTOON PLACE in the video's look, like a frame from an animated series: the place, the props, the mood and a few small fun details that match the line (for example a stage with curtains, a busy street with shops, a lab with bubbling jars), with an open floor area in the lower middle for the presenter and no people in it. Scenes are short (about 3 seconds), so make every picture clear at a glance. THE PICTURES TELL THE STORY AS A MINI MOVIE: each \"subject\" shows exactly what the narrator says at that moment, with the real details named, and when the story changes the picture changes with it. " +
   "Example for 'Can the Great Wall be seen from space?': scene 1 subject 'planet Earth seen from space with a long glowing stone wall winding across it' (the claim); the scene that says it is false has subject 'planet Earth seen from space with NO wall, only clouds and oceans' (the truth), plus action no and mark x. " +
   "When a line says something is wrong, false, a myth or a mistake, give that scene \"action\": \"no\" (the character shakes his head and waves both hands) and \"mark\": \"x\" (a big red X pops up with an error sound), and the subject shows the true version. " +
   "VECTOR SCENES: use a vector backdrop instead of a painted one for about half of the scenes (they are free and always look right): numbers = a big figure or year on screen, put it in text (like 2001 or 3x or 90%); questions = three big question marks, for a mystery, an unknown or several possible explanations; globe = the whole world or many countries; vs = two things compared side by side, put the two short labels (max 10 characters) in text and text2; stage = a neutral cartoon stage, landscape = outdoors, sunburst = an exciting reveal. Use null when the scene needs a specific painted place or thing. With numbers, questions, globe or vs the subject is the drawing itself, so keep subject short. " +
   "CAMERA AND CUTS: choose a camera for every scene (punch on a shock or reveal, pull for a big dramatic moment, pan to reveal, push otherwise; do not use the same camera twice in a row) and a transition (cut for fast facts, flash for a reveal, whip when the place or topic changes); do not use more than 2 whips in a video. " +
-  "Never use a vague subject such as 'a question mark', 'a dotted line' or 'an icon'; always name the real object.";
+  "The subject must be ONE real, concrete, drawable object (a rocket, a telescope, a game controller, a gold coin), never an idea, a number, a percentage, a process or \"a scenario\". Never use a vague subject such as 'a question mark', 'a dotted line' or 'an icon'; always name the real object.";
 
 // The writer only gets real, checked facts: the topic is matched to a Wikipedia article and the article is its fact sheet.
 export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
@@ -1262,6 +1272,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
               stickers.set(i, st);
               (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "subject", source: "cut-out", provider: st.cut, note: "the drawn object was cut out of its background" });
             } else backdrop = { ...s, prompt: `${s.subject}, ${s.prompt}` };
+            if (st) backdrop = { ...s, prompt: placeOnly(s.prompt || s.search || s.narration, s.subject) };
           }
           let buf: Buffer | null = null;
           try {

@@ -400,6 +400,7 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
               v === 1 ? `${skY}-overlay_h/2-22*abs(sin(PI*t/1.1))*${pr}`
               : v === 2 ? `${skY}-overlay_h/2-pow(1-${pr},2)*${Math.round(g.H * 0.55)}+12*sin(2*PI*t/2.0)*${pr}`
               : `${skY}-overlay_h/2+30*sin(2*PI*t/2.4)`;
+            const DK = Math.ceil((Math.hypot(skW, skH) * 1.35) / 2) * 2;
             if (plan) {
               // the object does what the line says (kick, throw, roll...): it pops in where it starts, then follows its path
               const D = Math.ceil((Math.hypot(skW, skH) * 1.5) / 2) * 2;
@@ -410,7 +411,8 @@ export async function prepareAnimScene(i: number, dir: string, g: AnimGeo, art0:
               ];
             }
             return [
-              `[${si}:v]format=rgba,scale=w='max(2,trunc(${skW}*(${sc})/2)*2)':h='max(2,trunc(${skH}*(${sc})/2)*2)':eval=frame:flags=bicubic[${L}sk]`,
+              // alive, not a sliding picture: it sways, and squashes and stretches like a bouncing cartoon object
+              `[${si}:v]format=rgba,scale=${skW}:${skH}:flags=bicubic,pad=${DK}:${DK}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,rotate=a='${6 * (i % 2 ? -1 : 1)}*sin(2*PI*t/1.9+${i})*${pr}*PI/180':ow=${DK}:oh=${DK}:c=none,scale=w='max(2,trunc(${DK}*(${sc})*(1+0.06*sin(2*PI*t/1.1)*${pr})/2)*2)':h='max(2,trunc(${DK}*(${sc})*(1-0.06*sin(2*PI*t/1.1)*${pr})/2)*2)':eval=frame:flags=bicubic[${L}sk]`,
               `[${L}bg][${L}sk]overlay=x='${xe}':y='${ye}':eval=frame:enable='gte(t,${t0})'[${L}bg2]`,
             ];
           })()
