@@ -370,3 +370,6 @@ After the cutting AI (rembg) runs, leftover background-coloured fringe within 2 
 ### Update 54 - Health check fixes
 - The studio pages no longer crash when a logged-out visitor opens them (library error in the Vercel logs); they go to the start page.
 - The safety reviewer no longer stops harmless explainers as "misleading" (it had stopped 6 of the last 10 videos). It still blocks hate, sexual content, graphic violence, self-harm and harmful instructions.
+
+### Update 55 - Real facts only
+The free writer was inventing "facts" and sources (for example "NASA simulates Martian moods with The Sims", "Quake engine trains ISS astronauts"). Now every video starts from a real Wikipedia article (free, no key): the writer picks real article titles, the article text becomes the fact sheet, the writer may only use what it says, and the video's Sources line lists that article. If Wikipedia cannot be reached the old way is used. Set the worker variable REAL_FACTS=off to switch this off.

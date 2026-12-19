@@ -25,6 +25,7 @@ import {
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
+import { groundTopic } from "./facts";
 import { makeVectorScene, motionEvents, MOTION_STYLE, STILL_TYPES, pickVectors, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
 import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
 import { loadConfig, type Resolved, type VoiceCfg } from "./config";
@@ -233,7 +234,18 @@ const DRAWN_STORY =
   "CAMERA AND CUTS: choose a camera for every scene (punch on a shock or reveal, pull for a big dramatic moment, pan to reveal, push otherwise; do not use the same camera twice in a row) and a transition (cut for fast facts, flash for a reveal, whip when the place or topic changes); do not use more than 2 whips in a video. " +
   "Never use a vague subject such as 'a question mark', 'a dotted line' or 'an icon'; always name the real object.";
 
+// The writer only gets real, checked facts: the topic is matched to a Wikipedia article and the article is its fact sheet.
 export async function planStory(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
+  const long = o.format === "long";
+  const allowed = o.categories.length ? o.categories : long ? LONG_CATEGORIES : SHORT_CATEGORIES;
+  const g = process.env.REAL_FACTS === "off" ? null : await groundTopic(cfg.script!, { prompt: video.prompt, trends, categories: allowed, history, retryNote });
+  if (g) console.log(`[facts] grounded in ${g.source}`);
+  const plan = await planStoryRaw(cfg, g ? ({ ...video, prompt: g.prompt } as StoryVideo) : video, o, emotes, trackNames, langName, tone, trends, history, g ? "" : retryNote);
+  if (g) plan.sources = [g.source.replace(/ \(https?:[^)]*\)$/, "")];
+  return plan;
+}
+
+async function planStoryRaw(cfg: Resolved, video: StoryVideo, o: StoryOptions, emotes: EmoteInfo[], trackNames: string[], langName: string, tone: string, trends: string[], history: string[] = [], retryNote = ""): Promise<StoryPlan> {
   const script = cfg.script!;
   const long = o.format === "long";
   const emoteNames = emotes.map((e) => e.name);
