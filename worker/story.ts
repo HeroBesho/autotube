@@ -1358,11 +1358,11 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], sticker: stickers.get(i) ?? null, still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
       }
       // real picture-to-video on a free Kaggle GPU (when the Kaggle secrets are set): the hook and a few more scenes
-      if (o.pictures === "drawn" && kaggleOn() && !wide && scenes.length > 3) {
+      if (o.pictures === "drawn" && kaggleOn(cfg.kaggle) && !wide && scenes.length > 3) {
         const order = [...new Set([0, 3, 6, 9, 1, 4, 7, 2, 5, 8, 10, 11].filter((k) => k < scenes.length))]
           .filter((k) => prepared[k]?.picture && !prepared[k].scene.outro && !prepared[k].scene.vector)
           .slice(0, Number(process.env.KAGGLE_CLIPS) || 4);
-        const clips = await kaggleAnimate(order.map((k) => ({ i: k, file: prepared[k].picture as string })), cfg.hfToken ?? "", dir);
+        const clips = await kaggleAnimate(cfg.kaggle, order.map((k) => ({ i: k, file: prepared[k].picture as string })), cfg.hfToken ?? "", dir);
         for (const [k, f] of clips) {
           prepared[k].clip = f;
           (picLog.get(k) ?? picLog.set(k, []).get(k)!).push({ role: "motion", source: "AI video", provider: "Kaggle free GPU (Stable Video Diffusion)", note: "this picture was animated by an open picture-to-video model on a free Kaggle GPU" });

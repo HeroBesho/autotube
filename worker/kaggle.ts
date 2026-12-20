@@ -8,15 +8,17 @@ import { join } from "node:path";
 
 const sh = promisify(execFile);
 const API = "https://www.kaggle.com/api/v1";
-let off = false;
+export type KaggleCreds = { username: string; key: string };
+// switched off per account after a failure that will repeat (wrong key, GPU or phone check missing, model terms not accepted)
+const off = new Set<string>();
 
-export const kaggleOn = (): boolean => Boolean(process.env.KAGGLE_USERNAME && process.env.KAGGLE_KEY) && !off;
+export const kaggleOn = (c?: KaggleCreds): boolean => Boolean(c?.username && c.key) && !off.has(c!.username);
 
-const auth = () => `Basic ${Buffer.from(`${process.env.KAGGLE_USERNAME}:${process.env.KAGGLE_KEY}`).toString("base64")}`;
+const auth = (c: KaggleCreds) => `Basic ${Buffer.from(`${c.username}:${c.key}`).toString("base64")}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function api(path: string, init: RequestInit = {}): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
-  const r = await fetch(`${API}${path}`, { ...init, headers: { Authorization: auth(), "Content-Type": "application/json", ...(init.headers ?? {}) }, signal: AbortSignal.timeout(60000) });
+async function api(c: KaggleCreds, path: string, init: RequestInit = {}): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
+  const r = await fetch(`${API}${path}`, { ...init, headers: { Authorization: auth(c), "Content-Type": "application/json", ...(init.headers ?? {}) }, signal: AbortSignal.timeout(60000) });
   let json: Record<string, unknown> = {};
   try { json = (await r.json()) as Record<string, unknown>; } catch { /* no body */ }
   return { ok: r.ok, status: r.status, json };
@@ -49,22 +51,22 @@ for it in ITEMS:
 `;
 
 /** pics: scene index + picture file. Returns scene index -> clip file for the pictures that worked. */
-export async function kaggleAnimate(pics: { i: number; file: string }[], hfToken: string, dir: string, maxMin = 30): Promise<Map<number, string>> {
+export async function kaggleAnimate(c: KaggleCreds | undefined, pics: { i: number; file: string }[], hfToken: string, dir: string, maxMin = 30): Promise<Map<number, string>> {
   const got = new Map<number, string>();
-  if (!kaggleOn() || !pics.length) return got;
+  if (!c || !kaggleOn(c) || !pics.length) return got;
   try {
     const sharp = (await import("sharp")).default;
     const items: { i: number; b64: string }[] = [];
     for (const p of pics) items.push({ i: p.i, b64: (await sharp(p.file).resize(576, 1024, { fit: "cover" }).jpeg({ quality: 88 }).toBuffer()).toString("base64") });
-    const user = process.env.KAGGLE_USERNAME as string;
+    const user = c.username;
     const slug = `autotube-clips-${Date.now().toString(36)}`;
-    const push = await api("/kernels/push", {
+    const push = await api(c, "/kernels/push", {
       method: "POST",
       body: JSON.stringify({ slug, newTitle: slug, text: script(items, hfToken, Number(process.env.KAGGLE_MOTION) || 140), language: "python", kernelType: "script", isPrivate: true, enableGpu: true, enableInternet: true, datasetDataSources: [], kernelDataSources: [], competitionDataSources: [], categoryIds: [] }),
     });
     if (!push.ok || push.json.error) {
       console.log(`Kaggle video: could not start (${push.status} ${String(push.json.error ?? push.json.message ?? "").slice(0, 160)})`);
-      if (push.status === 401 || push.status === 403) off = true;
+      if (push.status === 401 || push.status === 403) off.add(c.username);
       return got;
     }
     console.log(`Kaggle video: started ${slug} with ${items.length} pictures`);
@@ -72,16 +74,16 @@ export async function kaggleAnimate(pics: { i: number; file: string }[], hfToken
     let state = "";
     while (Date.now() < end) {
       await sleep(30000);
-      const st = await api(`/kernels/status?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(slug)}`).catch(() => null);
+      const st = await api(c, `/kernels/status?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(slug)}`).catch(() => null);
       state = String(st?.json?.status ?? "").toLowerCase();
       if (/complete|error|cancel/.test(state)) break;
     }
     if (!/complete/.test(state)) {
       console.log(`Kaggle video: stopped (${state || "no answer"}) ${/error/.test(state) ? "- see the notebook log on Kaggle" : ""}`);
-      if (/error/.test(state)) off = true; // most likely the model terms were not accepted or the account is not phone-verified: do not retry for every video
+      if (/error/.test(state)) off.add(c.username); // most likely the model terms were not accepted or the account is not phone-verified: do not retry for every video
       return got;
     }
-    const out = await api(`/kernels/output?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(slug)}`);
+    const out = await api(c, `/kernels/output?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(slug)}`);
     const files = (out.json.files as { fileName?: string; url?: string }[] | undefined) ?? [];
     for (const f of files) {
       const m = /clip(\d+)\.mp4$/.exec(f.fileName ?? "");

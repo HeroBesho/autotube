@@ -24,6 +24,8 @@ export async function getKeyStatus(userId: string, channelId?: string): Promise<
       out[provider] = { kind: kind || null, last4: row.last4 as string | null, label: null, backup: backup || null };
     } else if (provider === "ytapp") {
       out.ytapp = { kind: null, last4: row.last4 as string | null, label: row.label as string | null };
+    } else if (provider === "kaggle") {
+      out.kaggle = { kind: null, last4: row.last4 as string | null, label: row.label as string | null };
     } else if (provider === "youtube" && (!channelId || row.channel_id === channelId)) {
       out.youtube = { kind: null, last4: row.last4 as string | null, label: row.label as string | null };
     }

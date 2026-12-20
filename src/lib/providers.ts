@@ -392,7 +392,7 @@ export const isKeySlot = (v: string): v is KeySlot => (KEY_SLOTS as readonly str
 export const LEGACY_PROVIDERS: Record<string, KeySlot> = { openai: "script", elevenlabs: "voice", fal: "video", replicate: "video" };
 
 export type SlotStatus = Partial<
-  Record<Slot | "ytapp", { kind: string | null; last4: string | null; label: string | null; backup?: string | null }>
+  Record<Slot | "ytapp" | "kaggle", { kind: string | null; last4: string | null; label: string | null; backup?: string | null }>
 >;
 
 // Only https addresses of public hosts are accepted for custom endpoints.
