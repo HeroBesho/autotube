@@ -25,6 +25,8 @@ import {
 import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
+import { designFx, makeFxClip } from "./motionfx";
+import { kaggleAnimate, kaggleOn } from "./kaggle";
 import { groundTopic } from "./facts";
 import { makeVectorScene, motionEvents, MOTION_STYLE, STILL_TYPES, pickVectors, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
 import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
@@ -1355,17 +1357,41 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       for (let i = 0; i < scenes.length; i++) {
         prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], sticker: stickers.get(i) ?? null, still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
       }
+      // real picture-to-video on a free Kaggle GPU (when the Kaggle secrets are set): the hook and a few more scenes
+      if (o.pictures === "drawn" && kaggleOn() && !wide && scenes.length > 3) {
+        const order = [...new Set([0, 3, 6, 9, 1, 4, 7, 2, 5, 8, 10, 11].filter((k) => k < scenes.length))]
+          .filter((k) => prepared[k]?.picture && !prepared[k].scene.outro && !prepared[k].scene.vector)
+          .slice(0, Number(process.env.KAGGLE_CLIPS) || 4);
+        const clips = await kaggleAnimate(order.map((k) => ({ i: k, file: prepared[k].picture as string })), cfg.hfToken ?? "", dir);
+        for (const [k, f] of clips) {
+          prepared[k].clip = f;
+          (picLog.get(k) ?? picLog.set(k, []).get(k)!).push({ role: "motion", source: "AI video", provider: "Kaggle free GPU (Stable Video Diffusion)", note: "this picture was animated by an open picture-to-video model on a free Kaggle GPU" });
+        }
+      }
       // the free picture-to-video AI: as many scenes as the free GPU time allows (hook first, then spread out); when the free time is used up the rest keep the normal animation (needs a Hugging Face token)
       if (o.pictures === "drawn" && cfg.hfToken && !wide && scenes.length > 3) {
         for (const i of [...new Set([0, 3, 6, 9, 1, 4, 7, 2, 5, 8, 10, 11].filter((k) => k < scenes.length))].slice(0, Number(process.env.HF_VIDEO_CLIPS) || 3)) {
           const pic = prepared[i]?.picture;
-          if (!pic || prepared[i]?.scene.outro) continue;
+          if (!pic || prepared[i]?.scene.outro || prepared[i]?.clip) continue;
           const v = await animatePicture(pic, `${scenes[i].prompt || scenes[i].subject || "cartoon scene"}, gentle natural motion, cartoon animation`, cfg.hfToken, dir, `i2v${i}`, Math.min(4, voices[i].sec)).catch(() => null);
           if (v) {
             prepared[i].clip = v.file;
             (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "motion", source: "AI video", provider: v.space, note: "this picture was animated by a free picture-to-video AI" });
           }
         }
+      }
+      // every other picture still gets real motion drawn by code (bubbles, stars, leaves, drifting fish / birds / planets, rain, snow...), chosen from the words of the line
+      if (o.pictures === "drawn" && process.env.FX_CLIPS !== "off") {
+        await mapLimit(scenes.map((_, i) => i), 2, async (i) => {
+          const pr = prepared[i];
+          if (!pr?.picture || pr.clip || pr.scene.outro || pr.scene.vector) return;
+          const d = designFx(`${pr.scene.narration} ${pr.scene.subject ?? ""} ${pr.scene.prompt ?? ""}`, i);
+          const f = await makeFxClip(pr.picture, d, g.W, g.H, voices[i].sec + 1.2, dir, `fx${i}`, i);
+          if (f) {
+            pr.clip = f;
+            (picLog.get(i) ?? picLog.set(i, []).get(i)!).push({ role: "motion", source: "built-in", note: `drawn motion: ${[...d.fx, ...d.drift].join(", ")}` });
+          }
+        });
       }
       const look = await prepareLook(db, video, o, g, dir);
       const rendered: { file: string; sec: number }[] = [];
