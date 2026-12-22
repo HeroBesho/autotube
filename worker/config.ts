@@ -29,7 +29,7 @@ export type Resolved = {
   hfToken?: string; // a Hugging Face token (from a Hugging Face Drawing AI): also used for the free picture-to-video AI
   art?: ArtCfg; // the Drawing AI: paints the pictures of "drawn" videos
   arts?: ArtCfg[]; // the main Drawing AI first, then its backup: the next one paints when one is used up
-  kaggle?: { username: string; key: string }; // the person's own Kaggle account (free GPU for real picture-to-video)
+  kaggle?: { token?: string; username?: string; key?: string }; // the person's own Kaggle account (free GPU for real picture-to-video)
   youtube?: string;
   google?: { clientId: string; clientSecret: string };
 };
@@ -144,11 +144,13 @@ export async function loadConfig(db: Db, userId: string, channelId?: string | nu
 
   let kaggle: Resolved["kaggle"];
   try {
-    const k = raw.kaggle ? (JSON.parse(raw.kaggle) as { username?: string; key?: string }) : null;
-    if (k?.username && k.key) kaggle = { username: k.username, key: k.key };
+    const k = raw.kaggle ? (JSON.parse(raw.kaggle) as { token?: string; username?: string; key?: string }) : null;
+    if (k?.token) kaggle = { token: k.token };
+    else if (k?.username && k.key) kaggle = { username: k.username, key: k.key };
   } catch {
     /* not set */
   }
+  if (!kaggle && process.env.KAGGLE_API_TOKEN) kaggle = { token: process.env.KAGGLE_API_TOKEN };
   if (!kaggle && process.env.KAGGLE_USERNAME && process.env.KAGGLE_KEY) kaggle = { username: process.env.KAGGLE_USERNAME, key: process.env.KAGGLE_KEY };
 
   const hf = [ac, ac?.backup].find((c) => c?.kind === "huggingface" && c.key);

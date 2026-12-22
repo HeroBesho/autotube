@@ -385,3 +385,6 @@ The free writer was inventing "facts" and sources (for example "NASA simulates M
 
 ### Update 58 - Every user adds their own Kaggle account
 The API keys tab has a new "Kaggle: free GPU for real animated clips" card. Each user pastes their own Kaggle username and API key (steps are on the card). The key is checked with Kaggle, stored encrypted like the other keys, and the worker uses that user's own free GPU time for their videos. The `KAGGLE_USERNAME` / `KAGGLE_KEY` GitHub secrets are now only a fallback for accounts that have not added their own.
+
+### Update 59 - Kaggle uses one API token
+The Kaggle card takes only the new Kaggle API token (starts with KGAT_, Settings > API Tokens > Create New Token). It is checked with Kaggle, stored encrypted and sent as a Bearer token; the account name is found by the worker. Older username + key pairs saved before still work. Worker fallback secret: `KAGGLE_API_TOKEN`.

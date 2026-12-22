@@ -119,7 +119,6 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
   const [appBusy, setAppBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const kg = status.kaggle;
-  const [kgUser, setKgUser] = useState("");
   const [kgKey, setKgKey] = useState("");
   const [kgMsg, setKgMsg] = useState<Msg | null>(null);
   const [kgBusy, setKgBusy] = useState(false);
@@ -127,11 +126,10 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
   async function saveKaggle() {
     setKgBusy(true);
     setKgMsg(null);
-    const res = await fetch("/api/kaggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: kgUser, key: kgKey }) });
+    const res = await fetch("/api/kaggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: kgKey }) });
     const data = await res.json().catch(() => ({}));
     setKgBusy(false);
     if (!res.ok) return setKgMsg({ kind: "error", text: data.error ?? "Could not save." });
-    setKgUser("");
     setKgKey("");
     setKgMsg({ kind: "ok", text: "Saved and checked. Your next videos can use your free Kaggle GPU." });
     router.refresh();
@@ -415,7 +413,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
             </p>
           </div>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${kg ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
-            {kg ? `Saved: ${kg.label ?? "your account"}` : "Not set"}
+            {kg ? `Saved, token ends in ${kg.last4 ?? "..."}` : "Not set"}
           </span>
         </div>
         <details className="group mt-4" open={!kg}>
@@ -429,9 +427,8 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
             <li>
               Open{" "}
               <a href="https://www.kaggle.com/settings" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">Settings</a>
-              , scroll to API and click Create New Token. A kaggle.json file downloads.
+              , scroll to API Tokens and click Create New Token. Copy the token (it starts with KGAT_). Kaggle shows it only once. Paste it below.
             </li>
-            <li>Open that file in any text editor. Copy the username and the key from it and paste them below.</li>
             <li>
               Log in at{" "}
               <a href="https://huggingface.co/stabilityai/stable-video-diffusion-img2vid-xt" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">this Hugging Face page</a>
@@ -441,12 +438,8 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
         </details>
         <div className="mt-4 space-y-3">
           <div>
-            <label htmlFor="kg-user" className="text-sm text-mist">Kaggle username</label>
-            <input id="kg-user" value={kgUser} onChange={(e) => setKgUser(e.target.value)} autoComplete="off" placeholder="your-kaggle-username" className="field mt-1 w-full max-w-xl" />
-          </div>
-          <div>
-            <label htmlFor="kg-key" className="text-sm text-mist">Kaggle key</label>
-            <input id="kg-key" type="password" value={kgKey} onChange={(e) => setKgKey(e.target.value)} autoComplete="off" placeholder="the key from kaggle.json" className="field mt-1 w-full max-w-xl" />
+            <label htmlFor="kg-key" className="text-sm text-mist">Kaggle API token</label>
+            <input id="kg-key" type="password" value={kgKey} onChange={(e) => setKgKey(e.target.value)} autoComplete="off" placeholder="KGAT_..." className="field mt-1 w-full max-w-xl" />
           </div>
           <div className="flex flex-wrap gap-3">
             <button onClick={saveKaggle} disabled={kgBusy} className="btn-tally">{kgBusy ? "Checking..." : "Save"}</button>
