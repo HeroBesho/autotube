@@ -6,9 +6,14 @@ export type ArtCfg =
   | { kind: "cloudflare"; account: string; key: string }
   | { kind: "api"; baseUrl: string; model: string; key: string }
   | { kind: "hf"; key: string }
-  | { kind: "horde" };
+  | { kind: "horde" }
+  | { kind: "kaggle"; creds: import("./kaggle").KaggleCreds; hf: string; dir: string };
 
 export async function paintArt(cfg: ArtCfg, prompt: string): Promise<Buffer> {
+  if (cfg.kind === "kaggle") {
+    const { kaggleDrawOne } = await import("./kaggle");
+    return kaggleDrawOne(cfg.creds, prompt, cfg.hf, cfg.dir);
+  }
   if (cfg.kind === "horde") {
     const { hordeImage } = await import("./providers");
     return hordeImage(prompt.slice(0, 900), false);

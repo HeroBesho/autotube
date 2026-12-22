@@ -529,6 +529,16 @@ const LOOKS: Record<string, string> = {
 };
 let videoStyle = STYLES[0];
 
+// Kaggle takes all the scenes at once (one notebook run); the other painters are asked two at a time
+let gateBusy = 0;
+const gateWait: (() => void)[] = [];
+async function gated(eng: Parameters<typeof paintArt>[0], prompt: string): Promise<Buffer> {
+  if (eng.kind === "kaggle") return paintArt(eng, prompt);
+  while (gateBusy >= 2) await new Promise<void>((r) => gateWait.push(r));
+  gateBusy++;
+  try { return await paintArt(eng, prompt); } finally { gateBusy--; gateWait.shift()?.(); }
+}
+
 async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: { ai: number; credits?: string[]; used?: Set<string>; artDown?: boolean; artOff?: Set<number>; artFail?: Map<number, number>; strict?: boolean; log?: Map<number, PicLog[]> }, mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn", drawnStyle = false): Promise<Buffer | null> {
   // what happened to this picture, for the video's Details page
   const rec = (e: Omit<PicLog, "role">) => {
@@ -579,14 +589,15 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       try {
         let img: Buffer;
         try {
-          img = await paintArt(eng, `${prompt}, ${style}`);
+          // the Kaggle painter reads only the first 77 words-pieces of a prompt: short scene text first, short style after
+          img = await gated(eng, eng.kind === "kaggle" ? `${prompt.slice(0, 230)}, ${videoStyle.slice(0, 140)}, no text` : `${prompt}, ${style}`);
         } catch (e0) {
           // the painter's safety filter sometimes rejects an innocent prompt: try once more with a plain, family-friendly version
           if (!/NSFW/i.test(e0 instanceof Error ? e0.message : "")) throw e0;
-          img = await paintArt(eng, `a cute family-friendly cartoon illustration of ${(scene.subject || prompt).slice(0, 90)}, ${style}`);
+          img = await gated(eng, `a cute family-friendly cartoon illustration of ${(scene.subject || prompt).slice(0, 90)}, ${eng.kind === "kaggle" ? videoStyle.slice(0, 140) : style}`);
         }
         (state.artFail ??= new Map()).set(k, 0);
-        rec({ source: "AI drawing", provider: eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : eng.kind === "hf" ? "Hugging Face FLUX.1-schnell" : eng.kind === "horde" ? "Stable Horde" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
+        rec({ source: "AI drawing", provider: eng.kind === "kaggle" ? "Kaggle free GPU (SDXL-Turbo)" : eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : eng.kind === "hf" ? "Hugging Face FLUX.1-schnell" : eng.kind === "horde" ? "Stable Horde" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
         return img;
       } catch (e) {
         const why = e instanceof Error ? e.message : "error";
@@ -598,7 +609,7 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
           state.artFail.set(k, f);
           if (f >= 3) { (state.artOff ??= new Set()).add(k); console.log(`Drawing AI ${k + 1} keeps failing: switched off for this video`); }
         }
-        rec({ source: "failed", provider: eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : eng.kind === "hf" ? "Drawing AI (Hugging Face)" : eng.kind === "horde" ? "Drawing AI (Stable Horde)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
+        rec({ source: "failed", provider: eng.kind === "kaggle" ? "Drawing AI (Kaggle)" : eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : eng.kind === "hf" ? "Drawing AI (Hugging Face)" : eng.kind === "horde" ? "Drawing AI (Stable Horde)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
       }
     }
     if (engines.length && state.artOff && state.artOff.size >= engines.length) state.artDown = true;
@@ -1088,6 +1099,13 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     }
     const o = video.story as StoryOptions | null;
     const saved = isSavedStory(video.plan) ? video.plan : null;
+    // Kaggle (the person's own free GPU) is the FIRST Drawing AI; when its free time is used up or it fails, the next one (Cloudflare...) paints
+    if (o?.pictures === "drawn" && kaggleOn(cfg.kaggle) && process.env.KAGGLE_DRAW !== "off") {
+      const ke = { kind: "kaggle" as const, creds: cfg.kaggle!, hf: cfg.hfToken ?? "", dir };
+      const rest = cfg.arts?.length ? cfg.arts : cfg.art ? [cfg.art] : [];
+      (cfg as { arts?: unknown }).arts = [ke, ...rest];
+      if (!cfg.art) (cfg as { art?: unknown }).art = ke;
+    }
     if (!o || (o.format !== "short" && o.format !== "long")) throw new ProviderError("This video has no story settings.");
     if ((!cfg.script && !saved) || !cfg.youtube || !cfg.google) {
       return void (await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: "A script writer key, your Google app or your YouTube channel is missing. Add it on the API keys tab and try again." }));
@@ -1218,6 +1236,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           const first = s.visual === "photo" ? "stock" : "ai";
           // the thing the line is about is painted on its own and cut out, so it can pop in, float and be pointed at
           let backdrop = s;
+          let preDone: Promise<Buffer | null> | null = null; // a backdrop already being painted next to the subject (Kaggle batches them)
           let vecBuf: Buffer | null = null;
           // the painters are all down (quota used up or not answering): the scene is drawn by code in the same cartoon style instead of stalling the video for a day
           const FALL: VectorType[] = ["stage", "landscape", "sunburst"];
@@ -1263,6 +1282,10 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             return normalizePicture(rawv, join(dir, `pic${i}.png`), g.W * 2, g.H * 2, true);
           } else if (first === "ai" && s.subject) {
             const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
+            // with Kaggle the backdrop is asked for at the same time as the subject, so both go into the same notebook run
+            const kgNow = cfg.arts?.[0]?.kind === "kaggle" && !state.artOff?.has(0);
+            const pre = kgNow ? fetchPicture({ ...s, role: "backdrop", prompt: placeOnly(s.prompt || s.search || s.narration, s.subject) }, cfg, wide, state, first, true).catch(() => null) : null;
+            preDone = pre;
             let st: Sticker | null = null;
             // one retry, because a painting can occasionally come out wrong or the cut-out can fail
             for (let attempt = 0; attempt < 2 && !st; attempt++) {
@@ -1278,7 +1301,8 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           }
           let buf: Buffer | null = null;
           try {
-            buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
+            if (preDone && stickers.has(i)) buf = await preDone;
+            if (!buf) buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
             if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
           } catch (e) {
             if (fix || !(state.strict && state.artDown && limitWaitMs(e))) throw e;
@@ -1311,7 +1335,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         return normalizePicture(raw, join(dir, `pic${i}.png`), g.photo.w, g.photo.h);
       };
       if (o.pictures === "drawn" && !wide) console.log(`[video ${video.id}] ${pickVectors(scenes)} scenes will be drawn by code`);
-      const pictures = await mapLimit(scenes, 2, (s, i) => buildPicture(s, i));
+      const pictures = await mapLimit(scenes, cfg.arts?.[0]?.kind === "kaggle" ? scenes.length : 2, (s, i) => buildPicture(s, i));
 
       // the last picture is the first one again, so the loop has no jump (Shorts only)
       if (o.format === "short" && o.pictures === "drawn" && scenes.length > 3 && pictures[0] && scenes[0].visual === "ai" && scenes[scenes.length - 1].loopSlide != null && scenes[scenes.length - 1].visual === "ai") {

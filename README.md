@@ -388,3 +388,6 @@ The API keys tab has a new "Kaggle: free GPU for real animated clips" card. Each
 
 ### Update 59 - Kaggle uses one API token
 The Kaggle card takes only the new Kaggle API token (starts with KGAT_, Settings > API Tokens > Create New Token). It is checked with Kaggle, stored encrypted and sent as a Bearer token; the account name is found by the worker. Older username + key pairs saved before still work. Worker fallback secret: `KAGGLE_API_TOKEN`.
+
+### Update 60 - Kaggle draws first, Cloudflare takes over
+When a user has a Kaggle token, Kaggle is the FIRST Drawing AI: all pictures of a video (subjects and backdrops of every scene) are drawn by ONE notebook run on the user's free Kaggle GPU (SDXL-Turbo), then the same GPU animates some of them. When Kaggle cannot start (free GPU hours used up, no phone check, model terms missing) or fails, each picture falls back to the next painter (Cloudflare, then the code-drawn scenes) with no waiting; the next video tries Kaggle again first. Switch the Kaggle drawing off with `KAGGLE_DRAW=off`.

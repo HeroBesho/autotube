@@ -3,7 +3,7 @@
 // Switched on only when the worker has KAGGLE_USERNAME and KAGGLE_KEY (GitHub secrets). Any failure just leaves the normal animation in place.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const sh = promisify(execFile);
@@ -118,4 +118,113 @@ export async function kaggleAnimate(c: KaggleCreds | undefined, pics: { i: numbe
     console.log(`Kaggle video: skipped (${e instanceof Error ? e.message.slice(0, 120) : "error"})`);
   }
   return got;
+}
+
+// ---------------------------------------------------------------- drawing: Kaggle as the FIRST Drawing AI
+const drawScript = (items: { i: number; p: string }[], hf: string) => `
+import os, subprocess, sys, traceback
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "diffusers", "transformers", "accelerate"], check=False)
+os.environ["HF_TOKEN"] = ${JSON.stringify(hf)}
+import torch
+from diffusers import AutoPipelineForText2Image
+ITEMS = ${JSON.stringify(items)}
+pipe = AutoPipelineForText2Image.from_pretrained("stabilityai/sdxl-turbo", torch_dtype=torch.float16, variant="fp16", token=os.environ["HF_TOKEN"] or None).to("cuda")
+os.makedirs("/kaggle/working", exist_ok=True)
+for it in ITEMS:
+    try:
+        img = pipe(prompt=it["p"], num_inference_steps=4, guidance_scale=0.0, width=720, height=1280).images[0]
+        img.save("/kaggle/working/img%d.jpg" % it["i"], quality=93)
+        print("done", it["i"], flush=True)
+    except Exception:
+        traceback.print_exc()
+        print("failed", it["i"], flush=True)
+`;
+
+// words in Kaggle's answers that mean "no more free GPU time" (or the account cannot use the GPU), as opposed to a one-off hiccup
+const QUOTA = /quota|gpu.*(limit|exceed|unavailable)|limit.*gpu|too many|rate/i;
+
+async function runKernel(c: KaggleCreds, source: string, want: RegExp, maxMin: number, dir: string, tag: string): Promise<Map<number, string>> {
+  const got = new Map<number, string>();
+  let owner = c.username ?? "";
+  if (!owner) {
+    const mine = await api(c, "/kernels/list?mine=true&pageSize=5").catch(() => null);
+    const list = Array.isArray(mine?.json) ? (mine!.json as unknown as { ref?: string; ownerUser?: string }[]) : [];
+    owner = list.map((k) => k.ownerUser || String(k.ref ?? "").split("/").filter(Boolean).slice(-2)[0] || "").find(Boolean) ?? "";
+  }
+  const name = `autotube-${tag}-${Date.now().toString(36)}`;
+  const push = await api(c, "/kernels/push", {
+    method: "POST",
+    body: JSON.stringify({ slug: owner ? `${owner}/${name}` : name, newTitle: name, text: source, language: "python", kernelType: "script", isPrivate: true, enableGpu: true, enableInternet: true, datasetDataSources: [], kernelDataSources: [], competitionDataSources: [], categoryIds: [] }),
+  });
+  const pe = String(push.json.error ?? push.json.message ?? "");
+  if (!push.ok || push.json.error) {
+    if (push.status === 401 || push.status === 403) off.add(idOf(c));
+    throw new Error(`Kaggle could not start (${push.status} ${pe.slice(0, 140)})${QUOTA.test(pe) || push.status === 429 ? " - the free Kaggle GPU time is used up" : ""}`);
+  }
+  const m0 = /([\w.-]+)\/([\w.-]+)\/?$/.exec(String(push.json.ref ?? push.json.url ?? ""));
+  const user = c.username ?? m0?.[1] ?? owner;
+  const nb = m0?.[2] ?? name;
+  if (!user) throw new Error("Kaggle: could not tell the account name from Kaggle's answer");
+  console.log(`Kaggle ${tag}: started ${nb}`);
+  const end = Date.now() + maxMin * 60000;
+  let state = "", fail = "";
+  while (Date.now() < end) {
+    await sleep(20000);
+    const st = await api(c, `/kernels/status?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(nb)}`).catch(() => null);
+    state = String(st?.json?.status ?? "").toLowerCase();
+    fail = String(st?.json?.failureMessage ?? "");
+    if (/complete|error|cancel/.test(state)) break;
+  }
+  if (!/complete/.test(state)) {
+    // a notebook that failed will fail again (model terms not accepted, phone not verified...): switched off for this run
+    if (/error|cancel/.test(state)) off.add(idOf(c));
+    throw new Error(`Kaggle ${tag} stopped (${state || "no answer"} ${fail.slice(0, 120)}) - treated as used up or unavailable`);
+  }
+  const out = await api(c, `/kernels/output?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(nb)}`);
+  const files = (out.json.files as { fileName?: string; url?: string }[] | undefined) ?? [];
+  for (const f of files) {
+    const m = want.exec(f.fileName ?? "");
+    if (!m || !f.url) continue;
+    const r = await fetch(f.url, { signal: AbortSignal.timeout(120000) });
+    if (!r.ok) continue;
+    const file = join(dir, `${tag}${m[1]}${/\.mp4$/.test(f.fileName ?? "") ? ".mp4" : ".jpg"}`);
+    await writeFile(file, Buffer.from(await r.arrayBuffer()));
+    got.set(Number(m[1]), file);
+  }
+  return got;
+}
+
+type Waiting = { prompt: string; res: (b: Buffer) => void; rej: (e: Error) => void };
+const queues = new Map<string, { items: Waiting[]; timer?: NodeJS.Timeout; dir: string; hf: string }>();
+
+/** Asks Kaggle for one picture. Requests that arrive close together (all the scenes of a video) are drawn by ONE notebook run. */
+export function kaggleDrawOne(c: KaggleCreds, prompt: string, hf: string, dir: string): Promise<Buffer> {
+  if (!kaggleOn(c)) return Promise.reject(new Error("Kaggle is not available (used up or switched off)"));
+  const id = idOf(c);
+  const q = queues.get(id) ?? { items: [], dir, hf };
+  queues.set(id, q);
+  return new Promise<Buffer>((res, rej) => {
+    q.items.push({ prompt, res, rej });
+    if (q.timer) clearTimeout(q.timer);
+    q.timer = setTimeout(async () => {
+      queues.delete(id);
+      const batch = q.items.slice(0, 40);
+      const rest = q.items.slice(40);
+      for (const w of rest) w.rej(new Error("Kaggle batch is full - used up for now"));
+      try {
+        const items = batch.map((w, i) => ({ i, p: w.prompt.slice(0, 600) }));
+        console.log(`Kaggle drawing: ${items.length} pictures in one run`);
+        const files = await runKernel(c, drawScript(items, hf), /img(\d+)\.jpg$/, 25, dir, "draw");
+        for (let i = 0; i < batch.length; i++) {
+          const f = files.get(i);
+          if (f) batch[i].res(await readFile(f));
+          else batch[i].rej(new Error("Kaggle did not return this picture"));
+        }
+      } catch (e) {
+        const m = e instanceof Error ? e.message : "error";
+        console.log(`Kaggle drawing: ${m.slice(0, 200)}`);
+        for (const w of batch) w.rej(new Error(/used up/.test(m) ? m : `${m} - used up or unavailable`));
+      }
+    }, 25000);
+  });
 }
