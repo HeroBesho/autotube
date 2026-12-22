@@ -120,17 +120,19 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
   const [copied, setCopied] = useState(false);
   const kg = status.kaggle;
   const [kgKey, setKgKey] = useState("");
+  const [kgName, setKgName] = useState("");
   const [kgMsg, setKgMsg] = useState<Msg | null>(null);
   const [kgBusy, setKgBusy] = useState(false);
 
   async function saveKaggle() {
     setKgBusy(true);
     setKgMsg(null);
-    const res = await fetch("/api/kaggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: kgKey }) });
+    const res = await fetch("/api/kaggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: kgKey, username: kgName }) });
     const data = await res.json().catch(() => ({}));
     setKgBusy(false);
     if (!res.ok) return setKgMsg({ kind: "error", text: data.error ?? "Could not save." });
     setKgKey("");
+    setKgName("");
     setKgMsg({ kind: "ok", text: "Saved and checked. Your next videos can use your free Kaggle GPU." });
     router.refresh();
   }
@@ -440,6 +442,10 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
           <div>
             <label htmlFor="kg-key" className="text-sm text-mist">Kaggle API token</label>
             <input id="kg-key" type="password" value={kgKey} onChange={(e) => setKgKey(e.target.value)} autoComplete="off" placeholder="KGAT_..." className="field mt-1 w-full max-w-xl" />
+          </div>
+          <div>
+            <label htmlFor="kg-name" className="text-sm text-mist">Kaggle username (the name in your profile address, kaggle.com/<b>name</b>)</label>
+            <input id="kg-name" value={kgName} onChange={(e) => setKgName(e.target.value)} autoComplete="off" placeholder="your-kaggle-username" className="field mt-1 w-full max-w-xl" />
           </div>
           <div className="flex flex-wrap gap-3">
             <button onClick={saveKaggle} disabled={kgBusy} className="btn-tally">{kgBusy ? "Checking..." : "Save"}</button>

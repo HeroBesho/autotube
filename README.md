@@ -391,3 +391,7 @@ The Kaggle card takes only the new Kaggle API token (starts with KGAT_, Settings
 
 ### Update 60 - Kaggle draws first, Cloudflare takes over
 When a user has a Kaggle token, Kaggle is the FIRST Drawing AI: all pictures of a video (subjects and backdrops of every scene) are drawn by ONE notebook run on the user's free Kaggle GPU (SDXL-Turbo), then the same GPU animates some of them. When Kaggle cannot start (free GPU hours used up, no phone check, model terms missing) or fails, each picture falls back to the next painter (Cloudflare, then the code-drawn scenes) with no waiting; the next video tries Kaggle again first. Switch the Kaggle drawing off with `KAGGLE_DRAW=off`.
+
+### Update 61 - Kaggle username, and a limit never stalls a video
+- Kaggle needs the account name to start a notebook ("Invalid slug" otherwise), so the Kaggle card has an optional username field; clips and drawings both use it.
+- Scenes are now drawn side by side when Kaggle is on, so when all painters are used up a scene is finished with a code-drawn picture instead of one scene stopping the whole video for a day.

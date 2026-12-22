@@ -1271,7 +1271,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
               const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
               let st: Sticker | null = null;
               for (let attempt = 0; attempt < 2 && !st; attempt++) {
-                const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, same art style as: ${videoStyle}, bold outlines`, search: s.subject, visual: "ai" }, cfg, wide, state, "ai", true);
+                const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, same art style as: ${videoStyle}, bold outlines`, search: s.subject, visual: "ai" }, cfg, wide, state, "ai", true).catch((e) => { if (state.strict && limitWaitMs(e)) { state.artDown = true; return null; } throw e; });
                 st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
               }
               if (st) stickers.set(i, st);
@@ -1290,7 +1290,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             // one retry, because a painting can occasionally come out wrong or the cut-out can fail
             for (let attempt = 0; attempt < 2 && !st; attempt++) {
               if (state.strict && state.artDown) break;
-              const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai").catch((e) => { if (state.strict && state.artDown && limitWaitMs(e)) return null; throw e; });
+              const sb = await fetchPicture({ ...s, role: "subject", prompt: `${subj}, a single object, centred, isolated on a plain pure white background, the whole object visible, correct real-world shape and colours, same art style as: ${videoStyle}, soft flat shading, no ground, no shadow, no text, no extra objects` }, cfg, wide, state, "ai").catch((e) => { if (state.strict && limitWaitMs(e)) { state.artDown = true; return null; } throw e; });
               st = sb ? await makeSticker(sb, dir, `sticker${i}_${attempt}`).catch(() => null) : null;
             }
             if (st) {
@@ -1305,7 +1305,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             if (!buf) buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
             if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
           } catch (e) {
-            if (fix || !(state.strict && state.artDown && limitWaitMs(e))) throw e;
+            // all painters used up or failing (scenes run side by side, so another scene may not have noticed yet): finish this scene with a code-drawn one, never stall the whole video
+            if (fix || !(state.strict && limitWaitMs(e))) throw e;
+            state.artDown = true;
             const f = await vecFallback();
             if (f) return f;
             throw e;

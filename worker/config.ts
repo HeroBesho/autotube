@@ -145,12 +145,12 @@ export async function loadConfig(db: Db, userId: string, channelId?: string | nu
   let kaggle: Resolved["kaggle"];
   try {
     const k = raw.kaggle ? (JSON.parse(raw.kaggle) as { token?: string; username?: string; key?: string }) : null;
-    if (k?.token) kaggle = { token: k.token };
+    if (k?.token) kaggle = { token: k.token, username: k.username };
     else if (k?.username && k.key) kaggle = { username: k.username, key: k.key };
   } catch {
     /* not set */
   }
-  if (!kaggle && process.env.KAGGLE_API_TOKEN) kaggle = { token: process.env.KAGGLE_API_TOKEN };
+  if (!kaggle && process.env.KAGGLE_API_TOKEN) kaggle = { token: process.env.KAGGLE_API_TOKEN, username: process.env.KAGGLE_USERNAME || undefined };
   if (!kaggle && process.env.KAGGLE_USERNAME && process.env.KAGGLE_KEY) kaggle = { username: process.env.KAGGLE_USERNAME, key: process.env.KAGGLE_KEY };
 
   const hf = [ac, ac?.backup].find((c) => c?.kind === "huggingface" && c.key);

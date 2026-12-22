@@ -59,63 +59,20 @@ export async function kaggleAnimate(c: KaggleCreds | undefined, pics: { i: numbe
     const sharp = (await import("sharp")).default;
     const items: { i: number; b64: string }[] = [];
     for (const p of pics) items.push({ i: p.i, b64: (await sharp(p.file).resize(576, 1024, { fit: "cover" }).jpeg({ quality: 88 }).toBuffer()).toString("base64") });
-    // with only a token the account name is found from the account's own notebooks, when it has any
-    let owner = c.username ?? "";
-    if (!owner) {
-      const mine = await api(c, "/kernels/list?mine=true&pageSize=5").catch(() => null);
-      const list = Array.isArray(mine?.json) ? (mine!.json as unknown as { ref?: string; ownerUser?: string }[]) : [];
-      owner = list.map((k) => k.ownerUser || String(k.ref ?? "").split("/").filter(Boolean).slice(-2)[0] || "").find(Boolean) ?? "";
-    }
-    const name = `autotube-clips-${Date.now().toString(36)}`;
-    const slug = owner ? `${owner}/${name}` : name;
-    const push = await api(c, "/kernels/push", {
-      method: "POST",
-      body: JSON.stringify({ slug, newTitle: name, text: script(items, hfToken, Number(process.env.KAGGLE_MOTION) || 140), language: "python", kernelType: "script", isPrivate: true, enableGpu: true, enableInternet: true, datasetDataSources: [], kernelDataSources: [], competitionDataSources: [], categoryIds: [] }),
-    });
-    if (!push.ok || push.json.error) {
-      console.log(`Kaggle video: could not start (${push.status} ${String(push.json.error ?? push.json.message ?? "").slice(0, 160)})`);
-      if (push.status === 401 || push.status === 403) off.add(idOf(c));
-      return got;
-    }
-    // the account name comes back in the notebook address (user/slug), so only the token is needed
-    const m0 = /([\w.-]+)\/([\w.-]+)\/?$/.exec(String(push.json.ref ?? push.json.url ?? ""));
-    const user = c.username ?? m0?.[1] ?? "";
-    const nb = m0?.[2] ?? name;
-    if (!user) { console.log("Kaggle video: could not tell the account name from Kaggle's answer"); return got; }
-    console.log(`Kaggle video: started ${nb} with ${items.length} pictures`);
-    const end = Date.now() + maxMin * 60000;
-    let state = "";
-    while (Date.now() < end) {
-      await sleep(30000);
-      const st = await api(c, `/kernels/status?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(nb)}`).catch(() => null);
-      state = String(st?.json?.status ?? "").toLowerCase();
-      if (/complete|error|cancel/.test(state)) break;
-    }
-    if (!/complete/.test(state)) {
-      console.log(`Kaggle video: stopped (${state || "no answer"}) ${/error/.test(state) ? "- see the notebook log on Kaggle" : ""}`);
-      if (/error/.test(state)) off.add(idOf(c)); // most likely the model terms were not accepted or the account is not phone-verified: do not retry for every video
-      return got;
-    }
-    const out = await api(c, `/kernels/output?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(nb)}`);
-    const files = (out.json.files as { fileName?: string; url?: string }[] | undefined) ?? [];
-    for (const f of files) {
-      const m = /clip(\d+)\.mp4$/.exec(f.fileName ?? "");
-      if (!m || !f.url) continue;
-      const r = await fetch(f.url, { signal: AbortSignal.timeout(120000) });
-      if (!r.ok) continue;
-      const raw = join(dir, `kg${m[1]}.mp4`), pp = join(dir, `kg${m[1]}.pp.mp4`);
-      await writeFile(raw, Buffer.from(await r.arrayBuffer()));
+    const files = await runKernel(c, script(items, hfToken, Number(process.env.KAGGLE_MOTION) || 140), /clip(\d+)\.mp4$/, maxMin, dir, "clip");
+    for (const [k, raw] of files) {
+      const pp = join(dir, `kg${k}.pp.mp4`);
       // forward then backward, so the short clip loops smoothly
       try {
         await sh("ffmpeg", ["-y", "-i", raw, "-an", "-filter_complex", "[0:v]fps=30,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1[o]", "-map", "[o]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", pp], { maxBuffer: 1 << 26 });
-        got.set(Number(m[1]), pp);
+        got.set(k, pp);
       } catch {
-        got.set(Number(m[1]), raw);
+        got.set(k, raw);
       }
     }
     console.log(`Kaggle video: ${got.size} of ${items.length} clips received`);
   } catch (e) {
-    console.log(`Kaggle video: skipped (${e instanceof Error ? e.message.slice(0, 120) : "error"})`);
+    console.log(`Kaggle video: skipped (${e instanceof Error ? e.message.slice(0, 160) : "error"})`);
   }
   return got;
 }
@@ -151,10 +108,14 @@ async function runKernel(c: KaggleCreds, source: string, want: RegExp, maxMin: n
     const list = Array.isArray(mine?.json) ? (mine!.json as unknown as { ref?: string; ownerUser?: string }[]) : [];
     owner = list.map((k) => k.ownerUser || String(k.ref ?? "").split("/").filter(Boolean).slice(-2)[0] || "").find(Boolean) ?? "";
   }
+  if (!owner) {
+    off.add(idOf(c));
+    throw new Error("Kaggle needs your Kaggle username too: add it in the Kaggle card on the API keys tab");
+  }
   const name = `autotube-${tag}-${Date.now().toString(36)}`;
   const push = await api(c, "/kernels/push", {
     method: "POST",
-    body: JSON.stringify({ slug: owner ? `${owner}/${name}` : name, newTitle: name, text: source, language: "python", kernelType: "script", isPrivate: true, enableGpu: true, enableInternet: true, datasetDataSources: [], kernelDataSources: [], competitionDataSources: [], categoryIds: [] }),
+    body: JSON.stringify({ slug: `${owner}/${name}`, newTitle: name, text: source, language: "python", kernelType: "script", isPrivate: true, enableGpu: true, enableInternet: true, datasetDataSources: [], kernelDataSources: [], competitionDataSources: [], categoryIds: [] }),
   });
   const pe = String(push.json.error ?? push.json.message ?? "");
   if (!push.ok || push.json.error) {
