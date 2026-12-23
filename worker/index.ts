@@ -67,6 +67,33 @@ async function pickUpJobs() {
   }
 }
 
+// "Real AI video" videos wait (status voicing) while their clips are made on the person's free Kaggle GPU. Every few minutes one look
+// at the notebook is enough; the worker run is short, the GPU is not.
+async function pollWan() {
+  if (running >= CONCURRENCY) return;
+  const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const { data } = await db
+    .from("videos")
+    .select("id,user_id,channel_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url,plan,render_path,mode,story,updated_at")
+    .eq("status", "voicing")
+    .eq("mode", "story")
+    .lt("updated_at", cutoff)
+    .limit(5);
+  for (const v of (data ?? []) as unknown as { id: string; updated_at: string; story?: { pictures?: string } | null }[]) {
+    if (running >= CONCURRENCY) return;
+    if (v.story?.pictures !== "wan") continue;
+    const { data: claimed } = await db.from("videos").update({ updated_at: new Date().toISOString() }).eq("id", v.id).eq("status", "voicing").eq("updated_at", v.updated_at).select("id");
+    if (!claimed?.length) continue;
+    busyAt = Date.now();
+    running++;
+    processStory(db, v as unknown as Parameters<typeof processStory>[1])
+      .catch((e) => console.error("processStory crashed", e))
+      .finally(() => {
+        running--;
+      });
+  }
+}
+
 async function runAutopilot() {
   const nowIso = new Date().toISOString();
   const { data: dueRows } = await db
@@ -187,6 +214,7 @@ let lastCleanup = 0;
 async function tick() {
   try {
     await runAutopilot();
+    await pollWan();
     await pickUpJobs();
     void syncChannelStats(db).catch(() => undefined);
     if (Date.now() - lastCleanup > 5 * 60 * 1000) {

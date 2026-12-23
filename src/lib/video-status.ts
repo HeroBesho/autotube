@@ -16,7 +16,7 @@ export const STATUS_LABELS: Record<string, { text: string; tone: string }> = {
   writing: { text: "Writing", tone: "bg-tally/15 text-tally" },
   safety: { text: "Safety check", tone: "bg-tally/15 text-tally" },
   rendering: { text: "Rendering", tone: "bg-tally/15 text-tally" },
-  voicing: { text: "Adding voice", tone: "bg-tally/15 text-tally" },
+  voicing: { text: "Voice / AI clips", tone: "bg-tally/15 text-tally" },
   uploading: { text: "Uploading", tone: "bg-tally/15 text-tally" },
   review: { text: "Waiting for your OK", tone: "bg-amber-400/15 text-amber-300" },
   published: { text: "Published", tone: "bg-emerald-400/15 text-emerald-300" },

@@ -90,7 +90,7 @@ export default async function VideoDetailsPage({ params }: { params: { id: strin
           <Row label="Made by">{v.source === "auto" ? "Autopilot" : "Manual"}</Row>
           <Row label="Length">{v.duration_sec ? `${v.duration_sec}s planned` : ""}</Row>
           <Row label="Format">{d?.format}</Row>
-          <Row label="Pictures">{d?.pictures === "drawn" ? "Drawn by AI" : d?.pictures === "photos" ? "Real photos" : d?.pictures}</Row>
+          <Row label="Pictures">{d?.pictures === "drawn" ? "Drawn by AI" : d?.pictures === "wan" ? "Real AI video (Wan 2.2)" : d?.pictures === "photos" ? "Real photos" : d?.pictures}</Row>
           <Row label="Language">{d?.language}</Row>
           <Row label="Picture look">{d?.look ? ({ cute: "Cute flat cartoon", street: "Street cartoon", space: "Space", history: "History storybook", tech: "Neon tech", nature: "Nature", science: "Science lab", mystery: "Mystery" } as Record<string, string>)[d.look] ?? d.look : ""}</Row>
           <Row label="Voice">{d?.voice}</Row>

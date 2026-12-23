@@ -27,6 +27,7 @@ import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
 import { designFx, makeFxClip } from "./motionfx";
 import { kaggleAnimate, kaggleOn } from "./kaggle";
+import { renderWanVideo, type WanPlan } from "./wanvideo";
 import { groundTopic } from "./facts";
 import { makeVectorScene, motionEvents, MOTION_STYLE, STILL_TYPES, pickVectors, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
 import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
@@ -62,7 +63,7 @@ type Visual = "photo" | "ai" | "graphic" | "character" | "card" | "pixel" | "sha
 type GraphicKind = "stat" | "bars" | "timeline" | "versus" | "list";
 type Graphic = { kind: GraphicKind; title: string; items: { label: string; value: string }[] };
 type PicLog = { role: string; source: string; provider?: string; url?: string; note?: string };
-type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" | "circle" | "arrow"; camera?: "push" | "pull" | "pan" | "punch"; vector?: VectorSpec; trans?: "cut" | "flash" | "whip" };
+type Scene = { idx?: number; role?: "subject" | "backdrop"; narration: string; emote: string; side: "left" | "right" | "center"; visual: Visual; search: string; prompt: string; text: string; sfx: Sfx; graphic?: Graphic; art?: CodeArt; action?: Action; point?: { x: number; y: number }; subject?: string; motion?: Motion; outro?: boolean; loopSlide?: number; mark?: "x" | "circle" | "arrow"; camera?: "push" | "pull" | "pan" | "punch"; vector?: VectorSpec; trans?: "cut" | "flash" | "whip"; shot?: string; place?: string };
 type EmoteInfo = { name: string; description: string };
 type StoryPlan = { kind: "story"; title: string; description: string; tags: string[]; category: string; musicTrack: string; look?: string; sources?: string[]; scenes: Scene[] };
 
@@ -162,7 +163,7 @@ function normScene(raw: Partial<Scene> | undefined, emotes: string[], i: number)
   const trans = trRaw === "cut" || trRaw === "flash" || trRaw === "whip" ? (trRaw as "cut" | "flash" | "whip") : undefined;
   const vr = (raw as { vector?: { type?: unknown; text?: unknown; text2?: unknown } | null })?.vector;
   const vector: VectorSpec | undefined = vr && typeof vr === "object" && VECTOR_TYPES.includes(String(vr.type) as VectorType) ? { type: String(vr.type) as VectorType, text: clean(String(vr.text ?? ""), 10) || undefined, text2: clean(String(vr.text2 ?? ""), 10) || undefined } : undefined;
-  return { vector, camera, trans, narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx: sfx === "none" && mark === "x" ? "error" : sfx, mark, graphic, art, action: mark === "x" && act === "none" ? "no" : act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
+  return { shot: clean(String((raw as { shot?: unknown })?.shot ?? ""), 260) || undefined, place: clean(String((raw as { place?: unknown })?.place ?? ""), 120) || undefined, vector, camera, trans, narration, emote, side, visual, search: clean(String(raw?.search ?? ""), 80), prompt: clean(String(raw?.prompt ?? ""), 400), text: clean(String(raw?.text ?? ""), 60), sfx: sfx === "none" && mark === "x" ? "error" : sfx, mark, graphic, art, action: mark === "x" && act === "none" ? "no" : act, point, motion: subjectText ? motion : undefined, subject: clean(String((raw as { subject?: unknown })?.subject ?? ""), 120) || undefined };
 }
 
 // How the thing in the picture moves, and what the character does with it. Calm and smooth, never every scene.
@@ -198,13 +199,14 @@ const animHelp = () =>
   "The character's emotion is one of the emote names; choose the one that matches the exact feeling of the line, vary it, and never use one emotion more than twice in a row (a drawn emoji face pops up beside him showing it). Change the side now and then so the character walks to a new place. Never put text in the picture. " +
   'The character acts, he never just stands: give every scene an "action": "enter" (he pops in small and waves hello: use it in the first scene only), "wave" (waves his hand: greetings and the goodbye in the last scene), "point" (he points a finger at something in the picture; also give "point": {"x": 0-100, "y": 0-100} = where that thing is in the picture, for example the centre of the object you drew; use it whenever the line talks about something you drew), "present" (he shrinks and steps to the corner so the picture is big while he explains a topic; use it for 1 scene in 4), or "none". Mix them, and prefer point and present for explaining. ' + vectorHelp();
 
-const sceneShape = (mode: "ai" | "stock" | "mix" | "code" | "animated" | "drawn") =>
+const sceneShape = (mode: StoryOptions["pictures"]) =>
   '{"narration": string (spoken aloud, no stage directions), "feeling": string (one or two words: the feeling the character shows), "emote": one of the emote names that matches that feeling, "side": "left"|"right"|"center", ' +
   (mode === "drawn" ? '"visual": "ai"|"photo", "subject": string (when visual is ai: the one main thing, see the picture rules), "prompt": string (when visual is ai: the backdrop only), "search": string (when visual is photo: 2 to 5 English words naming the EXACT real thing, like "Eiffel Tower Paris" or "Nintendo Switch console"), "action": "none"|"enter"|"wave"|"point"|"present"|"kick"|"throw"|"hold"|"pet"|"jump"|"no", "vector": null | {"type": "landscape"|"stage"|"sunburst"|"questions"|"numbers"|"globe"|"vs", "text": "", "text2": ""} (a backdrop DRAWN BY CODE in the cute flat cartoon style: free, never wrong; see VECTOR SCENES), "camera": "push"|"pull"|"pan"|"punch" (push = slow zoom in, pull = slow zoom out for a big or dramatic moment, pan = sideways drift to reveal, punch = a fast zoom-in for a shock or reveal), "transition": "cut"|"flash"|"whip" (how this scene is entered: cut = hard cut for fast facts, flash = a white flash for a reveal, whip = a fast whip-pan blur for energy or a change of place), "mark": "x"|"circle"|"arrow"|"none" (x = a big red X, only on the line that says something is wrong, false or a myth, together with action no; circle = a red circle drawn around the subject and arrow = a red arrow pointing at it, for the line that tells the viewer to look at a detail), "motion": "float"|"bounce"|"kick"|"throw"|"roll"|"walk"|"hop"|"hold"|"pet"|"fall"|"spin" (how the subject moves), "point": {"x": number, "y": number} (only when action is point), ' : mode === "animated" ? '"visual": "pixel", "art": object (see the picture rules), "action": "none"|"enter"|"wave"|"point"|"present", "point": {"x": number, "y": number} (only when action is point), ' : `"visual": ${mode === "stock" ? '"photo"' : mode === "mix" ? '"ai"|"photo"' : mode === "code" ? '"pixel"|"shapes"' : '"ai"'}|"graphic"|"character"|"card", `) +
   (mode === "code" ? '"art": object (when visual is pixel or shapes, see the picture rules), ' : "") +
   (mode === "stock" || mode === "mix" ? '"search": string (2 to 5 English words naming the EXACT real subject for a real photo, like "Eiffel Tower Paris", "Nintendo Switch console", "Tokyo street night", "Super Mario Bros game", never abstract words, when visual is photo), ' : "") +
-  (mode !== "code" && mode !== "drawn" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
-  (mode === "animated" || mode === "drawn" ? "" : '"graphic": {"kind": "stat"|"bars"|"timeline"|"versus"|"list", "title": string (max 5 words), "items": [{"label": string, "value": string}]} (only when visual is graphic), ' +
+  (mode === "wan" ? '"place": string (where this shot happens: only the empty location, 3 to 9 English words, no people), "shot": string (one English sentence: what the character visibly does in this shot while telling the line, with the topic of the line appearing next to him), ' : "") +
+  (mode !== "code" && mode !== "drawn" && mode !== "wan" ? '"prompt": string (when visual is ai: a vivid English description of exactly what to draw, which MUST name the specific subject, no text in the picture), ' : "") +
+  (mode === "animated" || mode === "drawn" || mode === "wan" ? "" : '"graphic": {"kind": "stat"|"bars"|"timeline"|"versus"|"list", "title": string (max 5 words), "items": [{"label": string, "value": string}]} (only when visual is graphic), ' +
     '"text": string (at most 6 words shown big, when visual is card), ') +
   '"sfx": a sound effect name from the library or "none"}';
 
@@ -273,22 +275,24 @@ async function planStoryRaw(cfg: Resolved, video: StoryVideo, o: StoryOptions, e
   const SCENE_SHAPE = sceneShape(mode);
   const allowed = o.categories.length ? o.categories : long ? LONG_CATEGORIES : SHORT_CATEGORIES;
   const shortSec = Math.min(40, o.durationSec); // Shorts are 20 to 40 seconds (older saved settings of 45 or 60 are shortened)
-  const sceneCount = long ? Math.round(o.durationSec / 5) : Math.max(5, Math.round((shortSec - 3) / (o.pictures === "drawn" ? 2.9 : 3.4))); // 3 s are kept for the subscribe line
+  const sceneCount = long ? Math.round(o.durationSec / 5) : o.pictures === "wan" ? Math.max(4, Math.min(7, Math.round((shortSec - 3) / 4.2))) : Math.max(5, Math.round((shortSec - 3) / (o.pictures === "drawn" ? 2.9 : 3.4))); // 3 s are kept for the subscribe line
   const lang = `Write narration, title, description and tags in ${langName}. Everything else in English. Tone: ${tone}.`;
   const rulesBase =
     "Never include hateful, sexual, graphically violent or misleading content. " +
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
-    (mode === "drawn"
+    (mode === "wan"
+      ? "Every scene is ONE real video shot of the cartoon character, made by a video AI from a first frame that shows the character standing in the scene. For each scene give a \"place\" (where it happens: ONLY the empty location, 3 to 9 English words, for example \"a sunny coral reef under the sea\" or \"a cosy library with tall bookshelves\", never people or the character) and a \"shot\" (ONE English sentence about what the character visibly DOES in this shot while telling that line, with the thing the line is about appearing next to him, for example \"points up at a huge blue whale gliding overhead and smiles amazed\" or \"holds up a glowing rocket model and spins it in his hands\"). Use simple, clearly visible body actions (waving, pointing, jumping, spreading his arms, leaning in, looking up, laughing, walking a few steps), one action per shot. Never put text, letters or numbers in a shot. Every scene's narration is at most 12 words (about 4 seconds); this overrides any longer word limit. Change the place in every scene. "
+      : mode === "drawn"
       ? `Every scene has a picture behind the character. EVERY scene is visual ai (never visual photo, no real photographs at all): a beautiful painted illustration, and every one of them is drawn in TWO parts: "subject" = the ONE main thing this exact line is about, 2 to 6 words (for example "a green electric hybrid car", "a glowing meteor", "a stack of gold coins"), painted on its own so it pops in, floats and the character points at it; and "prompt" = only the BACKDROP behind it, without that subject (for example "a sunny European coastal road with mountains behind, golden light, no vehicles"). The subject must be what the narrator is saying right now, never something generic. Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture), "kick", "throw", "hold", "pet", "jump" (see below) or "none". ${MOTION_RULES} Vary the emotion to match each line and never use one emotion more than twice in a row. `
       : mode === "animated"
       ? `Every scene is an animated picture. ${animHelp()} `
       : mode === "code"
       ? `Show a drawn picture (visual pixel or shapes) for about half of the scenes: it must clearly show the subject of the line. ${codeHelp()} `
       : `Show a picture (visual ${mode === "stock" ? "photo" : "ai"}) for about half of the scenes: describe exactly what the viewer should see and always name the specific subject (the character, game, car, planet, animal, place), never something vague. `) +
-    (mode === "animated" || mode === "drawn" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
+    (mode === "animated" || mode === "drawn" || mode === "wan" ? "" : "Use visual graphic whenever the narration gives numbers, dates, a comparison or a list. Use card for one punchy phrase. Use character when the character just talks. " + GRAPHIC_HELP) +
     ` Sound effects library (pick the one that fits the moment, about one scene in two, never the same one twice in a row): ${sfxMenu()}.`;
-  const rules = rulesBase + DIRECTOR + (mode === "drawn" ? DRAWN_STORY : "") + ((video as StoryVideo & { chanNote?: string }).chanNote ?? "") + ((video as StoryVideo & { lessonsText?: string }).lessonsText ?? "");
+  const rules = rulesBase + (mode === "wan" ? "" : DIRECTOR) + (mode === "drawn" ? DRAWN_STORY : "") + ((video as StoryVideo & { chanNote?: string }).chanNote ?? "") + ((video as StoryVideo & { lessonsText?: string }).lessonsText ?? "");
   const avoid = history.length
     ? ` Videos this channel already made (never repeat these topics, characters, facts or close variations; choose something clearly different): ${history.slice(0, 70).join(" | ")}.`
     : "";
@@ -1137,7 +1141,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     const tone = TONES.find((t) => t.id === prefs.tone)?.name ?? TONES[0].name;
     let emoteQuery = emoteRows as { name: string; path: string; description?: string | null }[] | null;
     if (!emoteQuery) emoteQuery = ((await scoped(db.from("emotes").select("name,path").eq("user_id", video.user_id), video.channel_id).order("created_at")).data ?? []) as { name: string; path: string }[];
-    const animated = o.pictures === "animated" || o.pictures === "drawn";
+    const animated = o.pictures === "animated" || o.pictures === "drawn" || o.pictures === "wan";
     const modelRow = emoteQuery.find((e) => e.name === "__model");
     // a character uploaded in separate pieces (head, chest, arms, hands, legs) is stored as emotes named __part_<piece>
     const partRows = emoteQuery.filter((e) => e.name.startsWith("__part_") && (PART_KEYS as readonly string[]).includes(e.name.slice(7)));
@@ -1218,6 +1222,16 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       step = "rendering";
       await setStatus(db, video.id, "rendering");
       const scenes = plan.scenes;
+
+      wan: {
+      // "Real AI video": the scenes are real video clips made by Wan 2.2 on the person's free Kaggle GPU (see wanvideo.ts). The video waits for them.
+      if (o.pictures === "wan") {
+        if (!modelRow) throw new ProviderError("Real AI video needs your full-body character picture. Upload it on the Character tab.");
+        const charUrl = db.storage.from("characters").getPublicUrl(modelRow.path).data.publicUrl;
+        const r = await renderWanVideo({ db, cfg, video, plan: plan as unknown as WanPlan, o, dir, outPath, g, lang: { voice: lang.voice, code: lang.code }, charUrl }, { sceneVoice, sceneAss: sceneAss as never });
+        if (r === "waiting") return;
+        break wan;
+      }
 
       // Painted drawings (Training tab) that the scenes place by name are loaded once, before any scene is drawn.
       const usedKits = new Set<string>();
@@ -1619,6 +1633,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         else await db.from("videos").update({ render_path: path }).eq("id", video.id);
       } catch {
         /* saving the render is a convenience only (free storage allows files up to 50 MB) */
+      }
       }
     }
 

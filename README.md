@@ -395,3 +395,11 @@ When a user has a Kaggle token, Kaggle is the FIRST Drawing AI: all pictures of 
 ### Update 61 - Kaggle username, and a limit never stalls a video
 - Kaggle needs the account name to start a notebook ("Invalid slug" otherwise), so the Kaggle card has an optional username field; clips and drawings both use it.
 - Scenes are now drawn side by side when Kaggle is on, so when all painters are used up a scene is finished with a code-drawn picture instead of one scene stopping the whole video for a day.
+
+## Update 62: Real AI video (Wan 2.2) on your free Kaggle GPU
+A new picture option on the Character Story form: **Real AI video (Wan 2.2, your character)**. Shorts only. Every scene is a real generated video clip, not a picture with motion added.
+- The writer adds a `place` and a `shot` (what the character does) to every scene. One private Kaggle GPU notebook paints an empty backdrop per scene (SDXL-Turbo), puts your own character on it (the first frame, so the character looks the same everywhere) and turns it into a clip with Wan 2.2 TI2V-5B. Clips are saved as soon as they are ready.
+- A GitHub worker run only lasts about an hour, so the video waits with the status "Voice / AI clips" and the worker looks at the notebook every few minutes (`pollWan` in `worker/index.ts`). When it is done the clips are downloaded and the video is assembled (voice, captions, music) by `worker/wanvideo.ts`. A scene whose clip failed keeps its first frame with a slow camera move.
+- Needs: your Kaggle token (and username) on the API keys tab, and a full-body character picture. It uses your free weekly Kaggle GPU time (about 30 hours): roughly 6 to 10 minutes per clip.
+- Settings (optional environment variables of the worker): `WAN_FRAMES` (81 = 3.4 s per clip), `WAN_STEPS` (30), `WAN_BUDGET_MIN` (170: the notebook stops starting new clips after this).
+- The Kaggle drawing notebook no longer carries the Hugging Face token.

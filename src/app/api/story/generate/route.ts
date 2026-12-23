@@ -25,7 +25,12 @@ export async function POST(req: Request) {
   const { count: allCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id);
   const { count: partCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).in("name", ["__part_head", "__part_body"]);
   const { count: hiddenCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).like("name", "\\_\\_%");
-  if (o.pictures === "animated" || o.pictures === "drawn") {
+  if (o.pictures === "wan") {
+    if (o.format !== "short") return NextResponse.json({ error: "Real AI video makes Shorts only for now. Pick the Short format." }, { status: 400 });
+    if (!modelCount) return NextResponse.json({ error: "Real AI video needs your full-body character picture. Upload it on the Character tab first." }, { status: 400 });
+    const { count: kaggleCount } = await db.from("api_keys").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("provider", "kaggle");
+    if (!kaggleCount) return NextResponse.json({ error: "Real AI video runs on your free Kaggle GPU. Add your Kaggle token in the Kaggle card on the API keys tab first." }, { status: 400 });
+  } else if (o.pictures === "animated" || o.pictures === "drawn") {
     if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Upload your full-body model, or at least a head and a chest, on the Character tab first." }, { status: 400 });
   } else if (!allCount || allCount - (hiddenCount ?? 0) <= 0) {
     return NextResponse.json({ error: "Upload at least one emote on the Character tab first." }, { status: 400 });

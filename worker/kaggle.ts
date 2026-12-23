@@ -99,8 +99,8 @@ for it in ITEMS:
 // words in Kaggle's answers that mean "no more free GPU time" (or the account cannot use the GPU), as opposed to a one-off hiccup
 const QUOTA = /quota|gpu.*(limit|exceed|unavailable)|limit.*gpu|too many|rate/i;
 
-async function runKernel(c: KaggleCreds, source: string, want: RegExp, maxMin: number, dir: string, tag: string): Promise<Map<number, string>> {
-  const got = new Map<number, string>();
+/** Starts a private GPU notebook on the person's Kaggle account and returns its name; the caller decides how to wait for it. */
+export async function startKernel(c: KaggleCreds, source: string, tag: string): Promise<{ user: string; nb: string }> {
   let owner = c.username ?? "";
   if (!owner) {
     const mine = await api(c, "/kernels/list?mine=true&pageSize=5").catch(() => null);
@@ -126,6 +126,12 @@ async function runKernel(c: KaggleCreds, source: string, want: RegExp, maxMin: n
   const nb = m0?.[2] ?? name;
   if (!user) throw new Error("Kaggle: could not tell the account name from Kaggle's answer");
   console.log(`Kaggle ${tag}: started ${nb}`);
+  return { user, nb };
+}
+
+async function runKernel(c: KaggleCreds, source: string, want: RegExp, maxMin: number, dir: string, tag: string): Promise<Map<number, string>> {
+  const got = new Map<number, string>();
+  const { user, nb } = await startKernel(c, source, tag);
   const end = Date.now() + maxMin * 60000;
   let state = "", fail = "";
   while (Date.now() < end) {
@@ -188,3 +194,46 @@ export function kaggleDrawOne(c: KaggleCreds, prompt: string, hf: string, dir: s
     }, 25000);
   });
 }
+
+/** One look at a notebook: queued / running / complete / error / cancel (lower case), plus Kaggle's failure text. */
+export async function kernelState(c: KaggleCreds, user: string, nb: string): Promise<{ state: string; fail: string }> {
+  const st = await api(c, `/kernels/status?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(nb)}`);
+  if (st.status === 401 || st.status === 403) throw new Error(`Kaggle refused the token (${st.status})`);
+  return { state: String(st.json?.status ?? "").toLowerCase(), fail: String(st.json?.failureMessage ?? "") };
+}
+
+/** Downloads the files a finished notebook saved. patterns: file-name regex -> prefix; the first capture group is the number. */
+export async function kernelFiles(c: KaggleCreds, user: string, nb: string, patterns: Record<string, RegExp>, dir: string): Promise<Record<string, Map<number, string>>> {
+  const out: Record<string, Map<number, string>> = {};
+  for (const k of Object.keys(patterns)) out[k] = new Map();
+  const res = await api(c, `/kernels/output?userName=${encodeURIComponent(user)}&kernelSlug=${encodeURIComponent(nb)}`);
+  const files = (res.json.files as { fileName?: string; url?: string }[] | undefined) ?? [];
+  lastLog = kernelLogText(res.json.log);
+  for (const f of files) {
+    for (const [k, re] of Object.entries(patterns)) {
+      const m = re.exec(f.fileName ?? "");
+      if (!m || !f.url) continue;
+      const r = await fetch(f.url, { signal: AbortSignal.timeout(180000) }).catch(() => null);
+      if (!r || !r.ok) continue;
+      const file = join(dir, `${k}${m[1]}${/\.mp4$/.test(f.fileName ?? "") ? ".mp4" : ".jpg"}`);
+      await writeFile(file, Buffer.from(await r.arrayBuffer()));
+      out[k].set(Number(m[1]), file);
+    }
+  }
+  return out;
+}
+
+export { off as kaggleOff, idOf as kaggleId };
+
+// the notebook's own printout (Kaggle sends it as JSON lines): kept so a failure can be explained
+let lastLog = "";
+function kernelLogText(raw: unknown): string {
+  if (typeof raw !== "string" || !raw) return "";
+  try {
+    const arr = JSON.parse(raw) as { data?: string }[];
+    if (Array.isArray(arr)) return arr.map((x) => x.data ?? "").join("");
+  } catch { /* plain text */ }
+  return raw;
+}
+/** The last part of the printout of the notebook looked at most recently by kernelFiles. */
+export const kernelLogTail = (n = 1500) => lastLog.slice(-n);

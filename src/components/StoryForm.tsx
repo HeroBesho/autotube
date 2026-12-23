@@ -39,7 +39,7 @@ function Radio<T extends string | number>({ name, value, cur, set, children }: {
 type Saved = Partial<{
   format: "short" | "long"; durationSec: number; categories: string[]; bg: string; music: string; musicVolume: "low" | "medium" | "high"; sfx: boolean;
   captions: "highlight" | "plain" | "none"; transition: "cut" | "fade"; zoom: boolean; moveCharacter: boolean;
-  pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn"; bgStyle: string; bgImage: string | null; viral: boolean;
+  pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn" | "wan"; bgStyle: string; bgImage: string | null; viral: boolean;
 }>;
 
 export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved, custom }: { custom?: { name: string; items: string[] }[]; emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
@@ -57,7 +57,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
   const [transition, setTransition] = useState<"cut" | "fade">(sv.transition ?? "cut");
   const [zoom, setZoom] = useState(sv.zoom !== false);
   const [moveCharacter, setMove] = useState(sv.moveCharacter !== false);
-  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated" | "drawn">(sv.pictures ?? "ai");
+  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated" | "drawn" | "wan">(sv.pictures ?? "ai");
   const [bgStyle, setBgStyle] = useState<BgStyle>((sv.bgStyle as BgStyle) ?? "shapes");
   const [bgImage, setBgImage] = useState<string>(sv.bgImage && backgrounds.some((b) => b.id === sv.bgImage) ? sv.bgImage : "");
   const [viral, setViral] = useState(sv.viral !== false);
@@ -384,9 +384,14 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
             <Radio name="pic" value="stock" cur={pictures} set={setPictures}>Stock photos</Radio>
             <Radio name="pic" value="animated" cur={pictures} set={setPictures}>Animated pixel cartoon (full body)</Radio>
             <Radio name="pic" value="drawn" cur={pictures} set={setPictures}>Fully drawn + real photos + character</Radio>
+            <Radio name="pic" value="wan" cur={pictures} set={(v) => { setPictures(v); if (format !== "short") chooseFormat("short"); }}>Real AI video (Wan 2.2, your character)</Radio>
           </div>
           <p className="mt-1 text-xs text-mist">
-            {pictures === "drawn"
+            {pictures === "wan"
+              ? hasModel
+                ? "Every scene is a real AI-generated video clip made by Wan 2.2 on your own free Kaggle GPU, with your character acting in it. Shorts only. A video takes about 1 to 2 hours (it waits in your library and finishes by itself), and uses part of your free weekly Kaggle GPU time. Needs the Kaggle token on the API keys tab."
+                : "Upload your full-body character picture on the Character tab first."
+              : pictures === "drawn"
               ? hasModel
                 ? "Every scene is a painted picture (made by your free Drawing AI from Cloudflare, or a free picture service if you have not set it up) with a slow, smooth camera move. About one scene in three is a real photo, and your character moves on top. Free."
                 : "Upload your full-body model, or a head and a chest, on the Character tab first."
