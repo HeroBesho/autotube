@@ -78,14 +78,13 @@ export async function kaggleAnimate(c: KaggleCreds | undefined, pics: { i: numbe
 }
 
 // ---------------------------------------------------------------- drawing: Kaggle as the FIRST Drawing AI
-const drawScript = (items: { i: number; p: string }[], hf: string) => `
+const drawScript = (items: { i: number; p: string }[]) => `
 import os, subprocess, sys, traceback
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "diffusers", "transformers", "accelerate"], check=False)
-os.environ["HF_TOKEN"] = ${JSON.stringify(hf)}
 import torch
 from diffusers import AutoPipelineForText2Image
 ITEMS = ${JSON.stringify(items)}
-pipe = AutoPipelineForText2Image.from_pretrained("stabilityai/sdxl-turbo", torch_dtype=torch.float16, variant="fp16", token=os.environ["HF_TOKEN"] or None).to("cuda")
+pipe = AutoPipelineForText2Image.from_pretrained("stabilityai/sdxl-turbo", torch_dtype=torch.float16, variant="fp16").to("cuda")
 os.makedirs("/kaggle/working", exist_ok=True)
 for it in ITEMS:
     try:
@@ -175,7 +174,7 @@ export function kaggleDrawOne(c: KaggleCreds, prompt: string, hf: string, dir: s
       try {
         const items = batch.map((w, i) => ({ i, p: w.prompt.slice(0, 600) }));
         console.log(`Kaggle drawing: ${items.length} pictures in one run`);
-        const files = await runKernel(c, drawScript(items, hf), /img(\d+)\.jpg$/, 25, dir, "draw");
+        const files = await runKernel(c, drawScript(items), /img(\d+)\.jpg$/, 25, dir, "draw");
         for (let i = 0; i < batch.length; i++) {
           const f = files.get(i);
           if (f) batch[i].res(await readFile(f));

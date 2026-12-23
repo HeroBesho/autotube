@@ -91,6 +91,14 @@ export const GEO: Record<"short" | "long", Geo> = {
   long: { W: 1920, H: 1080, photo: { w: 1080, h: 620, x: 0, y: 60 }, withPhoto: { w: 740, h: 900 }, big: { w: 900, h: 1000 }, margin: 20, capTopPhoto: null, capTopBig: 60, font: 78, outline: 7, capMarginV: 55, capMarginH: 140, pageWords: 8 },
 };
 
+// cut a prompt at a clean word/clause end (never mid-word); the "same art style as: ..." tail is dropped, the style is added separately
+const cutClean = (t: string, n: number) => {
+  const x = t.replace(/,?\s*same art style as:?.*$/i, "").trim();
+  if (x.length <= n) return x;
+  const h = x.slice(0, n);
+  const k = Math.max(h.lastIndexOf(","), h.lastIndexOf(" "));
+  return (k > n * 0.5 ? h.slice(0, k) : h).replace(/[,\s]+$/, "");
+};
 const lum = (hex: string) => {
   const n = parseInt(hex.replace("#", ""), 16);
   return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
@@ -590,11 +598,11 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
         let img: Buffer;
         try {
           // the Kaggle painter reads only the first 77 words-pieces of a prompt: short scene text first, short style after
-          img = await gated(eng, eng.kind === "kaggle" ? `${prompt.slice(0, 230)}, ${videoStyle.slice(0, 140)}, no text` : `${prompt}, ${style}`);
+          img = await gated(eng, eng.kind === "kaggle" ? `${cutClean(prompt, 230)}, ${cutClean(videoStyle, 140)}, no text` : `${prompt}, ${style}`);
         } catch (e0) {
           // the painter's safety filter sometimes rejects an innocent prompt: try once more with a plain, family-friendly version
           if (!/NSFW/i.test(e0 instanceof Error ? e0.message : "")) throw e0;
-          img = await gated(eng, `a cute family-friendly cartoon illustration of ${(scene.subject || prompt).slice(0, 90)}, ${eng.kind === "kaggle" ? videoStyle.slice(0, 140) : style}`);
+          img = await gated(eng, `a cute family-friendly cartoon illustration of ${(scene.subject || prompt).slice(0, 90)}, ${eng.kind === "kaggle" ? cutClean(videoStyle, 140) : style}`);
         }
         (state.artFail ??= new Map()).set(k, 0);
         rec({ source: "AI drawing", provider: eng.kind === "kaggle" ? "Kaggle free GPU (SDXL-Turbo)" : eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : eng.kind === "hf" ? "Hugging Face FLUX.1-schnell" : eng.kind === "horde" ? "Stable Horde" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
