@@ -1337,7 +1337,19 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         return normalizePicture(raw, join(dir, `pic${i}.png`), g.photo.w, g.photo.h);
       };
       if (o.pictures === "drawn" && !wide) console.log(`[video ${video.id}] ${pickVectors(scenes)} scenes will be drawn by code`);
-      const pictures = await mapLimit(scenes, cfg.arts?.[0]?.kind === "kaggle" ? scenes.length : 2, (s, i) => buildPicture(s, i));
+      const pictures = await mapLimit(scenes, cfg.arts?.[0]?.kind === "kaggle" ? scenes.length : 2, async (s, i) => {
+        try {
+          return await buildPicture(s, i);
+        } catch (e) {
+          // whatever part of a scene hit "painters used up" first: the painters are down for this video, so the scene is made again, now straight as a code-drawn one
+          if (state.strict && limitWaitMs(e)) {
+            console.log(`Scene ${i + 1}: the painters are used up, drawing it by code (${(e instanceof Error ? e.stack ?? e.message : String(e)).split("\n").slice(0, 3).join(" | ").slice(0, 260)})`);
+            state.artDown = true;
+            return buildPicture(s, i);
+          }
+          throw e;
+        }
+      });
 
       // the last picture is the first one again, so the loop has no jump (Shorts only)
       if (o.format === "short" && o.pictures === "drawn" && scenes.length > 3 && pictures[0] && scenes[0].visual === "ai" && scenes[scenes.length - 1].loopSlide != null && scenes[scenes.length - 1].visual === "ai") {
