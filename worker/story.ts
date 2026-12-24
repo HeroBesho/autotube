@@ -282,7 +282,7 @@ async function planStoryRaw(cfg: Resolved, video: StoryVideo, o: StoryOptions, e
     `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
     "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
     (mode === "wan"
-      ? "Every scene is ONE real video shot of the cartoon character, made by a video AI from a first frame that shows the character standing in the scene. For each scene give a \"place\" (where it happens: ONLY the empty location, 3 to 9 English words, for example \"a sunny coral reef under the sea\" or \"a cosy library with tall bookshelves\", never people or the character) and a \"shot\" (ONE English sentence about what the character visibly DOES in this shot while telling that line, with the thing the line is about appearing next to him, for example \"points up at a huge blue whale gliding overhead and smiles amazed\" or \"holds up a glowing rocket model and spins it in his hands\"). Use simple, clearly visible body actions (waving, pointing, jumping, spreading his arms, leaning in, looking up, laughing, walking a few steps), one action per shot. Never put text, letters or numbers in a shot. Every scene's narration is at most 12 words (about 4 seconds); this overrides any longer word limit. Change the place in every scene. Unless the topic clearly needs another place, set the scenes in a colourful, lively urban cartoon neighbourhood (storefronts, decorative signs, bright windows, colourful buildings, stylised streets). Make the character playful and funny: exaggerated reactions, bouncing, surprised or laughing faces. "
+      ? "Every scene is ONE real video shot of the cartoon character, made by a video AI from a first frame that shows the character standing in the scene. For each scene give a \"place\" (where it happens: ONLY the empty location, 3 to 9 English words, for example \"a sunny coral reef under the sea\" or \"a cosy library with tall bookshelves\", never people or the character; but include the furniture or objects the action needs, for example a table with food for eating, a bench or sofa for sitting, a bed for sleeping) and a \"shot\" (ONE English sentence about what the character visibly DOES in this shot while telling that line, with the thing the line is about appearing next to him, for example \"points up at a huge blue whale gliding overhead and smiles amazed\" or \"holds up a glowing rocket model and spins it in his hands\"). Use simple, clearly visible body actions (waving, pointing, jumping, spreading his arms, leaning in, looking up, laughing, walking a few steps), one action per shot. Never put text, letters or numbers in a shot. Every scene's narration is at most 12 words (about 4 seconds); this overrides any longer word limit. Change the place in every scene. Unless the topic clearly needs another place, set the scenes in a colourful, lively urban cartoon neighbourhood (storefronts, decorative signs, bright windows, colourful buildings, stylised streets). Make the character playful and funny: exaggerated reactions, bouncing, surprised or laughing faces. "
       : mode === "drawn"
       ? `Every scene has a picture behind the character. EVERY scene is visual ai (never visual photo, no real photographs at all): a beautiful painted illustration, and every one of them is drawn in TWO parts: "subject" = the ONE main thing this exact line is about, 2 to 6 words (for example "a green electric hybrid car", "a glowing meteor", "a stack of gold coins"), painted on its own so it pops in, floats and the character points at it; and "prompt" = only the BACKDROP behind it, without that subject (for example "a sunny European coastal road with mountains behind, golden light, no vehicles"). The subject must be what the narrator is saying right now, never something generic. Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture), "kick", "throw", "hold", "pet", "jump" (see below) or "none". ${MOTION_RULES} Vary the emotion to match each line and never use one emotion more than twice in a row. `
       : mode === "animated"
@@ -1226,8 +1226,30 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       wan: {
       // "Real AI video": the scenes are real video clips made by Wan 2.2 on the person's free Kaggle GPU (see wanvideo.ts). The video waits for them.
       if (o.pictures === "wan") {
-        if (!modelRow) throw new ProviderError("Real AI video needs your full-body character picture. Upload it on the Character tab.");
-        const charUrl = db.storage.from("characters").getPublicUrl(modelRow.path).data.publicUrl;
+        if (!modelRow && !hasParts) throw new ProviderError("Real AI video needs your character. Upload the full body, or at least a head and a chest, on the Character tab.");
+        // The first frame of every clip shows the character. A character made of pieces is put together into one picture first (the same
+        // picture the Character tab shows); otherwise the full-body picture is used.
+        let charUrl = modelRow ? db.storage.from("characters").getPublicUrl(modelRow.path).data.publicUrl : "";
+        if (hasParts) {
+          try {
+            const files: Partial<Record<PartKey, string>> = {};
+            for (const r of partRows) {
+              const key = r.name.slice(7) as PartKey;
+              const f = join(dir, `part-${key}.png`);
+              await download(db.storage.from("characters").getPublicUrl(r.path).data.publicUrl, f);
+              files[key] = f;
+            }
+            const asm = await buildPartsRig(files, null, dir, "wrig");
+            if (asm.preview) {
+              const path = `${video.user_id}/_wan-${video.id}.png`;
+              const up = await db.storage.from("characters").upload(path, await readFile(asm.preview), { contentType: "image/png", upsert: true });
+              if (!up.error) charUrl = db.storage.from("characters").getPublicUrl(path).data.publicUrl;
+            }
+          } catch (e) {
+            console.log(`Character pieces for the AI video skipped: ${e instanceof Error ? e.message.slice(0, 160) : "error"}`);
+          }
+        }
+        if (!charUrl) throw new ProviderError("The character pieces could not be put together. Check the head and chest on the Character tab, or upload the full-body picture.");
         const r = await renderWanVideo({ db, cfg, video, plan: plan as unknown as WanPlan, o, dir, outPath, g, lang: { voice: lang.voice, code: lang.code }, charUrl }, { sceneVoice, sceneAss: sceneAss as never });
         if (r === "waiting") return;
         break wan;

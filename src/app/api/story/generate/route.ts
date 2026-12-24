@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   const { count: hiddenCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).like("name", "\\_\\_%");
   if (o.pictures === "wan") {
     if (o.format !== "short") return NextResponse.json({ error: "Real AI video makes Shorts only for now. Pick the Short format." }, { status: 400 });
-    if (!modelCount) return NextResponse.json({ error: "Real AI video needs your full-body character picture. Upload it on the Character tab first." }, { status: 400 });
+    if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Real AI video needs your character: the full-body picture, or at least a head and a chest, on the Character tab first." }, { status: 400 });
     const { count: kaggleCount } = await db.from("api_keys").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("provider", "kaggle");
     if (!kaggleCount) return NextResponse.json({ error: "Real AI video runs on your free Kaggle GPU. Add your Kaggle token in the Kaggle card on the API keys tab first." }, { status: 400 });
   } else if (o.pictures === "animated" || o.pictures === "drawn") {

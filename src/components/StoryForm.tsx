@@ -390,8 +390,8 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           <p className="mt-1 text-xs text-mist">
             {pictures === "wan"
               ? hasModel
-                ? "Every scene is a real AI-generated video clip made by Wan 2.2 on your own free Kaggle GPU, with your character acting in it. Shorts only. A video takes about 1 to 2 hours (it waits in your library and finishes by itself), and uses part of your free weekly Kaggle GPU time. Needs the Kaggle token on the API keys tab."
-                : "Upload your full-body character picture on the Character tab first."
+                ? "Every scene is a real AI-generated video clip made by Wan 2.2 on your own free Kaggle GPU, with your character acting in it (your pieces are put together into one character picture first, or your full-body picture is used). Shorts only. A video takes about 1 to 2 hours (it waits in your library and finishes by itself), and uses part of your free weekly Kaggle GPU time. Needs the Kaggle token on the API keys tab."
+                : "Upload your character on the Character tab first: the full body, or at least a head and a chest."
               : pictures === "drawn"
               ? hasModel
                 ? "Every scene is a painted picture (made by your free Drawing AI from Cloudflare, or a free picture service if you have not set it up) with a slow, smooth camera move. About one scene in three is a real photo, and your character moves on top. Free."
