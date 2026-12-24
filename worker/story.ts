@@ -1227,10 +1227,10 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       // "Real AI video": the scenes are real video clips made by Wan 2.2 on the person's free Kaggle GPU (see wanvideo.ts). The video waits for them.
       if (o.pictures === "wan") {
         if (!modelRow && !hasParts) throw new ProviderError("Real AI video needs your character. Upload the full body, or at least a head and a chest, on the Character tab.");
-        // The first frame of every clip shows the character. A character made of pieces is put together into one picture first (the same
-        // picture the Character tab shows); otherwise the full-body picture is used.
+        // The first frame of every clip shows the character: the full-body picture when there is one (it is the real character), otherwise the
+        // pieces are put together into one picture first.
         let charUrl = modelRow ? db.storage.from("characters").getPublicUrl(modelRow.path).data.publicUrl : "";
-        if (hasParts) {
+        if (hasParts && !modelRow) {
           try {
             const files: Partial<Record<PartKey, string>> = {};
             for (const r of partRows) {
