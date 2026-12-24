@@ -249,6 +249,25 @@ export function layoutParts(parts: PartImgs, model: Img | null): Layout {
     }
   }
 
+  // A match must make anatomical sense, or it is a false match (for example when the full picture is not the same drawing as the pieces):
+  // the head is above the chest, the legs below it, the arms beside it. A piece that breaks that goes back to the normal attach rules.
+  if (got.body) {
+    const mid = (q: Place) => q.y + q.h / 2;
+    const b = got.body;
+    if (got.head && mid(got.head) >= mid(b)) got = {}; // the head under the chest: the picture is not trusted at all
+    else {
+      if (got.legs && mid(got.legs) <= b.y + b.h * 0.6) delete got.legs;
+      for (const side of ["l", "r"] as const) {
+        const a = got[`arm_${side}` as PartKey];
+        if (a && (mid(a) < b.y - b.h * 0.3 || mid(a) > b.y + b.h * 1.4)) { delete got[`arm_${side}` as PartKey]; delete got[`hand_${side}` as PartKey]; }
+      }
+      for (const side of ["l", "r"] as const) {
+        const hnd = got[`hand_${side}` as PartKey];
+        if (hnd && !got[`arm_${side}` as PartKey]) delete got[`hand_${side}` as PartKey];
+      }
+    }
+  }
+
   if (!got.body) {
     // no picture to compare with (or the chest was not found): everything is attached by the anatomy rules
     got = {};
