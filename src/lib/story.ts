@@ -55,9 +55,14 @@ export const storyOptionsSchema = z.object({
   bgStyle: z.enum(["plain", "gradient", "dots", "shapes", "rays", "grid"]).default("shapes"),
   bgImage: z.string().uuid().nullable().default(null),
   viral: z.boolean().default(true),
+  wanStyle: z.string().trim().max(1500).default(""), // look of the "real AI video" mode (empty = the default look below)
   reviewFirst: z.boolean().default(false), // stop after the script is written so the person can read and edit it
 });
 export type StoryOptions = z.infer<typeof storyOptionsSchema>;
+
+// The look the "real AI video" mode asks the video AI for. The person can edit it on the Character Story form.
+export const DEFAULT_WAN_STYLE =
+  "High-quality colourful 2D cartoon animation, polished modern animated-series look, cute stylized cartoon character, smooth clean outlines, vibrant saturated colours, playful humorous family-friendly mood, expressive eyes and exaggerated cartoon expressions, smooth fluid natural character animation with expressive gestures and subtle body bouncing, the mouth moves as if talking, cinematic framing with smooth camera movement, soft ambient lighting, clean cartoon shading, consistent character appearance, professional children's cartoon production quality";
 
 // Credits: shorts cost the same as other videos. Long videos cost 5 credits per started minute.
 export function storyCost(o: { format: "short" | "long"; durationSec: number }): number {

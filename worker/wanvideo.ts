@@ -18,7 +18,7 @@ import { FONTS_DIR, mapLimit, probeSeconds, setStatus, type Db } from "./pipelin
 import { MUSIC_NAMES, makeMusic } from "./audio";
 import { ProviderError } from "./providers";
 import type { Resolved } from "./config";
-import type { StoryOptions } from "../src/lib/story";
+import { DEFAULT_WAN_STYLE, type StoryOptions } from "../src/lib/story";
 
 const sh = promisify(execFile);
 const run = (cmd: string, args: string[]) => sh(cmd, args, { maxBuffer: 1 << 26 });
@@ -40,10 +40,9 @@ const FRAMES = Math.max(25, Math.min(121, (Number(process.env.WAN_FRAMES) || 81)
 const STEPS = Math.max(10, Math.min(50, Number(process.env.WAN_STEPS) || 30));
 const BUDGET_MIN = Number(process.env.WAN_BUDGET_MIN) || 170; // the notebook stops starting new clips after this many minutes
 const GIVE_UP_MS = 6 * 3600 * 1000;
-const STYLE = "2D cartoon explainer animation, thick clean outlines, flat bright colours, smooth fluid character animation, consistent character design";
 const NEG = "blurry, out of focus, distorted face, extra limbs, extra fingers, deformed, melting, morphing, flicker, text, subtitles, watermark, logo, static image, still frame, worst quality, low quality, jpeg artifacts, realistic photo, 3d render";
 
-const FALLBACK_SHOT = "talks to the camera with lively hand gestures and a friendly expression";
+const FALLBACK_SHOT = "talks to the camera with lively hand gestures, bouncing a little and showing an exaggerated expression";
 const OUTRO_SHOT = "waves at the camera cheerfully with a big smile, colourful sparkles float around";
 
 // ------------------------------------------------------------------ the Kaggle notebook
@@ -177,14 +176,15 @@ log("ALL DONE")
 // ------------------------------------------------------------------ helpers
 const oneLine = (t: string, n: number) => t.replace(/[\r\n"'\\`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
-function notebookSource(plan: WanPlan, charUrl: string): string {
+function notebookSource(plan: WanPlan, charUrl: string, look: string): string {
+  const STYLE = oneLine(look || DEFAULT_WAN_STYLE, 900);
   const shots = plan.scenes.map((s, i) => {
     const place = oneLine(s.place || plan.title || "a colourful cartoon world", 110);
     const shot = oneLine(s.shot || (s.outro ? OUTRO_SHOT : FALLBACK_SHOT), 230);
     const feel = /^[a-z ]{3,20}$/i.test(s.emote) ? `looking ${s.emote.toLowerCase()}` : "";
     return {
       side: s.side ?? "center",
-      bg: `${place}, an empty scene with open floor in the middle, no people, no characters, no animals in the middle, no text, bright flat 2D cartoon illustration, thick outlines, vivid colours`,
+      bg: `${place}, an empty scene with open floor in the middle, no people, no characters, no animals in the middle, no text, polished colourful 2D cartoon illustration, modern animated series look, clean smooth outlines, vibrant saturated colours, rich cheerful detailed environment`,
       prompt: `${STYLE}. The cartoon character in the middle of the picture ${shot}${feel ? `, ${feel}` : ""}. Setting: ${place}. Lively natural motion, the character keeps the same design, gentle camera movement.`,
       n: i,
     };
@@ -206,7 +206,7 @@ export async function renderWanVideo(ctx: WanCtx, deps: WanDeps): Promise<"waiti
   // phase 1: start the notebook
   if (!wan) {
     if (!ctx.charUrl) throw new ProviderError("Real AI video needs your full-body character picture. Upload it on the Character tab.");
-    const { user, nb } = await startKernel(creds, notebookSource(plan, ctx.charUrl), "wan");
+    const { user, nb } = await startKernel(creds, notebookSource(plan, ctx.charUrl, ctx.o.wanStyle), "wan");
     const state: WanState = { user, nb, at: Date.now(), shots: plan.scenes.length, v: 1 };
     await db.from("videos").update({ plan: { ...plan, wan: state } }).eq("id", video.id);
     await note(db, video.id, `Making ${state.shots} real AI video clips on your free Kaggle GPU. This takes about ${Math.round(state.shots * 6)} to ${Math.round(state.shots * 10)} minutes; the video continues by itself.`);

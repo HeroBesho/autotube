@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BUILTIN_MUSIC, LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } from "@/lib/story";
+import { BUILTIN_MUSIC, DEFAULT_WAN_STYLE, LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } from "@/lib/story";
 
 type Emote = { id: string; name: string; url: string; description?: string };
 type Track = { id: string; name: string };
@@ -39,7 +39,7 @@ function Radio<T extends string | number>({ name, value, cur, set, children }: {
 type Saved = Partial<{
   format: "short" | "long"; durationSec: number; categories: string[]; bg: string; music: string; musicVolume: "low" | "medium" | "high"; sfx: boolean;
   captions: "highlight" | "plain" | "none"; transition: "cut" | "fade"; zoom: boolean; moveCharacter: boolean;
-  pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn" | "wan"; bgStyle: string; bgImage: string | null; viral: boolean;
+  pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn" | "wan"; wanStyle: string; bgStyle: string; bgImage: string | null; viral: boolean;
 }>;
 
 export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved, custom }: { custom?: { name: string; items: string[] }[]; emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
@@ -58,6 +58,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
   const [zoom, setZoom] = useState(sv.zoom !== false);
   const [moveCharacter, setMove] = useState(sv.moveCharacter !== false);
   const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated" | "drawn" | "wan">(sv.pictures ?? "ai");
+  const [wanStyle, setWanStyle] = useState<string>(sv.wanStyle || DEFAULT_WAN_STYLE);
   const [bgStyle, setBgStyle] = useState<BgStyle>((sv.bgStyle as BgStyle) ?? "shapes");
   const [bgImage, setBgImage] = useState<string>(sv.bgImage && backgrounds.some((b) => b.id === sv.bgImage) ? sv.bgImage : "");
   const [viral, setViral] = useState(sv.viral !== false);
@@ -80,11 +81,11 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
       fetch("/api/story/defaults", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage: bgImage || null, viral }),
+        body: JSON.stringify({ format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, wanStyle: wanStyle === DEFAULT_WAN_STYLE ? "" : wanStyle, bgStyle, bgImage: bgImage || null, viral }),
       }).catch(() => undefined);
     }, 900);
     return () => clearTimeout(id);
-  }, [format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage, viral]);
+  }, [format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, wanStyle, bgStyle, bgImage, viral]);
   const [result, setResult] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -226,7 +227,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
       const res = await fetch("/api/story/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral, bgStyle, bgImage: bgImage || null, reviewFirst }),
+        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, wanStyle: wanStyle === DEFAULT_WAN_STYLE ? "" : wanStyle, viral, bgStyle, bgImage: bgImage || null, reviewFirst }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
@@ -403,6 +404,16 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
               ? "Every picture is drawn by the site itself in code: retro pixel scenes and simple shapes. Free, instant and never fails."
               : "Facts, numbers and lists are drawn as clean graphics by the site itself."}
           </p>
+          {pictures === "wan" && (
+            <div className="mt-3">
+              <label htmlFor="wanstyle" className="mb-1.5 block text-sm font-medium">Look of the AI video</label>
+              <textarea id="wanstyle" rows={6} maxLength={1500} value={wanStyle} onChange={(e) => setWanStyle(e.target.value)} className="field" />
+              <p className="mt-1 text-xs text-mist">This is sent to the video AI for every scene (in English works best). Your character comes from the Character tab, so its look stays yours.</p>
+              {wanStyle !== DEFAULT_WAN_STYLE && (
+                <button type="button" onClick={() => setWanStyle(DEFAULT_WAN_STYLE)} className="mt-1 text-xs text-tally underline">Use the default look again</button>
+              )}
+            </div>
+          )}
         </fieldset>
 
         <div className="grid gap-5 sm:grid-cols-2">
