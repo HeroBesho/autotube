@@ -403,3 +403,9 @@ A new picture option on the Character Story form: **Real AI video (Wan 2.2, your
 - Needs: your Kaggle token (and username) on the API keys tab, and a full-body character picture. It uses your free weekly Kaggle GPU time (about 30 hours): roughly 6 to 10 minutes per clip.
 - Settings (optional environment variables of the worker): `WAN_FRAMES` (81 = 3.4 s per clip), `WAN_STEPS` (30), `WAN_BUDGET_MIN` (170: the notebook stops starting new clips after this).
 - The Kaggle drawing notebook no longer carries the Hugging Face token.
+
+## Update 63: Buttons answer instantly
+- Delete, Discard and Retry in the Library change the screen the moment you press them. The request goes to the server in the background; if the server refuses, the video comes back with a message. There is no waiting and no second "are you sure" while the first is still being answered.
+- The Autopilot switch flips at once (and back, with a message, if saving fails). Pressing it twice quickly ends on what you pressed last.
+- Deleting an emote, the model picture, a background or a music track on the Character tab removes it at once.
+- The Library page now runs its database lookups side by side instead of one after another, so the background refresh after a change is much faster.

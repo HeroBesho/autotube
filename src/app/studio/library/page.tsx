@@ -28,15 +28,20 @@ export default async function LibraryPage() {
   // finished videos that are still in storage get a temporary link, so they can be watched here
   const playable = rows.filter((v) => v.status === "published" && v.render_path).map((v) => v.render_path as string);
   const links = new Map<string, string>();
-  if (playable.length) {
-    const { data: signed } = await db.storage.from("renders").createSignedUrls(playable, 3 * 3600);
-    for (const s of signed ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
-  }
-  // what the AI learned (needs supabase/update-16-learning.sql; the panel is simply empty until then)
-  const { data: lessonRows } = await db.from("lessons").select("id,kind,text").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at", { ascending: false }).limit(50);
-  const { data: topRows } = await db.from("videos").select("id,title,views").eq("user_id", profile.id).eq("channel_id", channel.id).not("views", "is", null).order("views", { ascending: false }).limit(5);
-  const { data: lastReview } = await db.from("videos").select("review").eq("user_id", profile.id).eq("channel_id", channel.id).not("review", "is", null).order("updated_at", { ascending: false }).limit(1);
-  const { data: lastQc } = await db.from("videos").select("qc").eq("user_id", profile.id).eq("channel_id", channel.id).not("qc", "is", null).order("updated_at", { ascending: false }).limit(1);
+  // these do not depend on each other, so they run at the same time (the page used to wait for each one in turn)
+  const [signedRes, lessonRes, topRes, reviewRes, qcRes] = await Promise.all([
+    playable.length ? db.storage.from("renders").createSignedUrls(playable, 3 * 3600) : Promise.resolve({ data: null }),
+    // what the AI learned (needs supabase/update-16-learning.sql; the panel is simply empty until then)
+    db.from("lessons").select("id,kind,text").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at", { ascending: false }).limit(50),
+    db.from("videos").select("id,title,views").eq("user_id", profile.id).eq("channel_id", channel.id).not("views", "is", null).order("views", { ascending: false }).limit(5),
+    db.from("videos").select("review").eq("user_id", profile.id).eq("channel_id", channel.id).not("review", "is", null).order("updated_at", { ascending: false }).limit(1),
+    db.from("videos").select("qc").eq("user_id", profile.id).eq("channel_id", channel.id).not("qc", "is", null).order("updated_at", { ascending: false }).limit(1),
+  ]);
+  for (const s of signedRes.data ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
+  const lessonRows = lessonRes.data;
+  const topRows = topRes.data;
+  const lastReview = reviewRes.data;
+  const lastQc = qcRes.data;
   const qc = (lastQc?.[0]?.qc ?? null) as { checked?: number; fixed?: number; skipped?: number; notes?: string[] } | null;
   const reviewSummary = ((lastReview?.[0]?.review ?? {}) as { summary?: string }).summary ?? "";
   const videos = rows.map(({ plan_title, render_path, ...v }) => ({

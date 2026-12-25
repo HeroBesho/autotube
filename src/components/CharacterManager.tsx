@@ -18,7 +18,7 @@ type Background = { id: string; name: string; url: string };
 
 type Model = { id: string; url: string };
 
-export default function CharacterManager({ emotes, tracks, backgrounds, model, parts, faces, rig }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; model: Model | null; parts: Part[]; faces: Face[]; rig?: Rig | null }) {
+export default function CharacterManager({ emotes: emotesAll, tracks: tracksAll, backgrounds: backgroundsAll, model: modelAll, parts, faces, rig }: { emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; model: Model | null; parts: Part[]; faces: Face[]; rig?: Rig | null }) {
   const router = useRouter();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [tol, setTol] = useState(28);
@@ -31,6 +31,30 @@ export default function CharacterManager({ emotes, tracks, backgrounds, model, p
   const [bgBusy, setBgBusy] = useState(false);
   const [modelMsg, setModelMsg] = useState("");
   const [modelBusy, setModelBusy] = useState(false);
+  // Deleted items disappear at once; the server catches up in the background and the item comes back if it refuses.
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  const hide = (id: string, on: boolean) =>
+    setGone((g) => {
+      const n = new Set(g);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  const emotes = emotesAll.filter((e) => !gone.has(e.id));
+  const tracks = tracksAll.filter((t) => !gone.has(t.id));
+  const backgrounds = backgroundsAll.filter((b) => !gone.has(b.id));
+  const model = modelAll && !gone.has(modelAll.id) ? modelAll : null;
+  async function remove(url: string, id: string) {
+    hide(id, true);
+    try {
+      const res = await fetch(url, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      router.refresh();
+    } catch {
+      hide(id, false);
+      setMsg("Could not delete it. Try again.");
+    }
+  }
 
   async function build(files: File[], tolerance: number, keep?: Draft[]) {
     const out: Draft[] = [];
@@ -155,9 +179,8 @@ export default function CharacterManager({ emotes, tracks, backgrounds, model, p
     setModelBusy(false);
   }
 
-  async function removeEmote(id: string) {
-    await fetch(`/api/emotes/${id}`, { method: "DELETE" });
-    router.refresh();
+  function removeEmote(id: string) {
+    void remove(`/api/emotes/${id}`, id);
   }
 
   async function addTrack(file: File | null) {
@@ -218,14 +241,12 @@ export default function CharacterManager({ emotes, tracks, backgrounds, model, p
     setBgBusy(false);
   }
 
-  async function removeBackground(id: string) {
-    await fetch(`/api/backgrounds/${id}`, { method: "DELETE" });
-    router.refresh();
+  function removeBackground(id: string) {
+    void remove(`/api/backgrounds/${id}`, id);
   }
 
-  async function removeTrack(id: string) {
-    await fetch(`/api/music/${id}`, { method: "DELETE" });
-    router.refresh();
+  function removeTrack(id: string) {
+    void remove(`/api/music/${id}`, id);
   }
 
   return (

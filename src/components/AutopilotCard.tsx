@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIES, DURATIONS } from "@/lib/credits";
 
@@ -36,36 +36,43 @@ export default function AutopilotCard(p: Props) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  async function save(nextEnabled: boolean) {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await fetch("/api/autopilot", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          enabled: nextEnabled,
-          everyHours,
-          topic: topic || undefined,
-          category: category || undefined,
-          duration,
-          series,
-          mode,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not save.");
-      setEnabled(nextEnabled);
-      setMsg({
-        kind: "ok",
-        text: nextEnabled ? (data.woke ? "Autopilot is on. The first video is starting now." : "Autopilot is on. The first video starts at the next worker run, within the hour.") : "Autopilot is off.",
-      });
-      router.refresh();
-    } catch (e) {
-      setMsg({ kind: "error", text: e instanceof Error ? e.message : "Something went wrong." });
-    } finally {
-      setBusy(false);
-    }
+  // The last state the server confirmed. If a save fails the switch goes back to this.
+  const confirmed = useRef(p.enabled);
+  // Saves run one after another, so quickly pressing the switch twice always ends on what you pressed last.
+  const chain = useRef<Promise<void>>(Promise.resolve());
+
+  // The switch and the message change the moment you press; the server catches up in the background.
+  function save(nextEnabled: boolean, fromButton = false) {
+    setEnabled(nextEnabled);
+    setMsg({ kind: "ok", text: fromButton ? "Saving..." : nextEnabled ? "Autopilot is on. Starting..." : "Autopilot is off." });
+    if (fromButton) setBusy(true);
+    const body = JSON.stringify({
+      enabled: nextEnabled,
+      everyHours,
+      topic: topic || undefined,
+      category: category || undefined,
+      duration,
+      series,
+      mode,
+    });
+    chain.current = chain.current.then(async () => {
+      try {
+        const res = await fetch("/api/autopilot", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error ?? "Could not save.");
+        confirmed.current = nextEnabled;
+        setMsg({
+          kind: "ok",
+          text: nextEnabled ? (data.woke ? "Autopilot is on. The first video is starting now." : "Autopilot is on. The first video starts at the next worker run, within the hour.") : "Autopilot is off.",
+        });
+        router.refresh();
+      } catch (e) {
+        setEnabled(confirmed.current);
+        setMsg({ kind: "error", text: e instanceof Error ? e.message : "Something went wrong." });
+      } finally {
+        if (fromButton) setBusy(false);
+      }
+    });
   }
 
   return (
@@ -90,7 +97,6 @@ export default function AutopilotCard(p: Props) {
           role="switch"
           aria-checked={enabled}
           aria-label="Autopilot"
-          disabled={busy}
           onClick={() => save(!enabled)}
           className={`relative h-7 w-12 shrink-0 rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tally ${
             enabled ? "bg-tally" : "bg-ink-line"
@@ -187,7 +193,7 @@ export default function AutopilotCard(p: Props) {
         </label>
 
         <div className="flex flex-wrap items-center gap-4">
-          <button onClick={() => save(enabled)} disabled={busy} className="btn-ghost">
+          <button onClick={() => save(enabled, true)} disabled={busy} className="btn-ghost">
             {busy ? "Saving..." : "Save settings"}
           </button>
           {msg && (

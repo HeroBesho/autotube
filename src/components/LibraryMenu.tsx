@@ -6,7 +6,13 @@ import type { VideoRow } from "@/lib/video-status";
 
 const DONE = ["published", "failed", "blocked"];
 
-export default function LibraryMenu({ video }: { video: VideoRow }) {
+type Props = {
+  video: VideoRow;
+  onChange?: (id: string, from: string, patch: Partial<VideoRow> | null) => void;
+  onUndo?: (id: string, message?: string) => void;
+};
+
+export default function LibraryMenu({ video, onChange, onUndo }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,15 +35,29 @@ export default function LibraryMenu({ video }: { video: VideoRow }) {
   const canDiscard = video.status === "queued";
   const canDelete = DONE.includes(video.status);
 
-  async function act(method: "POST" | "DELETE") {
+  // The screen changes first and the server catches up in the background. If the server says no, the change is undone with a message.
+  function act(method: "POST" | "DELETE") {
+    if (busy) return;
     if (method === "DELETE" && !confirm("Remove this video from your library? The copy on YouTube stays.")) return;
-    setBusy(true);
-    const res = await fetch(`/api/videos/${video.id}`, { method });
-    const data = await res.json().catch(() => ({}));
-    setBusy(false);
-    if (!res.ok) return setNote(data.error ?? "Something went wrong.");
     setOpen(false);
-    router.refresh();
+    if (onChange) {
+      onChange(video.id, video.status, method === "DELETE" ? null : { status: "failed", error: "You discarded this video. Your credits were returned." });
+    }
+    setBusy(true);
+    fetch(`/api/videos/${video.id}`, { method })
+      .then(async (res) => {
+        if (res.ok) return router.refresh(); // updates the credits and counts in the background
+        const data = await res.json().catch(() => ({}));
+        const message = data.error ?? "Something went wrong.";
+        if (onUndo) onUndo(video.id, message);
+        else setNote(message);
+      })
+      .catch(() => {
+        const message = "No connection. The video was not changed.";
+        if (onUndo) onUndo(video.id, message);
+        else setNote(message);
+      })
+      .finally(() => setBusy(false));
   }
 
   const item =
@@ -83,12 +103,12 @@ export default function LibraryMenu({ video }: { video: VideoRow }) {
             </>
           )}
           {canDiscard && (
-            <button type="button" role="menuitem" disabled={busy} className={item} onClick={() => act("POST")}>
+            <button type="button" role="menuitem" className={item} onClick={() => act("POST")}>
               Discard (get credits back)
             </button>
           )}
           {canDelete && (
-            <button type="button" role="menuitem" disabled={busy} className={`${item} text-live`} onClick={() => act("DELETE")}>
+            <button type="button" role="menuitem" className={`${item} text-live`} onClick={() => act("DELETE")}>
               Delete from library
             </button>
           )}

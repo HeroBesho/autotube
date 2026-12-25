@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
 import { friendlyError } from "@/lib/errors";
 import { AnimatePresence, motion } from "framer-motion";
 import LibraryMenu from "@/components/LibraryMenu";
@@ -10,9 +11,46 @@ import { STAGE_INDEX, STATUS_LABELS, type VideoRow } from "@/lib/video-status";
 import { LimitInline } from "@/components/LimitCountdown";
 
 // New videos slide in at the top. Videos still in progress show their own stage bar.
-export default function LibraryList({ videos, pausedUntil = null }: { videos: VideoRow[]; pausedUntil?: string | null }) {
+// What the screen shows right away, before the server has answered. patch null means "removed".
+// A change only applies while the server still has the status it was made from, so a later retry is never hidden by it.
+type Local = { from: string; patch: Partial<VideoRow> | null };
+
+export default function LibraryList({ videos: fromServer, pausedUntil = null }: { videos: VideoRow[]; pausedUntil?: string | null }) {
+  const [local, setLocal] = useState<Record<string, Local>>({});
+  const [notice, setNotice] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const change = useCallback((id: string, from: string, patch: Partial<VideoRow> | null) => {
+    setLocal((m) => ({ ...m, [id]: { from, patch } }));
+  }, []);
+  const undo = useCallback((id: string, message?: string) => {
+    setLocal((m) => {
+      const n = { ...m };
+      delete n[id];
+      return n;
+    });
+    if (message) {
+      setNotice(message);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setNotice(""), 8000);
+    }
+  }, []);
+
+  const videos = fromServer.flatMap((v) => {
+    const l = local[v.id];
+    if (!l) return [v];
+    if (l.patch === null) return [];
+    return l.from === v.status ? [{ ...v, ...l.patch }] : [v];
+  });
+
   return (
     <ul>
+      {notice && (
+        <li role="alert" className="mb-2 rounded-lg bg-live/10 px-3 py-2 text-sm text-live">
+          {notice}
+        </li>
+      )}
       <AnimatePresence initial={false}>
         {videos.map((v, i) => {
           const label = STATUS_LABELS[v.status] ?? STATUS_LABELS.queued;
@@ -21,11 +59,11 @@ export default function LibraryList({ videos, pausedUntil = null }: { videos: Vi
           return (
             <motion.li
               key={v.id}
-              layout
+              layout="position"
               initial={{ opacity: 0, y: -14 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.45, delay: Math.min(i, 8) * 0.04, ease: "easeOut" }}
+              exit={{ opacity: 0, transition: { duration: 0.12 } }}
+              transition={{ duration: 0.3, delay: Math.min(i, 5) * 0.03, ease: "easeOut" }}
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-t border-ink-line py-3.5 first:border-t-0"
             >
               <div className="min-w-0 flex-1 basis-60">
@@ -73,10 +111,10 @@ export default function LibraryList({ videos, pausedUntil = null }: { videos: Vi
                     Review script
                   </a>
                 )}
-                {v.status === "failed" && <RetryButton video={v} />}
+                {v.status === "failed" && <RetryButton video={v} onChange={change} onUndo={undo} />}
                 {v.status === "published" && <FeedbackButtons area="video" itemRef={v.id} prompt={v.title ?? v.prompt ?? undefined} size="sm" rightLabel="Good video" />}
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${label.tone}`}>{label.text}</span>
-                <LibraryMenu video={v} />
+                <LibraryMenu video={v} onChange={change} onUndo={undo} />
               </div>
             </motion.li>
           );
