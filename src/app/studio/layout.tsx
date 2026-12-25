@@ -12,6 +12,8 @@ import AdSenseUnit from "@/components/AdSenseUnit";
 import SettingsMenu from "@/components/SettingsMenu";
 import { LegalLinks } from "@/components/LegalPage";
 import { createAdminClient } from "@/lib/supabase/admin";
+import LimitBanner from "@/components/LimitCountdown";
+import { activePause } from "@/lib/limit";
 
 export const dynamic = "force-dynamic";
 
@@ -84,7 +86,10 @@ export default async function StudioLayout({ children }: { children: React.React
             {topSlot && client ? <AdSenseUnit client={client} slot={topSlot} /> : <AdBanner ads={own} />}
           </div>
         )}
-        <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8">{children}</main>
+        <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+          {activePause(profile) && <LimitBanner until={activePause(profile) as string} />}
+          {children}
+        </main>
         {(ownBottom || (bottomSlot && client)) && (
           <div className="mx-auto max-w-6xl px-5 pb-10 sm:px-8">
             {bottomSlot && client ? <AdSenseUnit client={client} slot={bottomSlot} /> : <AdBanner ads={own} offset={1} />}

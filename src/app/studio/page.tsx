@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { activePause } from "@/lib/limit";
 import Link from "next/link";
 import { getActiveChannel, getCurrentProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -108,7 +109,7 @@ export default async function StudioPage() {
               <p className="mt-3 text-sm text-mist">Nothing yet. Press Generate a video to make your first one.</p>
             ) : (
               <div className="mt-2">
-                <LibraryList videos={recent} />
+                <LibraryList videos={recent} pausedUntil={activePause(profile)} />
               </div>
             )}
           </section>

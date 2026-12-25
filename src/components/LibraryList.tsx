@@ -7,9 +7,10 @@ import RetryButton from "@/components/RetryButton";
 import WatchButton from "@/components/WatchButton";
 import FeedbackButtons from "@/components/FeedbackButtons";
 import { STAGE_INDEX, STATUS_LABELS, type VideoRow } from "@/lib/video-status";
+import { LimitInline } from "@/components/LimitCountdown";
 
 // New videos slide in at the top. Videos still in progress show their own stage bar.
-export default function LibraryList({ videos }: { videos: VideoRow[] }) {
+export default function LibraryList({ videos, pausedUntil = null }: { videos: VideoRow[]; pausedUntil?: string | null }) {
   return (
     <ul>
       <AnimatePresence initial={false}>
@@ -46,7 +47,11 @@ export default function LibraryList({ videos }: { videos: VideoRow[] }) {
                     ))}
                   </div>
                 )}
-                {v.error && <p className="mt-1.5 text-sm text-live">{friendlyError(v.error)}</p>}
+                {v.error && v.error.startsWith("Waiting") ? (
+                  <p className="mt-1.5 text-sm text-live">{pausedUntil ? <LimitInline until={pausedUntil} /> : "Waiting for its next try. It continues by itself."}</p>
+                ) : (
+                  v.error && <p className="mt-1.5 text-sm text-live">{friendlyError(v.error)}</p>
+                )}
               </div>
               <div className="flex items-center gap-3">
                 {v.watch_url ? <WatchButton url={v.watch_url} /> : v.status === "published" && <span className="text-xs text-mist">Watch here works for new videos (older ones are on YouTube only)</span>}

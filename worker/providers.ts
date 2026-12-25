@@ -6,10 +6,26 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class ProviderError extends Error {}
 
+// When a free limit is hit, the provider says when it is over ("Please try again in 1h2m5s", a Retry-After header, "retryDelay": "37s").
+// That is kept at the end of the message, because the body itself is cut to 200 characters and the time usually comes after that.
+function retryHint(res: Response, full: string): string {
+  let secs = Number(res.headers.get("retry-after"));
+  if (!Number.isFinite(secs) || secs <= 0) {
+    secs = 0;
+    const m = /(?:try again|retry) in\s*(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)s)?/i.exec(full);
+    if (m) secs = Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+    const d = /"retryDelay"\s*:\s*"([\d.]+)s"/.exec(full);
+    if (!secs && d) secs = Number(d[1]);
+  }
+  return `${secs > 0 ? ` [retry-after ${Math.ceil(secs)}s]` : ""}${/PerDay/.test(full) ? " [daily-quota]" : ""}`;
+}
+
 async function ok(res: Response, who: string): Promise<Response> {
   if (res.ok) return res;
-  const body = (await res.text().catch(() => "")).slice(0, 200).replace(/\s+/g, " ");
-  throw new ProviderError(`${who} returned ${res.status}${body ? `: ${body}` : ""}`);
+  const full = await res.text().catch(() => "");
+  const body = full.slice(0, 200).replace(/\s+/g, " ");
+  const hint = res.status === 429 || res.status === 503 ? retryHint(res, full) : "";
+  throw new ProviderError(`${who} returned ${res.status}${body ? `: ${body}` : ""}${hint}`);
 }
 
 // ---------------------------------------------------------------- Any OpenAI-style chat provider

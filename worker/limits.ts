@@ -2,6 +2,13 @@ import { ProviderError } from "./providers";
 import { friendlyError } from "../src/lib/errors";
 import type { Db } from "./pipeline";
 
+/** Milliseconds until the next midnight in California (+5 minutes), when Google's free daily quotas start again. */
+export function msUntilPacificMidnight(now = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(now);
+  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  return (86400 - (g("hour") * 3600 + g("minute") * 60 + g("second"))) * 1000 + 5 * 60 * 1000;
+}
+
 // A free AI used up its limit: how long to wait (ms), or null when the error is something else.
 export function limitWaitMs(e: unknown): number | null {
   const msg = e instanceof Error ? e.message : "";
@@ -14,6 +21,11 @@ export function limitWaitMs(e: unknown): number | null {
     return Math.max(10 * 60 * 1000, next - now.getTime());
   }
   if (!(e instanceof ProviderError) && !/429|quota/i.test(msg)) return null;
+  // Gemini's free daily quota refreshes at midnight Pacific time
+  if (/\[daily-quota\]/.test(msg)) return Math.min(24 * 3600 * 1000, msUntilPacificMidnight());
+  // the provider told us exactly how long to wait
+  const told = /\[retry-after (\d+)s\]/.exec(msg);
+  if (told && /\b429\b|rate limit|RESOURCE_EXHAUSTED|too many requests|quota/i.test(msg)) return Math.min(24 * 3600 * 1000, Math.max(60 * 1000, (Number(told[1]) + 20) * 1000));
   if (/quotaExceeded|exceeded your (daily )?quota|uploadLimitExceeded/i.test(msg)) return 3 * 3600 * 1000;
   if (!/\b429\b|rate limit|RESOURCE_EXHAUSTED|too many requests/i.test(msg)) return null;
   const m = /try again in\s*(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)s)?/i.exec(msg);
@@ -34,7 +46,7 @@ export async function failOrPause(db: Db, video: { id: string; user_id: string }
     if (age < 3 * 86400000) {
       const until = new Date(Date.now() + wait).toISOString();
       await db.from("profiles").update({ paused_until: until }).eq("id", video.user_id);
-      await db.from("videos").update({ status: "queued", error: `Waiting: the free AI limit is used up. It continues by itself in about ${waitText(wait)}.`, updated_at: new Date().toISOString() }).eq("id", video.id);
+      await db.from("videos").update({ status: "queued", error: `Waiting: the free AI limit is used up. It continues by itself when the timer ends (${waitText(wait)} from now).`, updated_at: new Date().toISOString() }).eq("id", video.id);
       console.log(`[video ${video.id}] limit reached, waiting until ${until}`);
       return;
     }

@@ -1,4 +1,5 @@
 import RetryAllButton from "@/components/RetryAllButton";
+import { activePause } from "@/lib/limit";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
@@ -73,7 +74,7 @@ export default async function LibraryPage() {
         <InlineAd planId={profile.plan_id} offset={2} />
       </div>
       <div className="panel mt-3 px-6 py-2">
-        <LibraryList videos={videos} />
+        <LibraryList videos={videos} pausedUntil={activePause(profile)} />
       </div>
       <LearnedPanel
         lessons={(lessonRows ?? []) as Lesson[]}
