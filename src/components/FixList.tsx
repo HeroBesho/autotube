@@ -9,14 +9,22 @@ export type FixItem = { id: string; area: string; verdict: string; item_ref: str
 // The admin's list of everything people pressed Wrong on, to fix whenever there is time.
 export default function FixList({ items }: { items: FixItem[] }) {
   const router = useRouter();
-  const [busy, setBusy] = useState("");
+  // Mark fixed / Reopen / Delete show at once; the server catches up and the change is undone if it fails.
+  const [local, setLocal] = useState<Record<string, string | "deleted">>({});
   const [showFixed, setShowFixed] = useState(false);
-  const shown = items.filter((i) => (showFixed ? true : i.status === "open"));
+  const shown = items.map((i) => ({ ...i, status: local[i.id] && local[i.id] !== "deleted" ? local[i.id] : i.status })).filter((i) => local[i.id] !== "deleted").filter((i) => (showFixed ? true : i.status === "open"));
 
   async function act(id: string, action: "fixed" | "reopen" | "delete") {
-    setBusy(id);
-    await fetch("/api/admin/fixes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action }) });
-    setBusy("");
+    setLocal((l) => ({ ...l, [id]: action === "delete" ? "deleted" : action === "fixed" ? "fixed" : "open" }));
+    const res = await fetch("/api/admin/fixes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action }) }).catch(() => null);
+    if (!res?.ok) {
+      setLocal((l) => {
+        const n = { ...l };
+        delete n[id];
+        return n;
+      });
+      return;
+    }
     router.refresh();
   }
 
@@ -48,8 +56,8 @@ export default function FixList({ items }: { items: FixItem[] }) {
                   <p className="mt-1 text-xs text-mist">{i.user_email ?? "unknown"} · {new Date(i.created_at).toLocaleString()}</p>
                 </div>
                 <div className="flex gap-2">
-                  {i.status === "open" ? <button disabled={busy === i.id} onClick={() => act(i.id, "fixed")} className="btn-tally px-3 py-1.5 text-xs">Mark fixed</button> : <button disabled={busy === i.id} onClick={() => act(i.id, "reopen")} className="btn-ghost px-3 py-1.5 text-xs">Reopen</button>}
-                  <button disabled={busy === i.id} onClick={() => act(i.id, "delete")} className="btn-ghost px-3 py-1.5 text-xs">Delete</button>
+                  {i.status === "open" ? <button onClick={() => act(i.id, "fixed")} className="btn-tally px-3 py-1.5 text-xs">Mark fixed</button> : <button onClick={() => act(i.id, "reopen")} className="btn-ghost px-3 py-1.5 text-xs">Reopen</button>}
+                  <button onClick={() => act(i.id, "delete")} className="btn-ghost px-3 py-1.5 text-xs">Delete</button>
                 </div>
               </div>
             </li>

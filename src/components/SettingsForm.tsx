@@ -230,7 +230,7 @@ export default function SettingsForm({ email, planName, isAdmin, initial, custom
               <Link href="/studio/keys" className="btn-ghost">API keys</Link>
               <Link href="/reset-password" className="btn-ghost">Change password</Link>
               {isAdmin && <Link href="/studio/admin" className="btn-ghost">Admin panel</Link>}
-              <button onClick={signOut} className="btn-ghost">Log out</button>
+              <button onClick={(e) => { e.currentTarget.textContent = "Logging out..."; void signOut(); }} className="btn-ghost">Log out</button>
             </div>
           </section>
 

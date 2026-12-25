@@ -12,21 +12,31 @@ export default function FeedbackButtons({
   const [err, setErr] = useState("");
   const pad = size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm";
 
+  // Both answers show their thank-you at once; if saving fails the buttons come back with a message.
   async function right() {
-    setBusy(true); setErr("");
-    try {
-      const ok = onRight ? await onRight() : true;
-      if (ok === false) { setBusy(false); return; }
-      if (!onRight) await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ area, verdict: "right", itemRef, prompt, payload }) });
-      setState("doneRight");
-    } catch { setErr("Could not save."); }
-    setBusy(false);
+    setErr("");
+    if (onRight) {
+      setBusy(true);
+      try {
+        const ok = await onRight();
+        if (ok === false) { setBusy(false); return; }
+        setState("doneRight");
+      } catch { setErr("Could not save."); }
+      setBusy(false);
+      return;
+    }
+    setState("doneRight");
+    const res = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ area, verdict: "right", itemRef, prompt, payload }) }).catch(() => null);
+    if (!res?.ok) { setState("idle"); setErr("Could not save."); }
   }
   async function wrong() {
-    setBusy(true); setErr("");
-    const res = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ area, verdict: "wrong", itemRef, prompt, payload, note }) });
-    setBusy(false);
-    if (res.ok) setState("doneWrong"); else setErr((await res.json().catch(() => ({}))).error ?? "Could not save.");
+    setErr("");
+    setState("doneWrong");
+    const res = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ area, verdict: "wrong", itemRef, prompt, payload, note }) }).catch(() => null);
+    if (!res?.ok) {
+      setState("wrong");
+      setErr((await res?.json().catch(() => ({})))?.error ?? "Could not save.");
+    }
   }
 
   if (state === "doneRight") return <p role="status" className="text-sm text-emerald-300">Saved for use.</p>;
@@ -43,7 +53,7 @@ export default function FeedbackButtons({
           <label htmlFor={`fb-${itemRef ?? area}`} className="text-sm text-mist">What is wrong? (optional)</label>
           <textarea id={`fb-${itemRef ?? area}`} value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={600} className="field mt-1 w-full" placeholder="For example: the car looks like a box" />
           <div className="mt-2 flex gap-2">
-            <button onClick={wrong} disabled={busy} className="btn-tally">{busy ? "Sending..." : "Send to fix list"}</button>
+            <button onClick={wrong} disabled={busy} className="btn-tally">Send to fix list</button>
             <button onClick={() => setState("idle")} className="btn-ghost">Cancel</button>
           </div>
         </div>

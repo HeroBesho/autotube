@@ -409,3 +409,9 @@ A new picture option on the Character Story form: **Real AI video (Wan 2.2, your
 - The Autopilot switch flips at once (and back, with a message, if saving fails). Pressing it twice quickly ends on what you pressed last.
 - Deleting an emote, the model picture, a background or a music track on the Character tab removes it at once.
 - The Library page now runs its database lookups side by side instead of one after another, so the background refresh after a change is much faster.
+
+## Update 64: Every button answers at once
+- A small script (`TapFeedback`) makes every button, switch and menu item on the site pulse the instant it is pressed, before anything has loaded. Plain text buttons also dim while held down.
+- The Studio tabs light up the moment you click one, while the page behind it loads.
+- The channel picker, Channels tab (Open, Rename, About, Delete), the fix list and the Right / Wrong buttons show their result immediately and undo it with a message if the server refuses.
+- The Log out buttons say "Logging out..." immediately.

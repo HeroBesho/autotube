@@ -139,7 +139,8 @@ export default function SettingsMenu({
               <button
                 type="button"
                 className={`${item} w-full text-left text-live`}
-                onClick={async () => {
+                onClick={async (e) => {
+                  e.currentTarget.textContent = "Logging out...";
                   await createClient().auth.signOut();
                   router.push("/");
                   router.refresh();

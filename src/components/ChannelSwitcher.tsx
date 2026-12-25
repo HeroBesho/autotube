@@ -1,17 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export default function ChannelSwitcher({ channels, activeId }: { channels: { id: string; name: string }[]; activeId: string }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  // The chosen channel shows at once; if the server says no, it goes back.
+  const [value, setValue] = useState(activeId);
+  useEffect(() => setValue(activeId), [activeId]);
   async function pick(id: string) {
-    if (id === activeId) return;
-    setBusy(true);
-    await fetch("/api/channels/select", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => undefined);
+    if (id === value) return;
+    const before = value;
+    setValue(id);
+    const res = await fetch("/api/channels/select", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
+    if (!res?.ok) return setValue(before);
     router.refresh();
-    setBusy(false);
   }
   if (channels.length < 2) return null;
   return (
@@ -19,8 +22,7 @@ export default function ChannelSwitcher({ channels, activeId }: { channels: { id
       <span className="hidden sm:inline">Channel</span>
       <select
         aria-label="Active channel"
-        value={activeId}
-        disabled={busy}
+        value={value}
         onChange={(e) => pick(e.target.value)}
         className="rounded-lg border border-ink-line bg-ink px-2 py-1 text-sm font-semibold text-paper"
       >

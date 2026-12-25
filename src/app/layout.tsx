@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { BRAND, siteUrl } from "@/lib/brand";
+import TapFeedback from "@/components/TapFeedback";
 
 const title = `${BRAND.name} - ${BRAND.tagline}`;
 
@@ -43,7 +44,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <TapFeedback />
+        {children}
+      </body>
     </html>
   );
 }
