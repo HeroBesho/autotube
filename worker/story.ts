@@ -1182,8 +1182,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       }
       await polishScript(cfg, plan, lang.name.split(" (")[0]);
       addOutro(plan, lang.code, animated, wide);
-      if (!wide) { makeLoop(plan, o); await fixLoopLine(cfg, plan, lang.name.split(" (")[0]); }
-      await directEmotes(cfg, plan.scenes, info);
+      // The "real AI video" mode does not use face pictures, so it skips the extra writer passes that pick them (they cost free daily tokens).
+      if (!wide) { makeLoop(plan, o); if (o.pictures !== "wan") await fixLoopLine(cfg, plan, lang.name.split(" (")[0]); }
+      if (o.pictures !== "wan") await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";
       await setStatus(db, video.id, "safety", { title: plan.title });
