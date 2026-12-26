@@ -116,6 +116,15 @@ async function runAutopilot() {
       await db.from("channels").update({ preferences: { ...prefs, autopilotNote: { text, at: new Date().toISOString() } }, ...extra }).eq("id", u.id);
     };
 
+    // Never pile up videos: while one of this channel's videos is still waiting or being made, autopilot does not start another one.
+    const { data: open } = await db
+      .from("videos")
+      .select("id")
+      .eq("channel_id", u.id)
+      .in("status", ["queued", "writing", "safety", "rendering", "voicing", "uploading"])
+      .limit(1);
+    if (open?.length) continue;
+
     // Reserve this run first so two workers can't both start a video for the same channel.
     let reserve = db.from("channels").update({ next_run_at: nextRun }).eq("id", u.id);
     reserve = u.next_run_at ? reserve.eq("next_run_at", u.next_run_at) : reserve.is("next_run_at", null);

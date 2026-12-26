@@ -23,6 +23,14 @@ export function limitWaitMs(e: unknown): number | null {
   if (!(e instanceof ProviderError) && !/429|quota/i.test(msg)) return null;
   // Gemini's free daily quota refreshes at midnight Pacific time
   if (/\[daily-quota\]/.test(msg)) return Math.min(24 * 3600 * 1000, msUntilPacificMidnight());
+  // A "per day" token limit that is nearly spent only gives back a trickle (about 2 tokens a second), and a video needs tens of thousands.
+  // Trying again every ten minutes just spends the trickle on small lookups and starts another ten minutes, so wait for a real refill:
+  // at least 3 hours, or until Google's daily quota starts again, whichever comes first.
+  if (/tokens per day|\(TPD\)|requests per day|\(RPD\)/i.test(msg)) {
+    const told = /\[retry-after (\d+)s\]/.exec(msg);
+    const own = told ? (Number(told[1]) + 20) * 1000 : 0;
+    return Math.min(24 * 3600 * 1000, Math.max(own, Math.min(3 * 3600 * 1000, msUntilPacificMidnight())));
+  }
   // the provider told us exactly how long to wait
   const told = /\[retry-after (\d+)s\]/.exec(msg);
   if (told && /\b429\b|rate limit|RESOURCE_EXHAUSTED|too many requests|quota/i.test(msg)) return Math.min(24 * 3600 * 1000, Math.max(60 * 1000, (Number(told[1]) + 20) * 1000));

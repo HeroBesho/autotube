@@ -419,3 +419,7 @@ A new picture option on the Character Story form: **Real AI video (Wan 2.2, your
 ## Update 65: Delete without a question, Discard all, Delete all
 - Deleting a video from the Library no longer opens a confirm window. It disappears at once.
 - New buttons above the Library list: **Discard all (N)** cancels every waiting video and returns the credits; **Delete all (N)** removes every failed or blocked video. Published videos are never touched by these two (the copy on YouTube is never touched at all). Both change the screen instantly and the server catches up in the background.
+
+## Update 66: The free-limit timer no longer restarts every 10 minutes
+- When a free writer's **per day** token limit is nearly used up it only gives back a trickle, so retrying every ten minutes never finished a video and each try spent the trickle on small lookups. The worker now waits for a real refill: at least 3 hours, or until Google's daily quota starts again (midnight in California), whichever comes first. The countdown shows that one time.
+- Autopilot no longer starts a new video while one of the channel's videos is still waiting or being made, so the queue cannot pile up and use the quota.
