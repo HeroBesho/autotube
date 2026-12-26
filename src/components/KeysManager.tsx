@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from "react";
 import BackupWriter from "@/components/BackupWriter";
+import { Lockable } from "@/components/LockPrompt";
 import EdgeVoicePicker from "@/components/EdgeVoicePicker";
 import { useRouter } from "next/navigation";
 import {
@@ -26,7 +27,7 @@ const blank = (kindId: string): Form => {
 
 const FIELD_LABEL: Record<Field, string> = { baseUrl: "Provider address (https://...)", model: "Model name", voice: "Voice name", account: "Cloudflare Account ID (32 letters and numbers)" };
 
-export default function KeysManager({ status, youtubeFlag, redirectUri }: { status: SlotStatus; youtubeFlag?: string; redirectUri: string }) {
+export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCards = [], lockedCards = [] }: { status: SlotStatus; youtubeFlag?: string; redirectUri: string; hiddenCards?: string[]; lockedCards?: string[] }) {
   const router = useRouter();
   const [sel, setSel] = useState<Record<KeySlot, string>>(() => {
     const o = {} as Record<KeySlot, string>;
@@ -171,8 +172,8 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
   }
 
   return (
-    <ul className="space-y-4">
-      {KEY_SLOTS.map((slot) => {
+    <div className="space-y-4">
+      {KEY_SLOTS.filter((slot) => !hiddenCards.includes(slot)).map((slot) => {
         const info = getKind(sel[slot])!;
         const f = formFor(slot);
         const saved = status[slot];
@@ -180,8 +181,9 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
         const msg = messages[slot];
 
         return (
-          <Fragment key={slot}>
-          <li className="panel p-6">
+          <Lockable key={slot} locked={lockedCards.includes(slot)} id={slot} label={SLOT_INFO[slot].title}>
+          <Fragment>
+          <div className="panel p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold tracking-tight">{SLOT_INFO[slot].title}</h2>
@@ -286,15 +288,18 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
                 {msg?.text}
               </p>
             </div>
-          </li>
+          </div>
           {(slot === "script" || slot === "voice" || slot === "video" || slot === "art") && (
             <BackupWriter slot={slot} backupKind={status[slot]?.backup ?? null} hasMain={slot === "script" ? Boolean(status.script) : true} />
           )}
           </Fragment>
+          </Lockable>
         );
       })}
 
-      <li className="panel p-6">
+      {!hiddenCards.includes("ytapp") && (
+      <Lockable locked={lockedCards.includes("ytapp")} id="ytapp" label="YouTube app (Google)">
+      <div className="panel p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-bold tracking-tight">YouTube, step 1: your own Google app</h2>
@@ -380,9 +385,13 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
             {appMsg?.text}
           </p>
         </div>
-      </li>
+      </div>
+      </Lockable>
+      )}
 
-      <li className="panel p-6">
+      {!hiddenCards.includes("youtube") && (
+      <Lockable locked={lockedCards.includes("youtube")} id="youtube" label="YouTube channel connection">
+      <div className="panel p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-bold tracking-tight">YouTube, step 2: connect your channel</h2>
@@ -405,8 +414,12 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
         <p role="status" className={`mt-2 min-h-[1.25rem] text-sm ${messages.youtube?.kind === "error" ? "text-live" : "text-tally"}`}>
           {messages.youtube?.text}
         </p>
-      </li>
-      <li className="panel p-6">
+      </div>
+      </Lockable>
+      )}
+      {!hiddenCards.includes("kaggle") && (
+      <Lockable locked={lockedCards.includes("kaggle")} id="kaggle" label="Kaggle free GPU">
+      <div className="panel p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-bold tracking-tight">Kaggle: free GPU for real animated clips</h2>
@@ -455,7 +468,9 @@ export default function KeysManager({ status, youtubeFlag, redirectUri }: { stat
           </div>
           <p role="status" className={`min-h-[1.25rem] text-sm ${kgMsg?.kind === "error" ? "text-live" : "text-tally"}`}>{kgMsg?.text}</p>
         </div>
-      </li>
-    </ul>
+      </div>
+      </Lockable>
+      )}
+    </div>
   );
 }

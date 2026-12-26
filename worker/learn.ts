@@ -7,6 +7,7 @@ import { youtubeAccessToken } from "./providers";
 import { loadConfig, type LlmCfg } from "./config";
 import { probeSeconds, type Db } from "./pipeline";
 import { storyCost, storyOptionsSchema } from "../src/lib/story";
+import { priceOf } from "../src/lib/platform-registry";
 import { missingSetup } from "../src/lib/slots";
 
 const run = promisify(execFile);
@@ -211,7 +212,9 @@ async function copyHits(db: Db, userId: string, channelId: string | null): Promi
 
   const title = hit.title ?? "my hit video";
   const o = { ...parsed.data, topic: `A new video in the same style, hook and angle as my hit video "${title}", but about a different, fresh topic. Do not repeat that topic.` };
-  const { data: id, error } = await db.rpc("create_story_job", { p_user: userId, p_prompt: o.topic, p_category: o.categories.length === 1 ? o.categories[0] : null, p_duration: o.durationSec, p_cost: storyCost(o), p_story: o, p_channel: channelId });
+  if (o.format !== "short") return; // long videos were removed from the site
+  const { data: site } = await db.from("site_settings").select("credit_prices").eq("id", 1).maybeSingle();
+  const { data: id, error } = await db.rpc("create_story_job", { p_user: userId, p_prompt: o.topic, p_category: o.categories.length === 1 ? o.categories[0] : null, p_duration: o.durationSec, p_cost: storyCost(o, priceOf(((site as { credit_prices?: Record<string, number> } | null)?.credit_prices ?? {}) as Record<string, number>, "Character story")), p_story: o, p_channel: channelId });
   if (error) {
     console.log(`Similar video for "${title}" not started: ${error.message.slice(0, 80)}`);
     return; // no credits or daily limit: it is tried again at the next check

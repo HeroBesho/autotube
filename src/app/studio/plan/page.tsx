@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getCurrentProfile, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import RedeemBox from "@/components/RedeemBox";
@@ -14,10 +14,14 @@ type Plan = {
   credit_refresh?: "daily" | "monthly" | "never";
 };
 
-export default async function PlanPage() {
+const LOCK_NAMES: Record<string, string> = {
+  channels: "Channels", story: "Story", character: "Character", training: "Training", library: "Library", upload: "Upload", keys: "API keys", settings: "Settings",
+};
+
+export default async function PlanPage({ searchParams }: { searchParams: { locked?: string; label?: string } }) {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
-  if (!tabAllowed(profile, "plan")) redirect("/studio");
+  gateTab(profile, "plan");
   const db = createAdminClient();
 
   const [plansRes, payoutRes] = await Promise.all([
@@ -30,8 +34,25 @@ export default async function PlanPage() {
   const payLink = typeof payout?.payment_link === "string" && payout.payment_link.startsWith("https://") ? payout.payment_link : null;
   const hasPayout = Boolean(payout?.account_holder || payout?.bank_name || payout?.account_details || payLink);
 
+  // Where the "Subscribe to unlock" message sent them from. Plain text only, never trusted as markup.
+  const wanted = typeof searchParams.locked === "string" ? (LOCK_NAMES[searchParams.locked] ?? (typeof searchParams.label === "string" ? searchParams.label.slice(0, 60) : searchParams.locked.slice(0, 60))) : null;
+  const included = new Map<string, boolean>();
+  if (wanted && searchParams.locked) {
+    const { data: all } = await db.from("plans").select("id,hidden_tabs,locked_categories,locked_api_cards").eq("active", true);
+    for (const r of (all ?? []) as { id: string; hidden_tabs: string[] | null; locked_categories: string[] | null; locked_api_cards: string[] | null }[]) {
+      const k = searchParams.locked;
+      included.set(r.id, !((r.hidden_tabs ?? []).includes(k) || (r.locked_categories ?? []).includes(k) || (r.locked_api_cards ?? []).includes(k)));
+    }
+  }
+
   return (
     <div className="max-w-4xl space-y-8">
+      {wanted && (
+        <div className="rounded-xl border border-tally/40 bg-tally/10 px-5 py-4 text-sm">
+          <p className="font-semibold text-tally">Subscribe to unlock {wanted}.</p>
+          <p className="mt-1 text-paper/85">Plans marked below include it.</p>
+        </div>
+      )}
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">Plan and credits</h1>
         <p className="mt-2 text-sm text-mist">
@@ -53,6 +74,7 @@ export default async function PlanPage() {
                 {p.name}
                 {current && <span className="ml-2 text-sm font-semibold text-tally">Your plan</span>}
               </h2>
+              {wanted && included.get(p.id) && <p className="mt-1 text-xs font-semibold text-emerald-300">Includes {wanted}</p>}
               <p className="mt-3 font-display text-3xl font-extrabold tabular-nums">
                 {Number(p.price_usd) === 0 ? "Free" : `$${Number(p.price_usd)}`}
                 {Number(p.price_usd) > 0 && <span className="text-base font-medium text-mist"> / month</span>}

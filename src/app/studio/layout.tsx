@@ -12,6 +12,7 @@ import AdSenseUnit from "@/components/AdSenseUnit";
 import SettingsMenu from "@/components/SettingsMenu";
 import { LegalLinks } from "@/components/LegalPage";
 import { createAdminClient } from "@/lib/supabase/admin";
+import QuestsButton from "@/components/QuestsButton";
 import LimitBanner from "@/components/LimitCountdown";
 import { activePause } from "@/lib/limit";
 
@@ -56,6 +57,7 @@ export default async function StudioLayout({ children }: { children: React.React
               </div>
               <div className="flex items-center gap-5">
                 {activeChannel && <ChannelSwitcher channels={myChannels.map((c) => ({ id: c.id, name: c.name }))} activeId={activeChannel.id} />}
+                <QuestsButton />
                 <span className="text-sm text-mist">
                   {profile.unlimited ? (
                     <span className="font-semibold text-tally">Unlimited</span>
@@ -70,7 +72,7 @@ export default async function StudioLayout({ children }: { children: React.React
                 </span>
               </div>
             </div>
-            <StudioNav isAdmin={profile.isAdmin} hidden={profile.hiddenTabs} />
+            <StudioNav isAdmin={profile.isAdmin} hidden={profile.hiddenTabs} siteHidden={profile.siteHiddenTabs} />
           </div>
         </header>
         {(topSlot || bottomSlot) && client && (

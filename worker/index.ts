@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { costFor } from "../src/lib/credits";
+import { priceKeyFor, priceOf } from "../src/lib/platform-registry";
 import { storyCost, storyOptionsSchema } from "../src/lib/story";
 import { missingSetup } from "../src/lib/slots";
 import { processVideo, type Db } from "./pipeline";
@@ -106,6 +107,9 @@ async function runAutopilot() {
   const { data: pausedRows } = await db.from("profiles").select("id").gt("paused_until", nowIso);
   const paused = new Set((pausedRows ?? []).map((p) => p.id as string));
   const due = (dueRows ?? []).filter((c) => !paused.has(c.owner_id as string));
+  // the owner's credit prices (Admin tab); without the table every category costs the default
+  const { data: site } = await db.from("site_settings").select("credit_prices").eq("id", 1).maybeSingle();
+  const prices = ((site as { credit_prices?: Record<string, number> } | null)?.credit_prices ?? {}) as Record<string, number>;
 
   for (const u of due) {
     const nextRun = new Date(Date.now() + u.autopilot_every_hours * 3600 * 1000).toISOString();
@@ -147,13 +151,17 @@ async function runAutopilot() {
         await note("Skipped: make one Character Story video first so autopilot knows your settings.");
         continue;
       }
+      if (parsed.data.format !== "short") {
+        await note("Skipped: long videos were removed from the site. Make one new Short in the Story tab so autopilot uses it.");
+        continue;
+      }
       const o = { ...parsed.data, topic: prefs.topic || parsed.data.topic };
       ({ error } = await db.rpc("create_story_job", {
         p_user: u.owner_id,
         p_prompt: o.topic,
         p_category: o.categories.length === 1 ? o.categories[0] : null,
         p_duration: o.durationSec,
-        p_cost: storyCost(o),
+        p_cost: storyCost(o, priceOf(prices, "Character story")),
         p_story: o,
         p_channel: u.id,
       }));
@@ -180,7 +188,7 @@ async function runAutopilot() {
         p_is_series: Boolean(prefs.series),
         p_series_id: seriesId,
         p_thumbnail: null,
-        p_cost: costFor(duration),
+        p_cost: costFor(duration, priceOf(prices, priceKeyFor(prefs.category ?? null, false))),
         p_channel: u.id,
       }));
     }

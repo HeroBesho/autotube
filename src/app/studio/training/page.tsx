@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getCurrentProfile, gateTab } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import TrainingBoard, { type SavedDrawing } from "@/components/TrainingBoard";
 import { getKeyStatus } from "@/lib/keys";
@@ -7,7 +7,7 @@ import { getKeyStatus } from "@/lib/keys";
 export default async function TrainingPage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
-  if (!tabAllowed(profile, "training")) redirect("/studio");
+  gateTab(profile, "training");
   const admin = createAdminClient();
   const [{ data }, keys] = await Promise.all([
     admin.from("drawings").select("id,name,prompt,shapes").eq("user_id", profile.id).order("created_at", { ascending: false }),

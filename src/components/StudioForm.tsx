@@ -7,11 +7,24 @@ import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, DURATIONS, costFor } from "@/lib/credits";
 import { burst } from "@/lib/burst";
+import { useLock } from "@/components/LockPrompt";
+import { priceOf } from "@/lib/platform-registry";
 
 type Result = { kind: "ok" | "error"; text: string } | null;
 
-export default function StudioForm({ userId }: { userId: string }) {
+export default function StudioForm({
+  userId,
+  hiddenCategories = [],
+  lockedCategories = [],
+  prices = {},
+}: {
+  userId: string;
+  hiddenCategories?: string[];
+  lockedCategories?: string[];
+  prices?: Record<string, number>;
+}) {
   const router = useRouter();
+  const { ask } = useLock();
   const [prompt, setPrompt] = useState("");
   const [category, setCategory] = useState("");
   const [duration, setDuration] = useState<number>(30);
@@ -120,11 +133,24 @@ export default function StudioForm({ userId }: { userId: string }) {
             <label htmlFor="category" className="mb-1.5 block text-sm font-medium">
               Category
             </label>
-            <select id="category" value={category} onChange={(e) => setCategory(e.target.value)} className="field">
+            <select
+              id="category"
+              value={category}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (lockedCategories.includes(v)) {
+                  setCategory("");
+                  ask({ id: v, label: v, kind: "category" });
+                  return;
+                }
+                setCategory(v);
+              }}
+              className="field"
+            >
               <option value="">Choose for me</option>
-              {CATEGORIES.map((c) => (
+              {CATEGORIES.filter((c) => !hiddenCategories.includes(c)).map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {lockedCategories.includes(c) ? `🔒 ${c} (locked)` : c}
                 </option>
               ))}
             </select>
@@ -191,7 +217,7 @@ export default function StudioForm({ userId }: { userId: string }) {
 
         <div className="flex flex-wrap items-center gap-4">
           <button id="create-btn" type="submit" disabled={busy !== null} className="btn-ghost">
-            {busy === "custom" ? "Starting..." : `Create video (${costFor(duration)} credits)`}
+            {busy === "custom" ? "Starting..." : `Create video (${costFor(duration, priceOf(prices, category || null))} credits)`}
           </button>
           <AnimatePresence mode="wait">
             {result && (

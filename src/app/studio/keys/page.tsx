@@ -1,15 +1,17 @@
 import { redirect } from "next/navigation";
-import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { getKeyStatus } from "@/lib/keys";
 import { headers } from "next/headers";
 import { originFromHeaders } from "@/lib/site";
 import KeysManager from "@/components/KeysManager";
+import { getPlatform } from "@/lib/platform";
 
 export default async function KeysPage({ searchParams }: { searchParams: { youtube?: string } }) {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
-  if (!tabAllowed(profile, "keys")) redirect("/studio");
+  gateTab(profile, "keys");
+  const platform = await getPlatform();
   const status = await getKeyStatus(profile.id, (await getActiveChannel(profile))?.id);
   const h = headers();
   const redirectUri = `${originFromHeaders((n) => h.get(n))}/api/youtube/callback`;
@@ -22,7 +24,7 @@ export default async function KeysPage({ searchParams }: { searchParams: { youtu
         you save them, stored encrypted, and are never shown again after saving.
       </p>
       <div className="mt-6">
-        <KeysManager status={status} youtubeFlag={searchParams.youtube} redirectUri={redirectUri} />
+        <KeysManager status={status} youtubeFlag={searchParams.youtube} redirectUri={redirectUri} hiddenCards={profile.isAdmin ? [] : platform.hidden_api_cards} lockedCards={profile.lockedApiCards} />
       </div>
       <div className="mt-8">
         <InlineAd planId={profile.plan_id} offset={7} />

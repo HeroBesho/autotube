@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser, getMyChannels, CHANNEL_COOKIE } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { channelLimit } from "@/lib/platform";
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(40),
@@ -16,8 +17,7 @@ export async function POST(req: Request) {
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Give the channel a name." }, { status: 400 });
   const db = createAdminClient();
-  const { data: plan } = await db.from("plans").select("max_channels").eq("id", auth.profile.plan_id).maybeSingle();
-  const max = Math.min(3, Number((plan as { max_channels?: number } | null)?.max_channels ?? 1));
+  const max = await channelLimit(auth.profile.plan_id, auth.profile.isAdmin);
   const mine = await getMyChannels(auth.profile.id);
   if (mine.length >= max) return NextResponse.json({ error: `Your plan allows ${max} channel${max === 1 ? "" : "s"}.` }, { status: 403 });
   const { data, error } = await db

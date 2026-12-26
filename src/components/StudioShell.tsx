@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import CursorRing from "@/components/CursorRing";
+import { LockProvider } from "@/components/LockPrompt";
 
 export type StudioSettings = { animations: boolean; cursor: boolean; confetti: boolean };
 const DEFAULTS: StudioSettings = { animations: true, cursor: true, confetti: true };
@@ -67,7 +68,7 @@ export default function StudioShell({ children }: { children: React.ReactNode })
     <SettingsContext.Provider value={value}>
       <MotionConfig reducedMotion={settings.animations ? "user" : "always"}>
         {settings.cursor && settings.animations && <CursorRing />}
-        {children}
+        <LockProvider>{children}</LockProvider>
       </MotionConfig>
     </SettingsContext.Provider>
   );

@@ -65,8 +65,8 @@ export const DEFAULT_WAN_STYLE =
   "High-quality colourful 2D cartoon animation, polished modern animated-series look, cute stylized cartoon character, smooth clean outlines, vibrant saturated colours, playful humorous family-friendly mood, expressive eyes and exaggerated cartoon expressions, smooth fluid natural character animation with expressive gestures and subtle body bouncing, the mouth moves as if talking, cinematic framing with smooth camera movement, soft ambient lighting, clean cartoon shading, consistent character appearance, professional children's cartoon production quality";
 
 // Credits: shorts cost the same as other videos. Long videos cost 5 credits per started minute.
-export function storyCost(o: { format: "short" | "long"; durationSec: number }): number {
-  return o.format === "long" ? 5 * Math.ceil(o.durationSec / 60) : costFor(o.durationSec);
+export function storyCost(o: { format: "short" | "long"; durationSec: number }, per15s = 5): number {
+  return o.format === "long" ? 5 * Math.ceil(o.durationSec / 60) : costFor(o.durationSec, per15s);
 }
 
 export const validDuration = (format: "short" | "long", s: number) =>

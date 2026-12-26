@@ -1,17 +1,21 @@
 import { redirect } from "next/navigation";
-import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { cleanCustomCategories } from "@/lib/story";
 import StoryForm from "@/components/StoryForm";
+import { Lockable } from "@/components/LockPrompt";
+import { getPlatform } from "@/lib/platform";
+import { priceOf } from "@/lib/platform-registry";
 
 export default async function StoryPage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
-  if (!tabAllowed(profile, "story")) redirect("/studio");
+  gateTab(profile, "story");
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
+  const platform = await getPlatform();
   const [em, mu, status, bgRows] = await Promise.all([
     db.from("emotes").select("id,name,path").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at"),
     db.from("music_tracks").select("id,name").eq("user_id", profile.id).eq("channel_id", channel.id).order("created_at"),
@@ -34,10 +38,16 @@ export default async function StoryPage() {
     <div className="max-w-5xl">
       <h1 className="font-display text-2xl font-bold tracking-tight">Character Story</h1>
       <p className="mt-2 max-w-[62ch] text-sm text-mist">
-        Your character tells the story on a plain background, with photos or AI pictures, voice, music and sound effects. Shorts and long videos.
+        Your character tells the story on a plain background, with photos or AI pictures, voice, music and sound effects. Vertical shorts.
       </p>
       <div className="mt-6">
-        <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} saved={saved as never} custom={cleanCustomCategories(prefs.customCategories)} />
+        {!profile.isAdmin && platform.hidden_categories.includes("Character story") ? (
+          <p className="panel p-6 text-sm text-mist">Character stories are not available right now.</p>
+        ) : (
+        <Lockable locked={profile.lockedCategories.includes("Character story")} id="Character story" label="Character story">
+        <StoryForm hasModel={hasModel} emotes={emotes} tracks={tracks} backgrounds={backgrounds} ready={missingKeys(status).length === 0} saved={saved as never} custom={cleanCustomCategories(prefs.customCategories)} price={priceOf(platform.credit_prices, "Character story")} />
+        </Lockable>
+        )}
       </div>
       <div className="mt-8">
         <InlineAd planId={profile.plan_id} offset={5} />

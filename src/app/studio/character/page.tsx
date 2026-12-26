@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import CharacterManager from "@/components/CharacterManager";
@@ -7,7 +7,7 @@ import CharacterManager from "@/components/CharacterManager";
 export default async function CharacterPage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
-  if (!tabAllowed(profile, "character")) redirect("/studio");
+  gateTab(profile, "character");
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
   const [em0, mu, bgRows] = await Promise.all([

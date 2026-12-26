@@ -2,7 +2,7 @@ import RetryAllButton from "@/components/RetryAllButton";
 import { activePause } from "@/lib/limit";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getActiveChannel, getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, gateTab } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
 import AutoRefresh from "@/components/AutoRefresh";
@@ -13,7 +13,7 @@ import LearnedPanel, { type Lesson, type TopVideo } from "@/components/LearnedPa
 export default async function LibraryPage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
-  if (!tabAllowed(profile, "library")) redirect("/studio");
+  gateTab(profile, "library");
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
   const base = "id,status,source,title,prompt,category,duration_sec,is_series,youtube_video_id,error,created_at";

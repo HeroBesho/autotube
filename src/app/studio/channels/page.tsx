@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
-import { getActiveChannel, getCurrentProfile, getMyChannels } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, getMyChannels, gateTab } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { channelLimit } from "@/lib/platform";
 import ChannelsManager from "@/components/ChannelsManager";
 
 export const dynamic = "force-dynamic";
@@ -8,14 +9,14 @@ export const dynamic = "force-dynamic";
 export default async function ChannelsPage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
+  gateTab(profile, "channels");
   const active = await getActiveChannel(profile);
   const channels = await getMyChannels(profile.id);
   const db = createAdminClient();
-  const [{ data: plan }, { data: vids }] = await Promise.all([
-    db.from("plans").select("max_channels").eq("id", profile.plan_id).maybeSingle(),
+  const [max, { data: vids }] = await Promise.all([
+    channelLimit(profile.plan_id, profile.isAdmin),
     db.from("videos").select("channel_id,status,views,likes,title,created_at").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(2000),
   ]);
-  const max = Math.min(3, Number((plan as { max_channels?: number } | null)?.max_channels ?? 1));
   type V = { channel_id: string | null; status: string; views: number | null; likes: number | null; title: string | null; created_at: string };
   const stats = new Map<string, { videos: number; published: number; failed: number; working: number; views: number; likes: number; best: { title: string; views: number } | null; last: string | null }>();
   for (const v of (vids ?? []) as V[]) {

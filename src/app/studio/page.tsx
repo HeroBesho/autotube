@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { activePause } from "@/lib/limit";
 import Link from "next/link";
 import { getActiveChannel, getCurrentProfile } from "@/lib/auth";
+import { getPlatform } from "@/lib/platform";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { ACTIVE_STATUSES, type VideoRow } from "@/lib/video-status";
@@ -19,6 +20,7 @@ export default async function StudioPage() {
   const channel = (await getActiveChannel(profile))!;
   const db = createAdminClient();
 
+  const platform = await getPlatform();
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
 
@@ -86,7 +88,12 @@ export default async function StudioPage() {
       <InlineAd planId={profile.plan_id} offset={2} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-        <StudioForm userId={profile.id} />
+        <StudioForm
+          userId={profile.id}
+          hiddenCategories={profile.isAdmin ? [] : platform.hidden_categories}
+          lockedCategories={profile.lockedCategories}
+          prices={platform.credit_prices}
+        />
         <div className="space-y-6">
           <AutopilotCard
             enabled={channel.autopilot_enabled}

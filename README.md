@@ -423,3 +423,12 @@ A new picture option on the Character Story form: **Real AI video (Wan 2.2, your
 ## Update 66: The free-limit timer no longer restarts every 10 minutes
 - When a free writer's **per day** token limit is nearly used up it only gives back a trickle, so retrying every ten minutes never finished a video and each try spent the trickle on small lookups. The worker now waits for a real refill: at least 3 hours, or until Google's daily quota starts again (midnight in California), whichever comes first. The countdown shows that one time.
 - Autopilot no longer starts a new video while one of the channel's videos is still waiting or being made, so the queue cannot pile up and use the quota.
+
+## Update 67: Admin controls, locks and Quests (first part of the big upgrade)
+- **Locked, not deleted.** A tab, category or API card that a plan does not include now stays visible with an animated chain lock. Pressing it opens "Subscribe to unlock this feature." with **See plans** and **Not now** (nothing moves until you choose). The Plans tab then says which plans include it. If the plan later includes it, it works again by itself.
+- **Chain intro.** A short chain-lock animation with sound plays once per visit. Click to skip, there is a Mute button, and it stays silent until the browser allows sound.
+- **Admin > Plans** now has "Channels allowed", plus tick-lists of tabs, categories and API cards each plan includes.
+- **Admin > Site settings** (new): the most channels anyone can have, categories / tabs / API cards hidden for everyone (nothing is deleted), and a **credit price per 15 seconds for every category**. The price is used on the server when a video is made or retried, and shown on the buttons.
+- **Quests** (new button at the top right). Progress is counted by the database, rewards are paid once inside one locked transaction, repeatable quests only count what you do after you first see them. **Admin > Quests** creates, edits, switches off and deletes quests (a quest that was already claimed is switched off instead of deleted).
+- **Long video removed** from the Story tab, its server route and Autopilot. Old long videos are untouched.
+- Database: `supabase/update-22-platform.sql` (already applied to the live project).

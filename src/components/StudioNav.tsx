@@ -5,11 +5,14 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
+import { useLock } from "@/components/LockPrompt";
+import { unlockAudio } from "@/lib/sound";
 
 type Tab = { href: string; label: string };
 
-export default function StudioNav({ isAdmin, hidden = [] }: { isAdmin: boolean; hidden?: string[] }) {
+export default function StudioNav({ isAdmin, hidden = [], siteHidden = [] }: { isAdmin: boolean; hidden?: string[]; siteHidden?: string[] }) {
   const pathname = usePathname();
+  const { ask } = useLock();
   // The tab you pressed lights up at once; the page behind it can take a moment to load.
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => setPending(null), [pathname]);
@@ -25,14 +28,34 @@ export default function StudioNav({ isAdmin, hidden = [] }: { isAdmin: boolean; 
     { href: "/studio/plan", label: "Plan" },
     { href: "/studio/settings", label: "Settings" },
     ...(isAdmin ? [{ href: "/studio/admin", label: "Admin" }] : []),
-  ].filter((t) => !hidden.includes(t.href.split("/")[2] ?? ""));
+  ].filter((t) => !siteHidden.includes(t.href.split("/")[2] ?? ""));
+  // Tabs the plan does not include stay visible with a chain; pressing one explains how to unlock it.
+  const lockedTab = (t: Tab) => hidden.includes(t.href.split("/")[2] ?? "") && t.href !== "/studio/plan";
 
   const here = pending ?? pathname;
   const isActive = (href: string) => (href === "/studio" ? here === href : here.startsWith(href));
 
   return (
     <nav aria-label="Main" className="-mb-px flex gap-1 overflow-x-auto">
-      {tabs.map((t) => (
+      {tabs.map((t) =>
+        lockedTab(t) ? (
+          <button
+            key={t.href}
+            type="button"
+            onClick={() => {
+              unlockAudio();
+              ask({ id: t.href.split("/")[2] ?? t.label, label: t.label, kind: "tab" });
+            }}
+            className="relative flex items-center gap-1.5 whitespace-nowrap px-4 py-3 text-sm font-semibold text-mist/70 transition hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally"
+            aria-label={`${t.label} is locked`}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+            </svg>
+            {t.label}
+          </button>
+        ) : (
         <Link
           key={t.href}
           href={t.href}
@@ -51,7 +74,8 @@ export default function StudioNav({ isAdmin, hidden = [] }: { isAdmin: boolean; 
             />
           )}
         </Link>
-      ))}
+        ),
+      )}
     </nav>
   );
 }

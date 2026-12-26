@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { TERMS_VERSION } from "@/lib/brand";
@@ -20,7 +21,13 @@ export type Profile = {
   terms_version?: string | null;
   /** From the person's plan (admin panel). */
   unlimited: boolean;
+  /** Tabs this plan does not include: shown locked (chains), never deleted. */
   hiddenTabs: string[];
+  /** Cards and categories this plan does not include: shown locked. */
+  lockedCategories: string[];
+  lockedApiCards: string[];
+  /** Tabs the owner hid for everyone (the owner still sees them). */
+  siteHiddenTabs: string[];
   /** True only for the owner account (see ADMIN_EMAIL). Never trust the `role` column for access. */
   isAdmin: boolean;
 };
@@ -54,13 +61,17 @@ export const getCurrentProfile = cache(async function getCurrentProfile(): Promi
   const { data } = await db.from("profiles").select("*").eq("id", user.id).single();
   if (!data) return null;
   const { data: plan } = await db.from("plans").select("*").eq("id", (data as { plan_id: string }).plan_id).maybeSingle();
-  const planRow = (plan ?? {}) as { unlimited_credits?: boolean; hidden_tabs?: string[] | null };
+  const planRow = (plan ?? {}) as { unlimited_credits?: boolean; hidden_tabs?: string[] | null; locked_categories?: string[] | null; locked_api_cards?: string[] | null };
+  const { data: site } = await db.from("site_settings").select("hidden_tabs").eq("id", 1).maybeSingle();
   const isAdmin = isOwner(user.email, user.email_confirmed_at);
 
   return {
-    ...(data as Omit<Profile, "isAdmin" | "unlimited" | "hiddenTabs">),
+    ...(data as Omit<Profile, "isAdmin" | "unlimited" | "hiddenTabs" | "lockedCategories" | "lockedApiCards" | "siteHiddenTabs">),
     unlimited: Boolean(planRow.unlimited_credits),
     hiddenTabs: isAdmin ? [] : Array.isArray(planRow.hidden_tabs) ? planRow.hidden_tabs : [],
+    lockedCategories: isAdmin ? [] : Array.isArray(planRow.locked_categories) ? planRow.locked_categories : [],
+    lockedApiCards: isAdmin ? [] : Array.isArray(planRow.locked_api_cards) ? planRow.locked_api_cards : [],
+    siteHiddenTabs: isAdmin ? [] : Array.isArray((site as { hidden_tabs?: string[] } | null)?.hidden_tabs) ? ((site as { hidden_tabs: string[] }).hidden_tabs) : [],
     isAdmin,
   };
 });
@@ -99,7 +110,14 @@ export const HIDEABLE_TABS = [
 
 // Call at the top of a studio page. A tab hidden for the person's plan sends them back to the main page.
 export function tabAllowed(profile: Profile, tab: string): boolean {
-  return !profile.hiddenTabs.includes(tab);
+  return !profile.hiddenTabs.includes(tab) && !profile.siteHiddenTabs.includes(tab);
+}
+
+// Call at the top of a studio page. A tab the owner hid for everyone goes back to the main page.
+// A tab the person's plan does not include goes to the Plan tab with a "subscribe to unlock" notice.
+export function gateTab(profile: Profile, tab: string): void {
+  if (profile.siteHiddenTabs.includes(tab)) redirect("/studio");
+  if (tab !== "plan" && profile.hiddenTabs.includes(tab)) redirect(`/studio/plan?locked=${tab}`);
 }
 
 // ------------------------------------------------------------------ channels

@@ -42,11 +42,11 @@ type Saved = Partial<{
   pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn" | "wan"; wanStyle: string; bgStyle: string; bgImage: string | null; viral: boolean;
 }>;
 
-export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved, custom }: { custom?: { name: string; items: string[] }[]; emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
+export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved, custom, price }: { price?: number; custom?: { name: string; items: string[] }[]; emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
   const sv: Saved = saved ?? {};
   const router = useRouter();
-  const [format, setFormat] = useState<"short" | "long">(sv.format === "long" ? "long" : "short");
-  const [durationSec, setDuration] = useState(typeof sv.durationSec === "number" && sv.durationSec <= 40 || sv.format === "long" ? sv.durationSec as number : 30);
+  const [format, setFormat] = useState<"short" | "long">("short"); // long videos were removed; shorts only
+  const [durationSec, setDuration] = useState(typeof sv.durationSec === "number" && sv.durationSec <= 40 ? sv.durationSec as number : 30);
   const [categories, setCategories] = useState<string[]>(Array.isArray(sv.categories) ? sv.categories : []);
   const [topic, setTopic] = useState("");
   const [bg, setBg] = useState(typeof sv.bg === "string" ? sv.bg : "#ffffff");
@@ -109,7 +109,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
   const groups = [...(format === "short" ? SHORT_GROUPS : LONG_GROUPS), ...mine];
   const list = groups.flatMap((g) => g.items);
   const lengths = format === "short" ? SHORT_LENGTHS : LONG_LENGTHS;
-  const cost = storyCost({ format, durationSec });
+  const cost = storyCost({ format, durationSec }, price);
 
   function chooseFormat(f: "short" | "long") {
     setFormat(f);
@@ -258,14 +258,6 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
     <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_300px]">
       <div className="panel space-y-5 p-6">
         {!ready && <p className="rounded-lg border border-live/40 p-3 text-sm text-live">Finish the API keys tab first (script writer and YouTube), or the video will stop.</p>}
-
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium">Type</legend>
-          <div className="flex gap-2">
-            <Radio name="fmt" value="short" cur={format} set={chooseFormat}>Short (vertical)</Radio>
-            <Radio name="fmt" value="long" cur={format} set={chooseFormat}>Long video (wide)</Radio>
-          </div>
-        </fieldset>
 
         <fieldset>
           <legend className="mb-1.5 text-sm font-medium">Length</legend>

@@ -66,7 +66,7 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
   }
 
   return (
-    <li className="panel p-6">
+    <div className="panel p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-bold tracking-tight">{TEXT[slot].title}</h2>
@@ -149,6 +149,6 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
           </p>
         </div>
       )}
-    </li>
+    </div>
   );
 }

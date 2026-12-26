@@ -1,6 +1,6 @@
-// Credit cost of one video. 5 credits per started 15 seconds.
-export function costFor(durationSec: number): number {
-  return 5 * Math.ceil(durationSec / 15);
+// Credit cost of one video: the category's price (5 by default, set in the Admin tab) per started 15 seconds.
+export function costFor(durationSec: number, per15s = 5): number {
+  return per15s * Math.ceil(durationSec / 15);
 }
 
 export const DURATIONS = [15, 30, 60] as const;

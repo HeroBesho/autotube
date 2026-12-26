@@ -10,6 +10,8 @@ import AdminPanel, {
   type AdminUser,
   type DailyPoint,
 } from "@/components/AdminPanel";
+import { getPlatform } from "@/lib/platform";
+import type { AdminQuest } from "@/components/PlatformAdmin";
 import FixList, { type FixItem } from "@/components/FixList";
 
 export default async function AdminPage() {
@@ -34,6 +36,10 @@ export default async function AdminPage() {
     db.from("ad_settings").select("mode,adsense_client,slot_top,slot_bottom").eq("id", 1).single(),
   ]);
 
+  const [platform, questsRes] = await Promise.all([
+    getPlatform(),
+    db.from("quests").select("id,title,description,reward,kind,target,repeatable,max_claims,enabled").order("sort").order("created_at"),
+  ]);
   const fixRes = await db.from("feedback").select("id,area,verdict,item_ref,prompt,note,status,user_email,created_at,payload").eq("verdict", "wrong").order("created_at", { ascending: false }).limit(300);
   const videos = videosRes.data ?? [];
   const counts = new Map<string, number>();
@@ -78,6 +84,8 @@ export default async function AdminPage() {
         ads={(adsRes.data ?? []) as AdminAd[]}
         adSettings={(adSetRes.data ?? { mode: "own", adsense_client: null, slot_top: null, slot_bottom: null }) as AdminAdSettings}
         daily={daily}
+        platform={platform}
+        quests={(questsRes.data ?? []) as AdminQuest[]}
         stats={{
           users: users.length,
           paid: paidUsers.length,

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, tabAllowed } from "@/lib/auth";
+import { getCurrentProfile, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cleanCustomCategories } from "@/lib/story";
@@ -8,7 +8,7 @@ import SettingsForm from "@/components/SettingsForm";
 export default async function SettingsPage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/");
-  if (!tabAllowed(profile, "settings")) redirect("/studio");
+  gateTab(profile, "settings");
   const { data: plan } = await createAdminClient().from("plans").select("name").eq("id", profile.plan_id).single();
   const p = profile.preferences as Record<string, unknown>;
 

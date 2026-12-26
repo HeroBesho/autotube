@@ -6,6 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { CATEGORIES, costFor } from "@/lib/credits";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { wakeWorker } from "@/lib/wake-worker";
+import { getPlatform } from "@/lib/platform";
+import { priceOf } from "@/lib/platform-registry";
 
 const schema = z.object({
   prompt: z.string().trim().max(600).optional(),
@@ -43,7 +45,13 @@ export async function POST(req: Request) {
     );
   }
 
+  // A category the owner hid is closed for everyone but the owner. A category the plan does not include asks for a subscription.
+  if (input.category && !profile.isAdmin) {
+    if ((await getPlatform()).hidden_categories.includes(input.category)) return NextResponse.json({ error: "This category is not available right now." }, { status: 403 });
+    if (profile.lockedCategories.includes(input.category)) return NextResponse.json({ error: "Subscribe to unlock this category.", locked: true }, { status: 403 });
+  }
   const duration = input.duration ?? 30;
+  const cost = costFor(duration, priceOf((await getPlatform()).credit_prices, input.category ?? null));
   const { data, error } = await createAdminClient().rpc("create_video_job", {
     p_user: profile.id,
     p_source: "manual",
@@ -53,7 +61,7 @@ export async function POST(req: Request) {
     p_is_series: input.isSeries ?? false,
     p_series_id: input.isSeries ? randomUUID() : null,
     p_thumbnail: input.thumbnailUrl ?? null,
-    p_cost: costFor(duration),
+    p_cost: cost,
     p_channel: channel.id,
   });
 
@@ -64,5 +72,5 @@ export async function POST(req: Request) {
   }
 
   await wakeWorker();
-  return NextResponse.json({ id: data, cost: costFor(duration) });
+  return NextResponse.json({ id: data, cost });
 }

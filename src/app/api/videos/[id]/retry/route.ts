@@ -3,6 +3,8 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { costFor } from "@/lib/credits";
 import { wakeWorker } from "@/lib/wake-worker";
+import { getPlatform } from "@/lib/platform";
+import { priceKeyFor, priceOf } from "@/lib/platform-registry";
 
 // Puts a failed video back in the queue. The worker continues from the saved script or finished render.
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
@@ -12,7 +14,7 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
 
   const { data: video } = await db
     .from("videos")
-    .select("duration_sec,status")
+    .select("duration_sec,status,category,story")
     .eq("id", params.id)
     .eq("user_id", auth.profile.id)
     .maybeSingle();
@@ -23,7 +25,7 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
   const { error } = await db.rpc("retry_video", {
     p_video: params.id,
     p_user: auth.profile.id,
-    p_cost: costFor(Number(video.duration_sec)),
+    p_cost: costFor(Number(video.duration_sec), priceOf((await getPlatform()).credit_prices, priceKeyFor(video.category as string | null, Boolean(video.story)))),
   });
   if (error) {
     const m = error.message;

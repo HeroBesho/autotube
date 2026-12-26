@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SiteSettingsAdmin, QuestsAdmin, type AdminQuest } from "@/components/PlatformAdmin";
+import { CATEGORY_REGISTRY, API_CARD_REGISTRY, type PlatformSettings } from "@/lib/platform-registry";
 import { AnimatePresence, MotionConfig, animate, motion, useInView, useReducedMotion } from "framer-motion";
 
 export type AdminUser = {
@@ -24,10 +26,15 @@ export type AdminPlan = {
   unlimited_credits?: boolean;
   credit_refresh?: "daily" | "monthly" | "never";
   hidden_tabs?: string[] | null;
+  max_channels?: number | null;
+  locked_categories?: string[] | null;
+  locked_api_cards?: string[] | null;
 };
 const TAB_CHOICES = [
+  ["channels", "Channels"],
   ["story", "Story"],
   ["character", "Character"],
+  ["training", "Training"],
   ["library", "Library"],
   ["upload", "Upload"],
   ["keys", "API keys"],
@@ -66,7 +73,7 @@ export type AdminPayout = {
 export type AdminStats = { users: number; paid: number; monthly: number; videosToday: number };
 export type DailyPoint = { label: string; count: number };
 
-type Section = "users" | "plans" | "ads" | "codes" | "payout";
+type Section = "users" | "plans" | "site" | "quests" | "ads" | "codes" | "payout";
 type Msg = { kind: "ok" | "error"; text: string } | null;
 
 async function call(body: Record<string, unknown>): Promise<{ ok: boolean; data: Record<string, unknown> }> {
@@ -159,11 +166,15 @@ export default function AdminPanel(props: {
   adSettings: AdminAdSettings;
   stats: AdminStats;
   daily: DailyPoint[];
+  platform: PlatformSettings;
+  quests: AdminQuest[];
 }) {
   const [section, setSection] = useState<Section>("users");
   const sections: { id: Section; label: string }[] = [
     { id: "users", label: "Users" },
     { id: "plans", label: "Plans" },
+    { id: "site", label: "Site settings" },
+    { id: "quests", label: "Quests" },
     { id: "ads", label: "Ads" },
     { id: "codes", label: "Codes" },
     { id: "payout", label: "Payout account" },
@@ -230,6 +241,8 @@ export default function AdminPanel(props: {
           >
             {section === "users" && <UsersTable users={props.users} plans={props.plans} />}
             {section === "plans" && <PlansEditor plans={props.plans} />}
+            {section === "site" && <SiteSettingsAdmin settings={props.platform} />}
+            {section === "quests" && <QuestsAdmin quests={props.quests} />}
             {section === "ads" && <AdsManager ads={props.ads} settings={props.adSettings} />}
             {section === "codes" && <CodesManager codes={props.codes} plans={props.plans} />}
             {section === "payout" && <PayoutForm payout={props.payout} />}
@@ -341,6 +354,9 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
     unlimited: Boolean(plan.unlimited_credits),
     refresh: plan.credit_refresh ?? "daily",
     hidden: plan.hidden_tabs ?? [],
+    maxChannels: String(plan.max_channels ?? 1),
+    lockedCats: plan.locked_categories ?? [],
+    lockedCards: plan.locked_api_cards ?? [],
   });
   const [msg, setMsg] = useState<Msg>(null);
 
@@ -356,11 +372,14 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
       showAds: p.showAds,
       unlimitedCredits: p.unlimited,
       creditRefresh: p.refresh,
-      hiddenTabs: p.hidden,
+      hiddenTabs: p.hidden as never,
+      maxChannels: Math.max(1, Math.min(100, Math.round(Number(p.maxChannels) || 1))),
+      lockedCategories: p.lockedCats,
+      lockedApiCards: p.lockedCards as never,
     });
     setMsg(ok ? { kind: "ok", text: "Saved." } : { kind: "error", text: String(data.error ?? "Could not save.") });
     if (ok) {
-      if (isNew) setP({ id: "", name: "", price: "0", credits: "0", daily: "", active: true, showAds: false, unlimited: false, refresh: "daily", hidden: [] });
+      if (isNew) setP({ id: "", name: "", price: "0", credits: "0", daily: "", active: true, showAds: false, unlimited: false, refresh: "daily", hidden: [], maxChannels: "1", lockedCats: [], lockedCards: [] });
       router.refresh();
     }
   }
@@ -368,7 +387,7 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
   const input = "field py-1.5";
   return (
     <div className="panel space-y-3 p-5">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <label className="text-sm">
           <span className="mb-1 block text-mist">Plan id</span>
           <input
@@ -390,6 +409,10 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
         <label className="text-sm">
           <span className="mb-1 block text-mist">Credits (per refresh)</span>
           <input className={input} type="number" min="0" value={p.unlimited ? "" : p.credits} disabled={p.unlimited} placeholder={p.unlimited ? "Unlimited" : undefined} onChange={(e) => setP({ ...p, credits: e.target.value })} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-mist">Channels allowed</span>
+          <input className={input} type="number" min="1" max="100" value={p.maxChannels} onChange={(e) => setP({ ...p, maxChannels: e.target.value })} />
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-mist">Videos per day</span>
@@ -422,6 +445,39 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
                 className="h-4 w-4 accent-[#FFC933]"
               />
               {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="text-xs text-mist">Tabs, categories and cards that are not ticked stay visible to people on this plan with a chain, and ask them to subscribe.</p>
+      <fieldset className="rounded-xl border border-ink-line p-3">
+        <legend className="px-1 text-xs font-semibold text-mist">Categories this plan can make</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {CATEGORY_REGISTRY.map((c) => (
+            <label key={c.id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!p.lockedCats.includes(c.id)}
+                onChange={(e) => setP({ ...p, lockedCats: e.target.checked ? p.lockedCats.filter((x) => x !== c.id) : [...p.lockedCats, c.id] })}
+                className="h-4 w-4 accent-[#FFC933]"
+              />
+              {c.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="rounded-xl border border-ink-line p-3">
+        <legend className="px-1 text-xs font-semibold text-mist">API cards this plan can use</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {API_CARD_REGISTRY.map((c) => (
+            <label key={c.id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!p.lockedCards.includes(c.id)}
+                onChange={(e) => setP({ ...p, lockedCards: e.target.checked ? p.lockedCards.filter((x) => x !== c.id) : [...p.lockedCards, c.id] })}
+                className="h-4 w-4 accent-[#FFC933]"
+              />
+              {c.label}
             </label>
           ))}
         </div>

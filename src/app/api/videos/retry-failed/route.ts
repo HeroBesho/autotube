@@ -3,6 +3,8 @@ import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { costFor } from "@/lib/credits";
 import { wakeWorker } from "@/lib/wake-worker";
+import { getPlatform } from "@/lib/platform";
+import { priceKeyFor, priceOf } from "@/lib/platform-registry";
 
 // Puts every failed video of this person back in the queue (each continues from its saved script or finished render).
 export async function POST() {
@@ -12,7 +14,7 @@ export async function POST() {
 
   const { data: failed } = await db
     .from("videos")
-    .select("id,duration_sec")
+    .select("id,duration_sec,category,story")
     .eq("user_id", auth.profile.id)
     .eq("channel_id", auth.channel.id)
     .eq("status", "failed")
@@ -20,10 +22,11 @@ export async function POST() {
     .limit(30);
   if (!failed?.length) return NextResponse.json({ error: "There are no failed videos." }, { status: 400 });
 
+  const prices = (await getPlatform()).credit_prices;
   let queued = 0;
   let stopped = "";
   for (const v of failed) {
-    const { error } = await db.rpc("retry_video", { p_video: v.id, p_user: auth.profile.id, p_cost: costFor(Number(v.duration_sec)) });
+    const { error } = await db.rpc("retry_video", { p_video: v.id, p_user: auth.profile.id, p_cost: costFor(Number(v.duration_sec), priceOf(prices, priceKeyFor(v.category as string | null, Boolean(v.story)))) });
     if (!error) {
       queued++;
       continue;

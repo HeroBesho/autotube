@@ -3,6 +3,7 @@ import { randomBytes } from "crypto";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CATEGORY_REGISTRY } from "@/lib/platform-registry";
 
 const actions = z.discriminatedUnion("action", [
   z.object({
@@ -43,7 +44,10 @@ const actions = z.discriminatedUnion("action", [
     showAds: z.boolean().optional(),
     unlimitedCredits: z.boolean().optional(),
     creditRefresh: z.enum(["daily", "monthly", "never"]).optional(),
-    hiddenTabs: z.array(z.enum(["story", "character", "library", "upload", "keys", "plan", "settings"])).optional(),
+    hiddenTabs: z.array(z.enum(["channels", "story", "character", "training", "library", "upload", "keys", "plan", "settings"])).optional(),
+    maxChannels: z.number().int().min(1).max(100).optional(),
+    lockedCategories: z.array(z.string().trim().min(1).max(60)).max(40).optional(),
+    lockedApiCards: z.array(z.enum(["script", "voice", "video", "art", "ytapp", "youtube", "kaggle"])).optional(),
   }),
   z.object({
     action: z.literal("ad_save"),
@@ -64,6 +68,28 @@ const actions = z.discriminatedUnion("action", [
     slotTop: z.string().trim().refine((v) => v === "" || /^\d{6,20}$/.test(v), "An ad unit ID is only numbers"),
     slotBottom: z.string().trim().refine((v) => v === "" || /^\d{6,20}$/.test(v), "An ad unit ID is only numbers"),
   }),
+  z.object({
+    action: z.literal("platform"),
+    maxChannels: z.number().int().min(1).max(100),
+    hiddenCategories: z.array(z.string().trim().min(1).max(60)).max(40),
+    hiddenTabs: z.array(z.enum(["channels", "story", "character", "training", "library", "upload", "keys", "settings"])),
+    hiddenApiCards: z.array(z.enum(["script", "voice", "video", "art", "ytapp", "youtube", "kaggle"])),
+    // Credits per started 15 seconds, per category.
+    prices: z.record(z.string().max(60), z.number().int().min(0).max(1000)),
+  }),
+  z.object({
+    action: z.literal("quest_save"),
+    id: z.string().uuid().optional(),
+    title: z.string().trim().min(2).max(80),
+    description: z.string().trim().max(240),
+    reward: z.number().int().min(1).max(100000),
+    kind: z.enum(["videos_created", "videos_published", "stories_created", "categories_explored", "channels_configured", "keys_added", "youtube_connected"]),
+    target: z.number().int().min(1).max(100000),
+    repeatable: z.boolean(),
+    maxClaims: z.number().int().min(1).max(100000).nullable(),
+    enabled: z.boolean(),
+  }),
+  z.object({ action: z.literal("quest_delete"), id: z.string().uuid() }),
 ]);
 
 // All admin changes go through here. The role is checked on the server every time.
@@ -149,6 +175,9 @@ export async function POST(req: Request) {
         ...(a.unlimitedCredits === undefined ? {} : { unlimited_credits: a.unlimitedCredits }),
         ...(a.creditRefresh === undefined ? {} : { credit_refresh: a.creditRefresh }),
         ...(a.hiddenTabs === undefined ? {} : { hidden_tabs: a.hiddenTabs }),
+        ...(a.maxChannels === undefined ? {} : { max_channels: a.maxChannels }),
+        ...(a.lockedCategories === undefined ? {} : { locked_categories: a.lockedCategories }),
+        ...(a.lockedApiCards === undefined ? {} : { locked_api_cards: a.lockedApiCards }),
       });
       if (error) return NextResponse.json({ error: "Could not save the plan. Run supabase/update-10-plans-credits.sql in Supabase first." }, { status: 400 });
       return NextResponse.json({ ok: true });
@@ -180,6 +209,53 @@ export async function POST(req: Request) {
         })
         .eq("id", 1);
       if (error) return NextResponse.json({ error: "Could not save. Did you run update-3-adsense.sql in Supabase?" }, { status: 400 });
+      return NextResponse.json({ ok: true });
+    }
+
+    case "platform": {
+      // Prices only keep real categories, so a typo can never invent one.
+      const known = new Set(CATEGORY_REGISTRY.map((c) => c.id));
+      const prices: Record<string, number> = {};
+      for (const [k, v] of Object.entries(a.prices)) if (known.has(k)) prices[k] = v;
+      const { error } = await db
+        .from("site_settings")
+        .upsert({
+          id: 1,
+          max_channels: a.maxChannels,
+          hidden_categories: a.hiddenCategories.filter((c) => known.has(c)),
+          hidden_tabs: a.hiddenTabs,
+          hidden_api_cards: a.hiddenApiCards,
+          credit_prices: prices,
+          updated_at: new Date().toISOString(),
+        });
+      if (error) return NextResponse.json({ error: "Could not save the settings." }, { status: 400 });
+      return NextResponse.json({ ok: true });
+    }
+
+    case "quest_save": {
+      const row = {
+        title: a.title,
+        description: a.description,
+        reward: a.reward,
+        kind: a.kind,
+        target: a.target,
+        repeatable: a.repeatable,
+        max_claims: a.maxClaims,
+        enabled: a.enabled,
+      };
+      const { error } = a.id ? await db.from("quests").update(row).eq("id", a.id) : await db.from("quests").insert(row);
+      if (error) return NextResponse.json({ error: "Could not save the quest." }, { status: 400 });
+      return NextResponse.json({ ok: true });
+    }
+
+    case "quest_delete": {
+      // A quest people have already claimed is switched off instead, so nobody's history disappears.
+      const { count } = await db.from("quest_claims").select("id", { count: "exact", head: true }).eq("quest_id", a.id);
+      if ((count ?? 0) > 0) {
+        await db.from("quests").update({ enabled: false }).eq("id", a.id);
+        return NextResponse.json({ ok: true, disabled: true });
+      }
+      await db.from("quests").delete().eq("id", a.id);
       return NextResponse.json({ ok: true });
     }
   }
