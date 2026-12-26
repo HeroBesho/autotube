@@ -38,7 +38,6 @@ export default function LibraryMenu({ video, onChange, onUndo }: Props) {
   // The screen changes first and the server catches up in the background. If the server says no, the change is undone with a message.
   function act(method: "POST" | "DELETE") {
     if (busy) return;
-    if (method === "DELETE" && !confirm("Remove this video from your library? The copy on YouTube stays.")) return;
     setOpen(false);
     if (onChange) {
       onChange(video.id, video.status, method === "DELETE" ? null : { status: "failed", error: "You discarded this video. Your credits were returned." });

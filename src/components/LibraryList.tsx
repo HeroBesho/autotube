@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { friendlyError } from "@/lib/errors";
 import { AnimatePresence, motion } from "framer-motion";
 import LibraryMenu from "@/components/LibraryMenu";
@@ -24,18 +25,23 @@ export default function LibraryList({ videos: fromServer, pausedUntil = null }: 
   const change = useCallback((id: string, from: string, patch: Partial<VideoRow> | null) => {
     setLocal((m) => ({ ...m, [id]: { from, patch } }));
   }, []);
-  const undo = useCallback((id: string, message?: string) => {
-    setLocal((m) => {
-      const n = { ...m };
-      delete n[id];
-      return n;
-    });
-    if (message) {
-      setNotice(message);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setNotice(""), 8000);
-    }
+  const say = useCallback((message: string) => {
+    setNotice(message);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setNotice(""), 8000);
   }, []);
+  const undo = useCallback(
+    (id: string, message?: string) => {
+      setLocal((m) => {
+        const n = { ...m };
+        delete n[id];
+        return n;
+      });
+      if (message) say(message);
+    },
+    [say]
+  );
+  const router = useRouter();
 
   const videos = fromServer.flatMap((v) => {
     const l = local[v.id];
@@ -44,7 +50,45 @@ export default function LibraryList({ videos: fromServer, pausedUntil = null }: 
     return l.from === v.status ? [{ ...v, ...l.patch }] : [v];
   });
 
+  const waiting = videos.filter((v) => v.status === "queued");
+  const junk = videos.filter((v) => v.status === "failed" || v.status === "blocked");
+
+  // Discard all / Delete all change the whole list at once; the server catches up in the background and everything comes back if it refuses.
+  function bulk(action: "discard" | "delete") {
+    const targets = action === "discard" ? waiting : junk;
+    if (!targets.length) return;
+    for (const v of targets) {
+      change(v.id, v.status, action === "delete" ? null : { status: "failed", error: "You discarded this video. Your credits were returned." });
+    }
+    const back = (message: string) => {
+      targets.forEach((v) => undo(v.id));
+      say(message);
+    };
+    fetch("/api/videos/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) })
+      .then(async (res) => {
+        if (res.ok) return router.refresh();
+        const data = await res.json().catch(() => ({}));
+        back(data.error ?? "Something went wrong.");
+      })
+      .catch(() => back("No connection. Nothing was changed."));
+  }
+
   return (
+    <>
+      {(waiting.length > 0 || junk.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2 pb-3 pt-2">
+          {waiting.length > 0 && (
+            <button type="button" onClick={() => bulk("discard")} className="btn-ghost !px-4 !py-2 text-sm" title="Cancels every waiting video and gives the credits back">
+              Discard all ({waiting.length})
+            </button>
+          )}
+          {junk.length > 0 && (
+            <button type="button" onClick={() => bulk("delete")} className="btn-ghost !px-4 !py-2 text-sm text-live" title="Removes every failed or blocked video from the library. Published videos stay.">
+              Delete all ({junk.length})
+            </button>
+          )}
+        </div>
+      )}
     <ul>
       {notice && (
         <li role="alert" className="mb-2 rounded-lg bg-live/10 px-3 py-2 text-sm text-live">
@@ -121,5 +165,6 @@ export default function LibraryList({ videos: fromServer, pausedUntil = null }: 
         })}
       </AnimatePresence>
     </ul>
+    </>
   );
 }

@@ -415,3 +415,7 @@ A new picture option on the Character Story form: **Real AI video (Wan 2.2, your
 - The Studio tabs light up the moment you click one, while the page behind it loads.
 - The channel picker, Channels tab (Open, Rename, About, Delete), the fix list and the Right / Wrong buttons show their result immediately and undo it with a message if the server refuses.
 - The Log out buttons say "Logging out..." immediately.
+
+## Update 65: Delete without a question, Discard all, Delete all
+- Deleting a video from the Library no longer opens a confirm window. It disappears at once.
+- New buttons above the Library list: **Discard all (N)** cancels every waiting video and returns the credits; **Delete all (N)** removes every failed or blocked video. Published videos are never touched by these two (the copy on YouTube is never touched at all). Both change the screen instantly and the server catches up in the background.
