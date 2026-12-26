@@ -338,3 +338,92 @@ html[data-motion="off"] *::after {
 @media (prefers-reduced-motion: reduce) {
   .chain-intro, .chain-glow, .chain-link-in, .lock-shackle-play { animation: none; }
 }
+
+/* ---------- Christmas theme (only when chosen in Settings) ---------- */
+.xmas-lights {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 16px;
+  z-index: 70;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 12px 9px, #ff3b3b 0 4px, transparent 5px),
+    radial-gradient(circle at 36px 9px, #ffd24a 0 4px, transparent 5px),
+    radial-gradient(circle at 60px 9px, #3ddc84 0 4px, transparent 5px),
+    radial-gradient(circle at 84px 9px, #4aa8ff 0 4px, transparent 5px);
+  background-size: 96px 16px;
+  background-repeat: repeat-x;
+  filter: drop-shadow(0 0 5px rgba(255, 220, 140, 0.55));
+  animation: xmasTwinkle 2.4s ease-in-out infinite;
+}
+.xmas-lights::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(#17331f, #17331f) top / 100% 2px no-repeat;
+}
+@keyframes xmasTwinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+html[data-theme="christmas"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 38% at 12% 0, rgba(40, 170, 100, 0.12), transparent 70%),
+    radial-gradient(60% 38% at 88% 0, rgba(217, 30, 43, 0.16), transparent 70%);
+}
+html[data-theme="christmas"] .btn-tally,
+html[data-theme="christmas"] .btn-ghost,
+html[data-theme="christmas"] .panel {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 0 18px -6px rgba(255, 201, 51, 0.35);
+}
+/* Small snow caps on panels, buttons and tabs. They sit inside the top edge, are only decoration and ignore clicks. */
+html[data-theme="christmas"][data-snow="on"] .panel,
+html[data-theme="christmas"][data-snow="on"] .btn-tally,
+html[data-theme="christmas"][data-snow="on"] .btn-ghost,
+html[data-theme="christmas"][data-snow="on"] nav[aria-label="Main"] a,
+html[data-theme="christmas"][data-snow="on"] #mobile-nav a {
+  position: relative;
+}
+html[data-theme="christmas"][data-snow="on"] .panel::after,
+html[data-theme="christmas"][data-snow="on"] .btn-tally::after,
+html[data-theme="christmas"][data-snow="on"] .btn-ghost::after,
+html[data-theme="christmas"][data-snow="on"] nav[aria-label="Main"] a::after {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 0;
+  height: 6px;
+  pointer-events: none;
+  border-radius: 0 0 6px 6px;
+  background:
+    linear-gradient(#fff, #fff) top / 100% 2px no-repeat,
+    radial-gradient(circle 3.5px at 7px 2px, #fff 96%, transparent) repeat-x top / 15px 6px;
+  opacity: 0.92;
+}
+html[data-theme="christmas"][data-snow="on"] .btn-tally::after,
+html[data-theme="christmas"][data-snow="on"] .btn-ghost::after {
+  height: 4px;
+  left: 14%;
+  right: 14%;
+}
+
+/* ---------- Phones ---------- */
+body { overflow-x: clip; }
+img, video, canvas { max-width: 100%; }
+@media (max-width: 767px) {
+  /* 16px stops iPhones zooming into a field; 44px is a comfortable fingertip */
+  input, select, textarea, .field { font-size: 16px; }
+  .btn-tally, .btn-ghost, .btn-ink, .btn-outline-light { min-height: 44px; }
+  input[type="checkbox"], input[type="radio"] { min-width: 18px; min-height: 18px; }
+  .field { min-height: 44px; }
+}
+#mobile-nav { padding-bottom: env(safe-area-inset-bottom); }

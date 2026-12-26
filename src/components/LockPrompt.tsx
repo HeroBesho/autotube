@@ -52,7 +52,7 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
               role="dialog"
               aria-modal="true"
               aria-labelledby="lock-title"
-              className="panel w-full max-w-sm p-6 text-center"
+              className="panel max-h-[90dvh] w-full max-w-sm overflow-y-auto p-6 text-center"
               initial={{ opacity: 0, y: 18, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.97 }}

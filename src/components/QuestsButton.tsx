@@ -69,7 +69,6 @@ export default function QuestsButton() {
       await load();
       router.refresh();
     } catch (e) {
-      playSound("error");
       setNote({ kind: "error", text: e instanceof Error ? e.message : "Could not claim." });
       load();
     } finally {
@@ -110,7 +109,7 @@ export default function QuestsButton() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            className="panel absolute right-0 top-full z-50 mt-2 max-h-[70vh] w-[min(92vw,22rem)] overflow-y-auto p-4 shadow-2xl"
+            className="panel fixed inset-x-3 top-16 z-50 max-h-[75dvh] overflow-y-auto p-4 shadow-2xl md:absolute md:inset-x-auto md:right-0 md:top-full md:mt-2 md:w-[22rem]"
           >
             <h2 className="font-display text-base font-bold tracking-tight">Quests</h2>
             <p className="mt-0.5 text-xs text-mist">Finish a goal, then claim free credits.</p>

@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { useLock } from "@/components/LockPrompt";
 import { unlockAudio } from "@/lib/sound";
+import { visibleTabs } from "@/lib/studio-tabs";
 
 type Tab = { href: string; label: string };
 
@@ -16,19 +17,7 @@ export default function StudioNav({ isAdmin, hidden = [], siteHidden = [] }: { i
   // The tab you pressed lights up at once; the page behind it can take a moment to load.
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => setPending(null), [pathname]);
-  const tabs: Tab[] = [
-    { href: "/studio", label: "Studio" },
-    { href: "/studio/channels", label: "Channels" },
-    { href: "/studio/story", label: "Story" },
-    { href: "/studio/character", label: "Character" },
-    { href: "/studio/training", label: "Training" },
-    { href: "/studio/library", label: "Library" },
-    { href: "/studio/upload", label: "Upload" },
-    { href: "/studio/keys", label: "API keys" },
-    { href: "/studio/plan", label: "Plan" },
-    { href: "/studio/settings", label: "Settings" },
-    ...(isAdmin ? [{ href: "/studio/admin", label: "Admin" }] : []),
-  ].filter((t) => !siteHidden.includes(t.href.split("/")[2] ?? ""));
+  const tabs: Tab[] = visibleTabs(isAdmin, siteHidden);
   // Tabs the plan does not include stay visible with a chain; pressing one explains how to unlock it.
   const lockedTab = (t: Tab) => hidden.includes(t.href.split("/")[2] ?? "") && t.href !== "/studio/plan";
 
@@ -36,7 +25,7 @@ export default function StudioNav({ isAdmin, hidden = [], siteHidden = [] }: { i
   const isActive = (href: string) => (href === "/studio" ? here === href : here.startsWith(href));
 
   return (
-    <nav aria-label="Main" className="-mb-px flex gap-1 overflow-x-auto">
+    <nav aria-label="Main" className="-mb-px hidden gap-1 overflow-x-auto md:flex">
       {tabs.map((t) =>
         lockedTab(t) ? (
           <button

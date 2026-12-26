@@ -3,6 +3,8 @@ import "./globals.css";
 import { BRAND, siteUrl } from "@/lib/brand";
 import TapFeedback from "@/components/TapFeedback";
 import ChainIntro from "@/components/ChainIntro";
+import SoundEffects from "@/components/SoundEffects";
+import ThemeEffects from "@/components/ThemeEffects";
 
 const title = `${BRAND.name} - ${BRAND.tagline}`;
 
@@ -38,6 +40,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
+        {/* applies the saved look before the page paints, so there is no flash */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              'try{var t=JSON.parse(localStorage.getItem("autotube-theme")||"{}");if(t.theme==="christmas"){var e=document.documentElement;e.dataset.theme="christmas";e.dataset.snow=t.snow===false?"off":"on";e.dataset.calm=t.calm?"on":"off"}}catch(x){}',
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -48,6 +57,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <TapFeedback />
         <ChainIntro />
+        <SoundEffects />
+        <ThemeEffects />
         {children}
       </body>
     </html>

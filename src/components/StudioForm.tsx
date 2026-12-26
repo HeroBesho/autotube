@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, DURATIONS, costFor } from "@/lib/credits";
 import { burst } from "@/lib/burst";
+import { playSound } from "@/lib/sound";
 import { useLock } from "@/components/LockPrompt";
 import { priceOf } from "@/lib/platform-registry";
 
@@ -45,6 +46,8 @@ export default function StudioForm({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
       setResult({ kind: "ok", text: `Queued for ${data.cost} credits.` });
+      playSound("generate");
+      setTimeout(() => playSound("credit"), 380);
       if (from) burst(from);
       if (which === "custom") {
         setPrompt("");

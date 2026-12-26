@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { useStudioSettings, type StudioSettings } from "@/components/StudioShell";
+import { playSound, setSoundPrefs, unlockAudio, useSoundPrefs } from "@/lib/sound";
+import { setThemePrefs, useThemePrefs } from "@/lib/theme";
 
 const TOGGLES: { key: keyof StudioSettings; label: string; hint: string }[] = [
   { key: "animations", label: "Animations", hint: "Turn off for a calmer, faster page" },
@@ -25,6 +27,8 @@ export default function SettingsMenu({
   const router = useRouter();
   const { settings, set } = useStudioSettings();
   const [open, setOpen] = useState(false);
+  const sound = useSoundPrefs();
+  const look = useThemePrefs();
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -81,7 +85,7 @@ export default function SettingsMenu({
             exit={{ opacity: 0, y: -8, scale: 0.97 }}
             transition={{ duration: 0.18 }}
             style={{ transformOrigin: "top left" }}
-            className="absolute left-0 top-full z-50 mt-2 w-72 rounded-2xl border border-ink-line bg-ink-raised p-3 shadow-slate"
+            className="absolute left-0 top-full z-50 mt-2 max-h-[80dvh] w-[min(calc(100vw-1.5rem),18rem)] overflow-y-auto rounded-2xl border border-ink-line bg-ink-raised p-3 shadow-slate"
           >
             <div className="px-3 pb-3 pt-1">
               <p className="truncate text-sm font-semibold">{email}</p>
@@ -113,6 +117,98 @@ export default function SettingsMenu({
                   </button>
                 </div>
               ))}
+            </div>
+
+            <div className="border-t border-ink-line px-3 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm">Sounds</p>
+                  <p className="text-xs text-mist">Clicks, tabs, rewards, locks</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={sound.on}
+                  aria-label="Sounds"
+                  onClick={() => {
+                    unlockAudio();
+                    setSoundPrefs({ on: !sound.on });
+                    if (!sound.on) setTimeout(() => playSound("success"), 30);
+                  }}
+                  className={`relative h-6 w-10 shrink-0 rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally ${sound.on ? "bg-tally" : "bg-ink-line"}`}
+                >
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-all ${sound.on ? "left-[1.1rem] bg-ink" : "left-0.5 bg-paper"}`} />
+                </button>
+              </div>
+              <label className="mt-3 flex items-center gap-3 text-xs text-mist">
+                Volume
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(sound.volume * 100)}
+                  disabled={!sound.on}
+                  aria-label="Sound volume"
+                  onChange={(e) => setSoundPrefs({ volume: Number(e.target.value) / 100 })}
+                  onPointerUp={() => { unlockAudio(); playSound("select"); }}
+                  className="h-2 flex-1 accent-[#FFC933]"
+                />
+                <span className="w-8 text-right tabular-nums">{Math.round(sound.volume * 100)}</span>
+              </label>
+              <div className="mt-2 flex gap-2">
+                <button type="button" data-nosound className="btn-ghost px-3 py-1 text-xs" onClick={() => { unlockAudio(); setSoundPrefs({ on: true }); setTimeout(() => playSound("success"), 30); }}>
+                  Test sound
+                </button>
+                <button type="button" data-nosound className="btn-ghost px-3 py-1 text-xs" onClick={() => setSoundPrefs({ on: false })}>
+                  Mute all
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-ink-line px-3 py-3">
+              <p className="text-sm">Theme</p>
+              <div className="mt-2 flex gap-2" role="radiogroup" aria-label="Theme">
+                {([["default", "Default"], ["christmas", "Christmas"]] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={look.theme === id}
+                    data-nosound
+                    onClick={() => {
+                      unlockAudio();
+                      setThemePrefs({ theme: id });
+                      if (id === "christmas") setTimeout(() => playSound("jingle"), 40);
+                      else playSound("select");
+                    }}
+                    className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold transition ${look.theme === id ? "border-tally bg-tally/10 text-tally" : "border-ink-line text-mist"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {look.theme === "christmas" && (
+                <div className="mt-2 space-y-1">
+                  {([["snow", "Snowfall", "Falling snow that piles up and moves with your mouse"], ["calm", "Calm snow", "Fewer flakes, lighter on your device"]] as const).map(([key, label, hint]) => (
+                    <div key={key} className="flex items-center justify-between gap-3 py-1">
+                      <div>
+                        <p className="text-sm">{label}</p>
+                        <p className="text-xs text-mist">{hint}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={look[key]}
+                        aria-label={label}
+                        onClick={() => setThemePrefs({ [key]: !look[key] } as Partial<{ snow: boolean; calm: boolean }>)}
+                        className={`relative h-6 w-10 shrink-0 rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally ${look[key] ? "bg-tally" : "bg-ink-line"}`}
+                      >
+                        <span className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-all ${look[key] ? "left-[1.1rem] bg-ink" : "left-0.5 bg-paper"}`} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="border-t border-ink-line pt-2">

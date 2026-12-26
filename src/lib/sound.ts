@@ -1,5 +1,8 @@
+"use client";
+
+import { useEffect, useState } from "react";
 // Small sound engine. Every sound is made by the browser itself (no files to download), and it obeys the person's sound setting.
-export type SoundName = "chain" | "unlock" | "claim" | "click" | "error";
+export type SoundName = "chain" | "unlock" | "claim" | "click" | "error" | "tab" | "select" | "open" | "close" | "success" | "generate" | "credit" | "config" | "jingle";
 export type SoundPrefs = { on: boolean; volume: number };
 const KEY = "autotube-sound";
 const DEFAULT: SoundPrefs = { on: true, volume: 0.6 };
@@ -15,6 +18,22 @@ export function getSoundPrefs(): SoundPrefs {
     /* storage can be blocked; the defaults are fine */
   }
   return DEFAULT;
+}
+
+/** Re-renders a component whenever the sound settings change (in this tab or another). */
+export function useSoundPrefs(): SoundPrefs {
+  const [p, setP] = useState<SoundPrefs>(DEFAULT);
+  useEffect(() => {
+    setP(getSoundPrefs());
+    const on = () => setP(getSoundPrefs());
+    window.addEventListener("autotube-sound", on);
+    window.addEventListener("storage", on);
+    return () => {
+      window.removeEventListener("autotube-sound", on);
+      window.removeEventListener("storage", on);
+    };
+  }, []);
+  return p;
 }
 
 export function setSoundPrefs(patch: Partial<SoundPrefs>) {
@@ -92,6 +111,17 @@ function clink(c: AudioContext, at: number, out: AudioNode, level = 1) {
   ping(c, at, f * 1.51, 0.09, 0.1 * level, out);
 }
 
+// Sleigh bells: a quick run of high, bright, slightly out-of-tune pings with a shimmer of noise.
+function bells(c: AudioContext, at: number, out: AudioNode, n: number) {
+  const notes = [1568, 1318, 1568, 1760, 1568, 1318, 1046, 1318];
+  for (let i = 0; i < n; i++) {
+    const d = at + i * 0.11;
+    ping(c, d, notes[i % notes.length], 0.22, 0.16, out, "sine");
+    ping(c, d, notes[i % notes.length] * 2.76, 0.12, 0.05, out, "sine");
+    noise(c, d, 0.07, 6500, 0.12, out);
+  }
+}
+
 export function playSound(name: SoundName) {
   const prefs = getSoundPrefs();
   if (!prefs.on || prefs.volume <= 0) return;
@@ -115,6 +145,35 @@ export function playSound(name: SoundName) {
     ping(c, t, 880, 0.25, 0.4, master, "triangle");
     ping(c, t + 0.09, 1320, 0.35, 0.4, master, "triangle");
     ping(c, t + 0.18, 1760, 0.45, 0.3, master, "triangle");
+    if (document.documentElement.dataset.theme === "christmas") bells(c, t + 0.3, master, 3);
+  } else if (name === "tab") {
+    ping(c, t, 520, 0.06, 0.2, master, "triangle");
+    ping(c, t + 0.045, 780, 0.07, 0.18, master, "triangle");
+  } else if (name === "select") {
+    ping(c, t, 990, 0.045, 0.22, master, "sine");
+  } else if (name === "open") {
+    ping(c, t, 420, 0.09, 0.18, master, "sine");
+    ping(c, t + 0.06, 630, 0.12, 0.18, master, "sine");
+  } else if (name === "close") {
+    ping(c, t, 630, 0.07, 0.16, master, "sine");
+    ping(c, t + 0.05, 420, 0.1, 0.16, master, "sine");
+  } else if (name === "success") {
+    ping(c, t, 660, 0.12, 0.3, master, "triangle");
+    ping(c, t + 0.1, 990, 0.2, 0.3, master, "triangle");
+  } else if (name === "generate") {
+    // a rising whoosh and a bright finish: a video has started
+    [0, 0.06, 0.12, 0.18].forEach((d, i) => ping(c, t + d, 440 * Math.pow(1.26, i), 0.14, 0.26, master, "triangle"));
+    noise(c, t, 0.25, 3000, 0.18, master);
+    ping(c, t + 0.26, 1760, 0.3, 0.22, master, "sine");
+  } else if (name === "credit") {
+    // two soft coin ticks: credits were spent
+    ping(c, t, 1320, 0.07, 0.22, master, "square");
+    ping(c, t + 0.08, 1760, 0.1, 0.2, master, "square");
+  } else if (name === "config") {
+    ping(c, t, 600, 0.05, 0.2, master, "triangle");
+    ping(c, t + 0.05, 900, 0.08, 0.2, master, "triangle");
+  } else if (name === "jingle") {
+    bells(c, t, master, 6);
   } else if (name === "error") {
     ping(c, t, 190, 0.18, 0.4, master, "square");
     ping(c, t + 0.12, 150, 0.22, 0.4, master, "square");

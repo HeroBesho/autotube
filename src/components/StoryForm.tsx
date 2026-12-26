@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { playSound } from "@/lib/sound";
 import { BUILTIN_MUSIC, DEFAULT_WAN_STYLE, LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } from "@/lib/story";
 
 type Emote = { id: string; name: string; url: string; description?: string };
@@ -232,6 +233,8 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
       setResult({ kind: "ok", text: reviewFirst ? `Queued for ${data.cost} credits. When the script is ready, open the Library and press Review script.` : `Queued for ${data.cost} credits.` });
+      playSound("generate");
+      setTimeout(() => playSound("credit"), 380);
       router.refresh();
     } catch (err) {
       setResult({ kind: "error", text: err instanceof Error ? err.message : "Something went wrong." });

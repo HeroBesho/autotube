@@ -3,6 +3,7 @@ import { getActiveChannel, getCurrentProfile, getMyChannels, hasAcceptedTerms } 
 import ChannelSwitcher from "@/components/ChannelSwitcher";
 import { BRAND } from "@/lib/brand";
 import StudioNav, { SignOutButton } from "@/components/StudioNav";
+import MobileNav from "@/components/MobileNav";
 import StudioShell from "@/components/StudioShell";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import Script from "next/script";
@@ -47,15 +48,15 @@ export default async function StudioLayout({ children }: { children: React.React
 
   return (
     <StudioShell>
-      <div className="min-h-screen bg-ink">
+      <div className="min-h-screen bg-ink pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="border-b border-ink-line">
           <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="flex items-center justify-between py-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 md:py-4">
               <div className="flex items-center gap-3">
                 <SettingsMenu email={profile.email} planName={planName} isAdmin={profile.isAdmin} />
                 <span className="font-display text-lg font-extrabold tracking-tight sm:text-xl">{BRAND.name}</span>
               </div>
-              <div className="flex items-center gap-5">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 md:gap-5">
                 {activeChannel && <ChannelSwitcher channels={myChannels.map((c) => ({ id: c.id, name: c.name }))} activeId={activeChannel.id} />}
                 <QuestsButton />
                 <span className="text-sm text-mist">
@@ -73,6 +74,7 @@ export default async function StudioLayout({ children }: { children: React.React
               </div>
             </div>
             <StudioNav isAdmin={profile.isAdmin} hidden={profile.hiddenTabs} siteHidden={profile.siteHiddenTabs} />
+            <MobileNav isAdmin={profile.isAdmin} hidden={profile.hiddenTabs} siteHidden={profile.siteHiddenTabs} />
           </div>
         </header>
         {(topSlot || bottomSlot) && client && (
@@ -88,7 +90,7 @@ export default async function StudioLayout({ children }: { children: React.React
             {topSlot && client ? <AdSenseUnit client={client} slot={topSlot} /> : <AdBanner ads={own} />}
           </div>
         )}
-        <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-8 md:py-8">
           {activePause(profile) && <LimitBanner until={activePause(profile) as string} />}
           {children}
         </main>

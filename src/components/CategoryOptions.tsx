@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { OPTION_GROUPS, type OptionKey } from "@/lib/categories";
-import { playSound } from "@/lib/sound";
 
 type Props = {
   channelId: string;
@@ -30,7 +29,6 @@ export default function CategoryOptions({ channelId, groups, chosen }: Props) {
       } catch {
         setSel((s) => ({ ...s, [key]: last.current[key] }));
         setNote("Could not save that change. It was put back.");
-        playSound("error");
       }
     });
   }
