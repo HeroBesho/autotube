@@ -60,6 +60,10 @@ export const storyOptionsSchema = z.object({
 });
 export type StoryOptions = z.infer<typeof storyOptionsSchema>;
 
+// Pixel art + shapes, Stock photos and the animated pixel cartoon were removed from the Story tab. Settings saved with them (and autopilot
+// repeating an old video) now use the AI movement and animation style instead, so nothing breaks.
+export const modernPictures = (p: StoryOptions["pictures"]): StoryOptions["pictures"] => (p === "code" || p === "stock" || p === "animated" ? "drawn" : p);
+
 // The look the "real AI video" mode asks the video AI for. The person can edit it on the Character Story form.
 export const DEFAULT_WAN_STYLE =
   "High-quality colourful 2D cartoon animation, polished modern animated-series look, cute stylized cartoon character, smooth clean outlines, vibrant saturated colours, playful humorous family-friendly mood, expressive eyes and exaggerated cartoon expressions, smooth fluid natural character animation with expressive gestures and subtle body bouncing, the mouth moves as if talking, cinematic framing with smooth camera movement, soft ambient lighting, clean cartoon shading, consistent character appearance, professional children's cartoon production quality";

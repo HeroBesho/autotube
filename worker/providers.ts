@@ -518,6 +518,9 @@ export async function youtubeAccessToken(refreshToken: string, app: { clientId: 
 const YT_CATEGORY: Record<string, string> = {
   Gaming: "20",
   "Facts & trivia": "27",
+  Facts: "27",
+  "Slime ASMR": "24",
+  "Eating ASMR": "24",
   Stories: "22",
   "News & trends": "25",
   Education: "27",

@@ -1,3 +1,4 @@
+import { normCat } from "@/lib/categories";
 import { redirect } from "next/navigation";
 import { getCurrentProfile, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
@@ -25,7 +26,7 @@ export default async function SettingsPage() {
         privacy: typeof p.privacy === "string" ? p.privacy : "private",
         footer: typeof p.footer === "string" ? p.footer : "",
         duration: [15, 30, 60].includes(Number(p.duration)) ? Number(p.duration) : 30,
-        category: typeof p.category === "string" ? p.category : "",
+        category: typeof p.category === "string" ? normCat(p.category) : "",
         series: p.series === true,
         captions: p.captions !== false,
         autoThumbnail: p.autoThumbnail !== false,

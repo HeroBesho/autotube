@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeCategory } from "@/lib/categories";
 import { CATEGORIES } from "@/lib/credits";
 import { LANGUAGES, PRIVACY, TONES } from "@/lib/languages";
 
@@ -11,7 +12,7 @@ const schema = z.object({
   privacy: z.enum(PRIVACY),
   footer: z.string().trim().max(500),
   duration: z.union([z.literal(15), z.literal(30), z.literal(60)]),
-  category: z.union([z.enum(CATEGORIES), z.literal("")]),
+  category: z.union([z.preprocess(normalizeCategory, z.enum(CATEGORIES)), z.literal("")]),
   series: z.boolean(),
   captions: z.boolean(),
   autoThumbnail: z.boolean(),

@@ -29,6 +29,8 @@ import {
 } from "./providers";
 import { loadConfig, type VideoCfg, type VoiceCfg } from "./config";
 import { TONES, languageFor } from "../src/lib/languages";
+import { chosenOptions, normCat } from "../src/lib/categories";
+import { groundTopic } from "./facts";
 
 const run = promisify(execFile);
 const CLIP_SECONDS = 6;
@@ -36,7 +38,7 @@ const CLIP_SECONDS = 6;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Db = SupabaseClient<any, "public", any>;
 
-type Video = {
+export type Video = {
   id: string;
   user_id: string;
   channel_id?: string | null;
@@ -224,7 +226,7 @@ const assTime = (t: number) => {
 };
 
 // Subtitles timed to the voice. Words are grouped into short lines and shown for a time that follows their length.
-function buildAss(narration: string, totalSec: number): string {
+export function buildAss(narration: string, totalSec: number): string {
   const words = narration.replace(/[{}]/g, "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   const groups: string[] = [];
   let cur: string[] = [];
@@ -280,7 +282,7 @@ function thumbTitle(title: string): string {
 }
 
 // A 1280x720 thumbnail: blurred frame as background, the video frame on the right, a big yellow title on the left.
-async function makeThumbnail(videoPath: string, title: string, dir: string): Promise<string | null> {
+export async function makeThumbnail(videoPath: string, title: string, dir: string): Promise<string | null> {
   try {
     const frame = join(dir, "frame.jpg");
     await run("ffmpeg", ["-y", "-ss", "1", "-i", videoPath, "-frames:v", "1", "-q:v", "2", frame]);
@@ -378,6 +380,22 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
         previous = (data ?? []).map((r) => r.title as string).filter(Boolean);
       }
 
+      // Facts: only the fact types this channel has ticked, about a REAL subject taken from Wikipedia (the writer may only use what it says).
+      let factTypes: string[] = [];
+      let grounded: { prompt: string; source: string } | null = null;
+      if (normCat(video.category) === "Facts") {
+        const { data: ch } = video.channel_id ? await db.from("channels").select("preferences").eq("id", video.channel_id).single() : { data: null };
+        factTypes = chosenOptions(ch?.preferences ?? {}, "facts");
+        if (factTypes.length === 0) {
+          return void (await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: "No fact type is ticked for this channel (Studio tab, What this channel makes). Tick at least one and try again." }));
+        }
+        if (process.env.REAL_FACTS !== "off") {
+          const { data: past } = video.channel_id ? await db.from("videos").select("title").eq("channel_id", video.channel_id).eq("category", "Facts").order("created_at", { ascending: false }).limit(60) : { data: [] };
+          grounded = await groundTopic(script!, { prompt: video.prompt, trends: [], categories: factTypes, history: (past ?? []).map((r) => String(r.title ?? "")).filter(Boolean) });
+          if (grounded) console.log(`[video ${video.id}] real subject: ${grounded.source}`);
+        }
+      }
+
       const shotCount = Math.max(2, Math.ceil(video.duration_sec / CLIP_SECONDS));
       const words = Math.round(video.duration_sec * 2.3);
 
@@ -391,13 +409,16 @@ export async function processVideo(db: Db, video: Video): Promise<void> {
           "Never include hateful, sexual, violent or misleading content. " +
           `Write the title, description, narration and tags in ${lang.name.split(" (")[0]}. Write the shot descriptions in English. Tone: ${tone}.`,
         [
-          video.prompt ? `Idea from the creator: ${video.prompt}` : "Choose a fresh idea yourself.",
-          video.category ? `Category: ${video.category}` : "Choose a fitting category.",
+          grounded ? grounded.prompt : video.prompt ? `Idea from the creator: ${video.prompt}` : "Choose a fresh idea yourself.",
+          video.category ? `Category: ${normCat(video.category)}` : "Choose a fitting category.",
+          factTypes.length ? `Fact types allowed (the video must fit one of them, and nothing else): ${factTypes.join(", ")}.` : "",
           `Length: ${video.duration_sec} seconds.`,
           video.is_series
             ? `This is episode ${previous.length + 1} of a series. Earlier episodes: ${previous.join("; ") || "none yet"}. Do not repeat them.`
             : "This is a standalone video.",
-        ].join("\n")
+        ]
+          .filter(Boolean)
+          .join("\n")
       );
 
       shots = (plan.shots ?? []).slice(0, shotCount).map((s) => clean(String(s), 400));

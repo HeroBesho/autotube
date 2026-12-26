@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import { activePause } from "@/lib/limit";
 import Link from "next/link";
 import { getActiveChannel, getCurrentProfile } from "@/lib/auth";
+import { chosenOptions, OPTION_GROUPS, type OptionKey } from "@/lib/categories";
+import { normCat } from "@/lib/categories";
+import CategoryOptions from "@/components/CategoryOptions";
 import { getPlatform } from "@/lib/platform";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
@@ -55,6 +58,10 @@ export default async function StudioPage() {
   const recent = (recentRes.data ?? []) as VideoRow[];
   const prefs = channel.preferences as Record<string, unknown>;
 
+  // Only categories this person can use get a choice list (hidden ones are left out, locked ones cannot be made anyway).
+  const optionGroups = OPTION_GROUPS.filter((g) => profile.isAdmin || (!platform.hidden_categories.includes(g.category) && !profile.lockedCategories.includes(g.category))).map((g) => g.key);
+  const chosen = Object.fromEntries(OPTION_GROUPS.map((g) => [g.key, chosenOptions(channel.preferences, g.key)])) as Record<OptionKey, string[]>;
+
   return (
     <div className="space-y-6">
       {/* While a video is being made, the page refreshes itself every few seconds. */}
@@ -95,11 +102,12 @@ export default async function StudioPage() {
           prices={platform.credit_prices}
         />
         <div className="space-y-6">
+          <CategoryOptions channelId={channel.id} groups={optionGroups} chosen={chosen} />
           <AutopilotCard
             enabled={channel.autopilot_enabled}
             everyHours={channel.autopilot_every_hours}
             topic={typeof prefs.topic === "string" ? prefs.topic : ""}
-            category={typeof prefs.category === "string" ? prefs.category : ""}
+            category={typeof prefs.category === "string" ? normCat(prefs.category) : ""}
             duration={typeof prefs.duration === "number" ? prefs.duration : 30}
             series={prefs.series === true}
             mode={prefs.autopilotMode === "story" ? "story" : "classic"}

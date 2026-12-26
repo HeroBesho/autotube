@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeCategory } from "@/lib/categories";
 import { CATEGORIES } from "@/lib/credits";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { wakeWorker } from "@/lib/wake-worker";
@@ -10,7 +11,7 @@ const schema = z.object({
   enabled: z.boolean(),
   everyHours: z.number().int().min(1).max(168),
   topic: z.string().trim().max(200).optional(),
-  category: z.enum(CATEGORIES).optional(),
+  category: z.preprocess(normalizeCategory, z.enum(CATEGORIES)).optional(),
   duration: z.union([z.literal(15), z.literal(30), z.literal(60)]).optional(),
   series: z.boolean().optional(),
   mode: z.enum(["classic", "story"]).optional(),

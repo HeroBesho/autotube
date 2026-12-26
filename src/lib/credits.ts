@@ -7,8 +7,10 @@ export const DURATIONS = [15, 30, 60] as const;
 
 export const CATEGORIES = [
   "Gaming",
-  "Facts & trivia",
+  "Facts",
   "Stories",
+  "Slime ASMR",
+  "Eating ASMR",
   "News & trends",
   "Education",
   "Entertainment",

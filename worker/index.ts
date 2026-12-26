@@ -1,11 +1,13 @@
 import { randomUUID } from "crypto";
 import { createClient } from "@supabase/supabase-js";
+import { isFootageCategory, normCat } from "../src/lib/categories";
 import { costFor } from "../src/lib/credits";
 import { priceKeyFor, priceOf } from "../src/lib/platform-registry";
-import { storyCost, storyOptionsSchema } from "../src/lib/story";
+import { modernPictures, storyCost, storyOptionsSchema } from "../src/lib/story";
 import { missingSetup } from "../src/lib/slots";
 import { processVideo, type Db } from "./pipeline";
 import { processStory } from "./story";
+import { processFootage } from "./footage";
 import { syncChannelStats } from "./learn";
 
 // Long-running process. Run it on a server that stays on (see README): `npm run worker`.
@@ -60,7 +62,7 @@ async function pickUpJobs() {
     busyAt = Date.now();
     running++;
     const story = (job as unknown as { mode?: string }).mode === "story";
-    (story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : processVideo(db, job))
+    (story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : isFootageCategory(job.category) ? processFootage(db, job) : processVideo(db, job))
       .catch((e) => console.error("processVideo crashed", e))
       .finally(() => {
         running--;
@@ -155,7 +157,7 @@ async function runAutopilot() {
         await note("Skipped: long videos were removed from the site. Make one new Short in the Story tab so autopilot uses it.");
         continue;
       }
-      const o = { ...parsed.data, topic: prefs.topic || parsed.data.topic };
+      const o = { ...parsed.data, pictures: modernPictures(parsed.data.pictures), topic: prefs.topic || parsed.data.topic };
       ({ error } = await db.rpc("create_story_job", {
         p_user: u.owner_id,
         p_prompt: o.topic,
@@ -183,12 +185,12 @@ async function runAutopilot() {
         p_user: u.owner_id,
         p_source: "auto",
         p_prompt: prefs.topic ?? "",
-        p_category: prefs.category ?? null,
+        p_category: prefs.category ? normCat(prefs.category) : null,
         p_duration: duration,
         p_is_series: Boolean(prefs.series),
         p_series_id: seriesId,
         p_thumbnail: null,
-        p_cost: costFor(duration, priceOf(prices, priceKeyFor(prefs.category ?? null, false))),
+        p_cost: costFor(duration, priceOf(prices, priceKeyFor(prefs.category ? normCat(prefs.category) : null, false))),
         p_channel: u.id,
       }));
     }

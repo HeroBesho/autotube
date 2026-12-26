@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { z } from "zod";
 import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { chosenOptions, OPTION_GROUPS, normalizeCategory } from "@/lib/categories";
 import { CATEGORIES, costFor } from "@/lib/credits";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { wakeWorker } from "@/lib/wake-worker";
@@ -11,7 +12,7 @@ import { priceOf } from "@/lib/platform-registry";
 
 const schema = z.object({
   prompt: z.string().trim().max(600).optional(),
-  category: z.enum(CATEGORIES).optional(),
+  category: z.preprocess(normalizeCategory, z.enum(CATEGORIES)).optional(),
   duration: z.union([z.literal(15), z.literal(30), z.literal(60)]).optional(),
   isSeries: z.boolean().optional(),
   thumbnailUrl: z.string().url().max(600).optional(),
@@ -49,6 +50,11 @@ export async function POST(req: Request) {
   if (input.category && !profile.isAdmin) {
     if ((await getPlatform()).hidden_categories.includes(input.category)) return NextResponse.json({ error: "This category is not available right now." }, { status: 403 });
     if (profile.lockedCategories.includes(input.category)) return NextResponse.json({ error: "Subscribe to unlock this category.", locked: true }, { status: 403 });
+  }
+  // A category with choice lists needs at least one choice ticked for this channel.
+  const group = OPTION_GROUPS.find((g) => g.category === input.category);
+  if (group && chosenOptions(channel.preferences, group.key).length === 0) {
+    return NextResponse.json({ error: `Tick at least one ${group.title.toLowerCase()} option for this channel first (Studio tab, What this channel makes).` }, { status: 400 });
   }
   const duration = input.duration ?? 30;
   const cost = costFor(duration, priceOf((await getPlatform()).credit_prices, input.category ?? null));

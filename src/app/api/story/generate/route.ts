@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
-import { storyCost, storyOptionsSchema, validDuration } from "@/lib/story";
+import { storyCost, storyOptionsSchema, validDuration, modernPictures } from "@/lib/story";
 import { wakeWorker } from "@/lib/wake-worker";
 import { getPlatform } from "@/lib/platform";
 import { priceOf } from "@/lib/platform-registry";
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   if (!parsed.success || !validDuration(parsed.data.format, parsed.data.durationSec)) {
     return NextResponse.json({ error: "Check the form and try again." }, { status: 400 });
   }
-  const o = parsed.data;
+  const o = { ...parsed.data, pictures: modernPictures(parsed.data.pictures) };
   const db = createAdminClient();
   // Long videos were removed from the site. Videos already made keep working; new ones are Shorts.
   if (o.format !== "short") return NextResponse.json({ error: "Long videos are not available any more. Pick the Short format." }, { status: 400 });
