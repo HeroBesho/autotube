@@ -48,6 +48,7 @@ const OUTRO_SHOT = "waves at the camera cheerfully with a big smile, colourful s
 // ------------------------------------------------------------------ the Kaggle notebook
 const PY = String.raw`
 import base64, gc, io, json, os, subprocess, sys, time, traceback
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 t0 = time.time()
 def log(*a):
     print("[%5ds]" % (time.time() - t0), *a, flush=True)
@@ -104,6 +105,7 @@ try:
         log("first frame", i)
     del bp
     free()
+    log("gpu memory free after the backdrops, MB", torch.cuda.mem_get_info()[0] // 2**20)
 
     # ---- step 2: Wan 2.2 turns every first frame into a real video clip
     from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
@@ -120,7 +122,20 @@ try:
             getattr(wp.vae, fn)()
         except Exception:
             pass
-    log("Wan ready")
+    log("Wan ready, gpu memory free MB", torch.cuda.mem_get_info()[0] // 2**20)
+    seq = False
+
+    def go_sequential():
+        # Last resort for a card that is too small: every layer is moved to the GPU only while it runs. Slower, but it fits.
+        global_note = "switching to layer-by-layer offload (slower, needs very little GPU memory)"
+        log(global_note)
+        for fn in (lambda: wp.remove_all_hooks(), lambda: wp.to("cpu")):
+            try:
+                fn()
+            except Exception:
+                traceback.print_exc()
+        free()
+        wp.enable_sequential_cpu_offload()
 
     def blank(frames):
         a = np.asarray(frames[len(frames) // 2], dtype=np.float32)
@@ -134,7 +149,7 @@ try:
             log("time budget reached, the rest keep their first frame")
             break
         frames_n = CFG["frames"]
-        for attempt in range(3):
+        for attempt in range(4):
             try:
                 t1 = time.time()
                 g = torch.Generator("cpu").manual_seed(777 + i)
@@ -154,10 +169,18 @@ try:
                 made += 1
                 log("clip", i, "done in %ds (%d frames, %d/%d)" % (dt, frames_n, made, len(CFG["shots"])))
                 break
-            except torch.cuda.OutOfMemoryError:
-                log("out of memory on clip", i, "- trying fewer frames")
+            except torch.cuda.OutOfMemoryError as e:
+                log("out of memory on clip", i, "|", str(e).replace("\n", " ")[:260], "| allocated MB", torch.cuda.memory_allocated() // 2**20)
                 free()
-                frames_n = max(25, ((frames_n - 1) // 8) * 4 + 1)
+                if not seq:
+                    seq = True
+                    try:
+                        go_sequential()
+                    except Exception:
+                        traceback.print_exc()
+                else:
+                    frames_n = max(25, ((frames_n - 1) // 8) * 4 + 1)
+                    log("trying", frames_n, "frames")
             except Exception:
                 traceback.print_exc()
                 free()
