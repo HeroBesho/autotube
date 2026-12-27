@@ -30,8 +30,10 @@ export function toArtConfig(c: SlotConfig | null | undefined): ArtConfig | null 
 }
 
 // The person's saved Drawing AI (decrypted, only ever used on the server).
-export async function loadArtConfig(userId: string): Promise<ArtConfig | null> {
-  const { data } = await createAdminClient().from("api_keys").select("ciphertext").eq("user_id", userId).eq("provider", "art").maybeSingle();
+export async function loadArtConfig(userId: string, channelId?: string | null): Promise<ArtConfig | null> {
+  const { data: rows } = await createAdminClient().from("api_keys").select("ciphertext,channel_id").eq("user_id", userId).eq("provider", "art");
+  // The channel's own Drawing AI wins over the shared one.
+  const data = (rows ?? []).find((r) => channelId && r.channel_id === channelId) ?? (rows ?? []).find((r) => !r.channel_id);
   if (!data) return null;
   try {
     return toArtConfig(JSON.parse(decrypt(data.ciphertext as string)) as SlotConfig);

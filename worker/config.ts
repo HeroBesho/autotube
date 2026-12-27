@@ -47,11 +47,11 @@ function parse(s: string | undefined): SlotConfig | null {
 // Turns the saved rows (new slots and older single-provider keys) into what the pipeline needs.
 // Voice and video fall back to free options when nothing is saved.
 export async function loadConfig(db: Db, userId: string, channelId?: string | null): Promise<Resolved> {
-  const { data } = await db.from("api_keys").select("provider,ciphertext,channel_id").eq("user_id", userId);
+  const { data: all } = await db.from("api_keys").select("provider,ciphertext,channel_id").eq("user_id", userId);
   const raw: Record<string, string> = {};
-  for (const row of data ?? []) {
-    // account-level keys have no channel; the YouTube connection belongs to one channel
-    if (row.channel_id && row.channel_id !== channelId) continue;
+  // Shared (account-level) setups first, then this channel's own, so a channel's own setup wins for that card.
+  const data = [...(all ?? []).filter((r) => !r.channel_id), ...(all ?? []).filter((r) => r.channel_id && r.channel_id === channelId)];
+  for (const row of data) {
     try {
       raw[row.provider as string] = decrypt(row.ciphertext as string);
     } catch {

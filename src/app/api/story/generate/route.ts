@@ -36,8 +36,10 @@ export async function POST(req: Request) {
   if (o.pictures === "wan") {
     if (o.format !== "short") return NextResponse.json({ error: "Real AI video makes Shorts only for now. Pick the Short format." }, { status: 400 });
     if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Real AI video needs your character: the full-body picture, or at least a head and a chest, on the Character tab first." }, { status: 400 });
-    const { count: kaggleCount } = await db.from("api_keys").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("provider", "kaggle");
-    if (!kaggleCount) return NextResponse.json({ error: "Real AI video runs on your free Kaggle GPU. Add your Kaggle token in the Kaggle card on the API keys tab first." }, { status: 400 });
+    const { data: kgRows } = await db.from("api_keys").select("channel_id,incomplete").eq("user_id", auth.profile.id).eq("provider", "kaggle");
+    const kgOwn = (kgRows ?? []).find((r) => r.channel_id === auth.channel.id);
+    const kgReady = kgOwn ? !kgOwn.incomplete : (kgRows ?? []).some((r) => !r.channel_id && !r.incomplete);
+    if (!kgReady) return NextResponse.json({ error: "Real AI video runs on your free Kaggle GPU. Add your Kaggle token in the Kaggle card on the API keys tab first." }, { status: 400 });
   } else if (o.pictures === "animated" || o.pictures === "drawn") {
     if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Upload your full-body model, or at least a head and a chest, on the Character tab first." }, { status: 400 });
   } else if (!allCount || allCount - (hiddenCount ?? 0) <= 0) {

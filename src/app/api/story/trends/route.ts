@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   const trends = await fetchTrends();
   if (trends.length === 0) return NextResponse.json({ error: "Could not reach the trend sources right now. Try again in a minute." }, { status: 502 });
 
-  const writers = await writersFor(auth.profile.id);
+  const writers = await writersFor(auth.profile.id, auth.channel.id);
   if (writers.length === 0) return NextResponse.json({ error: "Add a script writer key on the API keys tab first." }, { status: 400 });
 
   const { data: past } = await createAdminClient().from("videos").select("title").eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).not("title", "is", null).order("created_at", { ascending: false }).limit(60);

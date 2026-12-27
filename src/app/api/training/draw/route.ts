@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { getActiveChannel, requireUser } from "@/lib/auth";
 import { askJsonDetailed, canSee, writersFor } from "@/lib/script-llm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DRAW_SYSTEM, cleanName, cleanShapes } from "@/lib/drawing";
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   // very common simple things (sun, moon, star, heart, cloud, fire, tree, rainbow) have a hand-finished version: instant and always good
   const ready = !fix && !improve ? masterFor(prompt) : null;
   if (ready) return NextResponse.json({ name: ready.name, shapes: cleanShapes(ready.shapes), ready: true });
-  const writers = await writersFor(auth.profile.id);
+  const writers = await writersFor(auth.profile.id, (await getActiveChannel(auth.profile))?.id);
   if (writers.length === 0) return NextResponse.json({ error: "Add a script writer key on the API keys tab first." }, { status: 400 });
 
   // the person's own approved drawings that look like the request are shown to the AI as examples of the style they like

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { getActiveChannel, getCurrentProfile, gateTab } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, getMyChannels, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
-import { getKeyStatus } from "@/lib/keys";
+import { getChannelSetups, getKeyStatus } from "@/lib/keys";
 import { headers } from "next/headers";
 import { originFromHeaders } from "@/lib/site";
 import KeysManager from "@/components/KeysManager";
@@ -12,7 +12,10 @@ export default async function KeysPage({ searchParams }: { searchParams: { youtu
   if (!profile) redirect("/");
   gateTab(profile, "keys");
   const platform = await getPlatform();
-  const status = await getKeyStatus(profile.id, (await getActiveChannel(profile))?.id);
+  const active = await getActiveChannel(profile);
+  const status = await getKeyStatus(profile.id, active?.id);
+  const channels = (await getMyChannels(profile.id)).map((c) => ({ id: c.id, name: c.name }));
+  const setups = channels.length > 1 ? await getChannelSetups(profile.id, channels.map((c) => c.id)) : {};
   const h = headers();
   const redirectUri = `${originFromHeaders((n) => h.get(n))}/api/youtube/callback`;
 
@@ -24,7 +27,7 @@ export default async function KeysPage({ searchParams }: { searchParams: { youtu
         you save them, stored encrypted, and are never shown again after saving.
       </p>
       <div className="mt-6">
-        <KeysManager status={status} youtubeFlag={searchParams.youtube} redirectUri={redirectUri} hiddenCards={profile.isAdmin ? [] : platform.hidden_api_cards} lockedCards={profile.lockedApiCards} />
+        <KeysManager status={status} youtubeFlag={searchParams.youtube} redirectUri={redirectUri} hiddenCards={profile.isAdmin ? [] : platform.hidden_api_cards} lockedCards={profile.lockedApiCards} channels={channels} activeId={active?.id ?? ""} setups={setups} />
       </div>
       <div className="mt-8">
         <InlineAd planId={profile.plan_id} offset={7} />

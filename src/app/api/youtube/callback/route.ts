@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
 
   if (params.get("error") || !code || !state || state !== expected) return back("denied");
 
-  const app = await googleAppFor(auth.profile.id);
+  const app = await googleAppFor(auth.profile.id, auth.channel.id);
   if (!app) return back("noapp");
 
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {

@@ -5,13 +5,10 @@ export type GoogleApp = { clientId: string; clientSecret: string; own: boolean }
 
 // The Google app (client ID and secret) this person connected with. Each person makes their own, so
 // YouTube's daily limits count per person. Older connections made with the site's shared app still work.
-export async function googleAppFor(userId: string): Promise<GoogleApp | null> {
-  const { data } = await createAdminClient()
-    .from("api_keys")
-    .select("ciphertext")
-    .eq("user_id", userId)
-    .eq("provider", "ytapp")
-    .maybeSingle();
+export async function googleAppFor(userId: string, channelId?: string | null): Promise<GoogleApp | null> {
+  const { data: rows } = await createAdminClient().from("api_keys").select("ciphertext,channel_id").eq("user_id", userId).eq("provider", "ytapp");
+  // This channel's own Google app wins over the shared one.
+  const data = (rows ?? []).find((r) => channelId && r.channel_id === channelId) ?? (rows ?? []).find((r) => !r.channel_id);
   if (data) {
     try {
       const o = JSON.parse(decrypt(data.ciphertext as string)) as { clientId?: string; clientSecret?: string };
@@ -39,7 +36,7 @@ export async function youtubeTokenFor(userId: string, channelId?: string): Promi
     return { error: "Your saved YouTube connection is unreadable. Reconnect it on the API keys tab." };
   }
 
-  const app = await googleAppFor(userId);
+  const app = await googleAppFor(userId, channelId);
   if (!app) return { error: "Add your Google app ID and secret on the API keys tab first." };
 
   const res = await fetch("https://oauth2.googleapis.com/token", {

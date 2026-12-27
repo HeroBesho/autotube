@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { headers } from "next/headers";
 import { originFromHeaders } from "@/lib/site";
-import { requireUser } from "@/lib/auth";
+import { getActiveChannel, requireUser } from "@/lib/auth";
 import { googleAppFor } from "@/lib/youtube";
 
 // Starts the Google sign-in that lets this site upload to the user's YouTube channel.
@@ -12,7 +12,7 @@ export async function GET() {
 
   const h = headers();
   const site = originFromHeaders((n) => h.get(n));
-  const app = await googleAppFor(auth.profile.id);
+  const app = await googleAppFor(auth.profile.id, (await getActiveChannel(auth.profile))?.id);
   if (!app) return NextResponse.redirect(`${site}/studio/keys?youtube=noapp`);
   const state = randomBytes(16).toString("hex");
 

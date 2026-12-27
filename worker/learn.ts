@@ -9,6 +9,7 @@ import { probeSeconds, type Db } from "./pipeline";
 import { modernPictures, storyCost, storyOptionsSchema } from "../src/lib/story";
 import { priceOf } from "../src/lib/platform-registry";
 import { missingSetup } from "../src/lib/slots";
+import { readyProviders, type KeyRowLite } from "../src/lib/key-scope";
 
 const run = promisify(execFile);
 const MAX_PER_KIND = 25;
@@ -207,8 +208,8 @@ async function copyHits(db: Db, userId: string, channelId: string | null): Promi
   const parsed = storyOptionsSchema.safeParse(hit.story);
   if (!parsed.success) return;
 
-  const { data: keyRows } = await db.from("api_keys").select("provider,channel_id").eq("user_id", userId);
-  if (missingSetup(new Set((keyRows ?? []).filter((k) => !k.channel_id || k.channel_id === channelId).map((k) => k.provider as string))).length) return;
+  const { data: keyRows } = await db.from("api_keys").select("provider,channel_id,incomplete").eq("user_id", userId);
+  if (missingSetup(readyProviders((keyRows ?? []) as KeyRowLite[], channelId)).length) return;
 
   const title = hit.title ?? "my hit video";
   const o = { ...parsed.data, pictures: modernPictures(parsed.data.pictures), topic: `A new video in the same style, hook and angle as my hit video "${title}", but about a different, fresh topic. Do not repeat that topic.` };

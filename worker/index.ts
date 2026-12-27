@@ -5,6 +5,7 @@ import { costFor } from "../src/lib/credits";
 import { priceKeyFor, priceOf } from "../src/lib/platform-registry";
 import { modernPictures, storyCost, storyOptionsSchema } from "../src/lib/story";
 import { missingSetup } from "../src/lib/slots";
+import { readyProviders, type KeyRowLite } from "../src/lib/key-scope";
 import { processVideo, type Db } from "./pipeline";
 import { processStory } from "./story";
 import { processFootage } from "./footage";
@@ -138,9 +139,8 @@ async function runAutopilot() {
     if (!reserved?.length) continue;
     busyAt = Date.now();
 
-    const { data: keyRows } = await db.from("api_keys").select("provider,channel_id").eq("user_id", u.owner_id);
-    const have = new Set((keyRows ?? []).filter((k) => !k.channel_id || k.channel_id === u.id).map((k) => k.provider as string));
-    const missing = missingSetup(have);
+    const { data: keyRows } = await db.from("api_keys").select("provider,channel_id,incomplete").eq("user_id", u.owner_id);
+    const missing = missingSetup(readyProviders((keyRows ?? []) as KeyRowLite[], u.id));
     if (missing.length) {
       await note(`Skipped: add these on the API keys tab first: ${missing.join(", ")}.`);
       continue;

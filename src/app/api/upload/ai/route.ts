@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { getActiveChannel, requireUser } from "@/lib/auth";
 import { askJson, writersFor } from "@/lib/script-llm";
 import { languageFor, TONES } from "@/lib/languages";
 
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Say a few words about the video first." }, { status: 400 });
 
-  const writers = await writersFor(auth.profile.id);
+  const writers = await writersFor(auth.profile.id, (await getActiveChannel(auth.profile))?.id);
   if (writers.length === 0) return NextResponse.json({ error: "Add a script writer key on the API keys tab first (a free Gemini key works)." }, { status: 400 });
 
   const prefs = auth.profile.preferences as Record<string, unknown>;

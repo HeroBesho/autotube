@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decrypt } from "@/lib/crypto";
 import { getKind, type SlotConfig } from "@/lib/providers";
+import { pickEffective } from "@/lib/key-scope";
 
 type Llm = { baseUrl: string; model: string; key: string };
 
@@ -14,8 +15,10 @@ function toLlm(c: SlotConfig | null | undefined): Llm | null {
 }
 
 // The person's own script writer (and backup), read from their saved keys.
-export async function writersFor(userId: string): Promise<Llm[]> {
-  const { data } = await createAdminClient().from("api_keys").select("provider,ciphertext").eq("user_id", userId).in("provider", ["script", "openai"]);
+export async function writersFor(userId: string, channelId?: string | null): Promise<Llm[]> {
+  const { data: all } = await createAdminClient().from("api_keys").select("provider,ciphertext,channel_id").eq("user_id", userId).in("provider", ["script", "openai"]);
+  // The channel's own script writer wins over the shared one.
+  const data = Array.from(pickEffective(all ?? [], channelId).values()).map((e) => e.row);
   const out: Llm[] = [];
   for (const row of data ?? []) {
     let plain = "";

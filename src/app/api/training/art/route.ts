@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { getActiveChannel, requireUser } from "@/lib/auth";
 import { ArtError, buildArtPrompt, loadArtConfig, paint, toDataUrl } from "@/lib/art-ai";
 
 export const maxDuration = 60;
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Describe what to paint." }, { status: 400 });
 
-  const cfg = await loadArtConfig(auth.profile.id);
+  const cfg = await loadArtConfig(auth.profile.id, (await getActiveChannel(auth.profile))?.id);
   if (!cfg) return NextResponse.json({ error: "Add your Drawing AI on the API keys tab first (it is free).", setup: true }, { status: 400 });
 
   try {

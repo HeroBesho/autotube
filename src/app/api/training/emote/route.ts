@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { getActiveChannel, requireUser } from "@/lib/auth";
 import { ArtError, editImage, loadArtConfig, toDataUrl } from "@/lib/art-ai";
 
 export const maxDuration = 60;
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   const baseFeeling = emotion.replace(/_open$/, "");
   if (emotion !== "blink" && !(baseFeeling in FEELINGS)) return NextResponse.json({ error: "Pick a feeling." }, { status: 400 });
 
-  const cfg = await loadArtConfig(auth.profile.id);
+  const cfg = await loadArtConfig(auth.profile.id, (await getActiveChannel(auth.profile))?.id);
   if (!cfg) return NextResponse.json({ error: "Add your Drawing AI on the API keys tab first (it is free).", setup: true }, { status: 400 });
 
   const keep = "Keep exactly the same character: the same hair, hood, ears, clothes, colours, art style, line quality, head size, angle and framing, on a plain pure white background.";

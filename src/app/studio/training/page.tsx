@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentProfile, gateTab } from "@/lib/auth";
+import { getActiveChannel, getCurrentProfile, gateTab } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import TrainingBoard, { type SavedDrawing } from "@/components/TrainingBoard";
 import { getKeyStatus } from "@/lib/keys";
@@ -11,7 +11,7 @@ export default async function TrainingPage() {
   const admin = createAdminClient();
   const [{ data }, keys] = await Promise.all([
     admin.from("drawings").select("id,name,prompt,shapes").eq("user_id", profile.id).order("created_at", { ascending: false }),
-    getKeyStatus(profile.id),
+    getKeyStatus(profile.id, (await getActiveChannel(profile))?.id),
   ]);
   // Painted drawings are pictures kept in storage; the page shows them straight from there.
   const saved: SavedDrawing[] = ((data ?? []) as SavedDrawing[]).map((d) => {

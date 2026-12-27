@@ -5,6 +5,9 @@ import BackupWriter from "@/components/BackupWriter";
 import { Lockable } from "@/components/LockPrompt";
 import EdgeVoicePicker from "@/components/EdgeVoicePicker";
 import { useRouter } from "next/navigation";
+import LibraryCopy, { type ChannelLite } from "@/components/LibraryCopy";
+import { COPYABLE_CARDS, type CopyableCard } from "@/lib/key-scope";
+import type { ChannelSetup } from "@/lib/keys";
 import {
   KEY_SLOTS,
   SLOT_INFO,
@@ -27,8 +30,29 @@ const blank = (kindId: string): Form => {
 
 const FIELD_LABEL: Record<Field, string> = { baseUrl: "Provider address (https://...)", model: "Model name", voice: "Voice name", account: "Cloudflare Account ID (32 letters and numbers)" };
 
-export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCards = [], lockedCards = [] }: { status: SlotStatus; youtubeFlag?: string; redirectUri: string; hiddenCards?: string[]; lockedCards?: string[] }) {
+type SaveScope = "channel" | "shared";
+
+export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCards = [], lockedCards = [], channels = [], activeId = "", setups = {} }: { status: SlotStatus; youtubeFlag?: string; redirectUri: string; hiddenCards?: string[]; lockedCards?: string[]; channels?: ChannelLite[]; activeId?: string; setups?: Record<string, ChannelSetup> }) {
   const router = useRouter();
+  // With one channel nothing changes: everything stays shared. With several, each card can be this channel's own or shared.
+  const multi = channels.length > 1 && Boolean(activeId);
+  const activeName = channels.find((c) => c.id === activeId)?.name ?? "this channel";
+  const [scopeSel, setScopeSel] = useState<Record<string, SaveScope>>({});
+  const scopeOf = (card: string): SaveScope => scopeSel[card] ?? (status[card as KeySlot]?.scope === "own" ? "channel" : status[card as KeySlot] ? "shared" : "channel");
+  const scopeParam = (card: string) => (multi ? scopeOf(card) : undefined);
+  const noteFor = (e: SlotStatus[keyof SlotStatus]) => (!multi || !e ? null : e.incomplete ? "Copied without its key: paste the key to finish" : e.scope === "own" ? `${activeName}'s own setup` : "Shared by all channels");
+  const copyHere = (card: CopyableCard) => (multi ? <LibraryCopy cards={[card]} channels={channels} activeId={activeId} setups={setups} label={`This card, for ${activeName}`} /> : null);
+  const scopePicker = (card: string) =>
+    multi ? (
+      <div>
+        <label htmlFor={`scope-${card}`} className="text-sm text-mist">Save for</label>
+        <select id={`scope-${card}`} value={scopeOf(card)} onChange={(e) => setScopeSel((o) => ({ ...o, [card]: e.target.value as SaveScope }))} className="field mt-1 w-full max-w-md">
+          <option value="channel">{activeName} only</option>
+          <option value="shared">Shared: every channel without its own setup</option>
+        </select>
+      </div>
+    ) : null;
+  const removeScope = (card: string) => (multi && status[card as KeySlot]?.scope === "own" ? "&scope=channel" : "");
   const [sel, setSel] = useState<Record<KeySlot, string>>(() => {
     const o = {} as Record<KeySlot, string>;
     for (const slot of KEY_SLOTS) o[slot] = status[slot]?.kind && getKind(status[slot]?.kind) ? (status[slot]!.kind as string) : SLOT_INFO[slot].defaultKind!;
@@ -94,6 +118,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
         model: info.fields.includes("model") ? f.model.trim() : undefined,
         voice: info.fields.includes("voice") ? f.voice.trim() : undefined,
         account: info.fields.includes("account") ? f.account.trim() : undefined,
+        scope: scopeParam(slot),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -106,9 +131,10 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
 
   async function remove(slot: Slot) {
     setBusy(slot);
-    await fetch(`/api/keys?slot=${slot}`, { method: "DELETE" });
+    const own = slot !== "youtube" && removeScope(slot) !== "";
+    await fetch(`/api/keys?slot=${slot}${removeScope(slot)}`, { method: "DELETE" });
     setBusy(null);
-    setMsg(slot, "ok", slot === "youtube" ? "Channel disconnected." : slot === "art" ? "Removed." : "Removed. The free default will be used.");
+    setMsg(slot, "ok", slot === "youtube" ? "Channel disconnected." : own ? `Removed from ${activeName}. It uses the shared setup again.` : slot === "art" ? "Removed." : "Removed. The free default will be used.");
     router.refresh();
   }
 
@@ -128,7 +154,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
   async function saveKaggle() {
     setKgBusy(true);
     setKgMsg(null);
-    const res = await fetch("/api/kaggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: kgKey, username: kgName }) });
+    const res = await fetch("/api/kaggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: kgKey, username: kgName, scope: scopeParam("kaggle") }) });
     const data = await res.json().catch(() => ({}));
     setKgBusy(false);
     if (!res.ok) return setKgMsg({ kind: "error", text: data.error ?? "Could not save." });
@@ -140,7 +166,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
 
   async function removeKaggle() {
     setKgBusy(true);
-    await fetch("/api/kaggle", { method: "DELETE" });
+    await fetch(`/api/kaggle${multi && kg?.scope === "own" ? "?scope=channel" : ""}`, { method: "DELETE" });
     setKgBusy(false);
     setKgMsg({ kind: "ok", text: "Removed." });
     router.refresh();
@@ -152,7 +178,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
     const res = await fetch("/api/youtube/app", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId: appId, clientSecret: appSecret }),
+      body: JSON.stringify({ clientId: appId, clientSecret: appSecret, scope: scopeParam("ytapp") }),
     });
     const data = await res.json().catch(() => ({}));
     setAppBusy(false);
@@ -165,14 +191,27 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
 
   async function removeApp() {
     setAppBusy(true);
-    await fetch("/api/youtube/app", { method: "DELETE" });
+    await fetch(`/api/youtube/app${multi && app?.scope === "own" ? "?scope=channel" : ""}`, { method: "DELETE" });
     setAppBusy(false);
     setAppMsg({ kind: "ok", text: "Removed. Your channel was disconnected too." });
     router.refresh();
   }
 
+  const libraryCards = (COPYABLE_CARDS as readonly string[]).filter((c) => !hiddenCards.includes(c)) as CopyableCard[];
+
   return (
     <div className="space-y-4">
+      {multi && libraryCards.length > 0 && (
+        <div className="panel p-6">
+          <h2 className="font-display text-lg font-bold tracking-tight">Channel setups</h2>
+          <p className="mt-0.5 max-w-[62ch] text-sm text-mist">
+            You are setting up <b>{activeName}</b>. Every channel can have its own setup for each card below, or share the account&apos;s setup. Copy one card with the button inside it, or copy the whole library here. No channel has to match Channel 1.
+          </p>
+          <div className="mt-3">
+            <LibraryCopy cards={libraryCards} channels={channels} activeId={activeId} setups={setups} label={`The whole library, for ${activeName}`} />
+          </div>
+        </div>
+      )}
       {KEY_SLOTS.filter((slot) => !hiddenCards.includes(slot)).map((slot) => {
         const info = getKind(sel[slot])!;
         const f = formFor(slot);
@@ -200,6 +239,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
                   ? "Not set"
                   : "Using the free default"}
               </span>
+              {noteFor(saved) && <span className="rounded-full bg-ink-line px-3 py-1 text-xs font-semibold text-mist">{noteFor(saved)}</span>}
             </div>
 
             <div className="mt-4">
@@ -258,6 +298,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
                   )}
                 </div>
               ))}
+              {scopePicker(slot)}
               <div className="flex flex-wrap gap-3">
                 {info.needsKey && (
                   <>
@@ -287,10 +328,11 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
               <p role="status" className={`min-h-[1.25rem] text-sm ${msg?.kind === "error" ? "text-live" : "text-tally"}`}>
                 {msg?.text}
               </p>
+              {copyHere(slot as CopyableCard)}
             </div>
           </div>
           {(slot === "script" || slot === "voice" || slot === "video" || slot === "art") && (
-            <BackupWriter slot={slot} backupKind={status[slot]?.backup ?? null} hasMain={slot === "script" ? Boolean(status.script) : true} />
+            <BackupWriter scope={multi && saved?.scope === "own" ? "channel" : "shared"} slot={slot} backupKind={status[slot]?.backup ?? null} hasMain={slot === "script" ? Boolean(status.script) : true} />
           )}
           </Fragment>
           </Lockable>
@@ -308,8 +350,9 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
             </p>
           </div>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${app ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
-            {app ? `Saved: ${app.label ?? "your app"}...` : yt ? "Using the site's shared app" : "Not set"}
+            {app ? `${app.incomplete ? "Copied: add the secret" : `Saved: ${app.label ?? "your app"}...`}` : yt ? "Using the site's shared app" : "Not set"}
           </span>
+          {noteFor(app) && <span className="rounded-full bg-ink-line px-3 py-1 text-xs font-semibold text-mist">{noteFor(app)}</span>}
         </div>
 
         <details className="group mt-4" open={!app && !yt}>
@@ -371,6 +414,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
             </label>
             <input id="app-secret" type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" placeholder="GOCSPX-..." className="field mt-1 w-full max-w-xl" />
           </div>
+          {scopePicker("ytapp")}
           <div className="flex flex-wrap gap-3">
             <button onClick={saveApp} disabled={appBusy} className="btn-tally">
               {appBusy ? "Checking..." : "Save"}
@@ -384,6 +428,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
           <p role="status" className={`min-h-[1.25rem] text-sm ${appMsg?.kind === "error" ? "text-live" : "text-tally"}`}>
             {appMsg?.text}
           </p>
+          {copyHere("ytapp")}
         </div>
       </div>
       </Lockable>
@@ -428,8 +473,9 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
             </p>
           </div>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${kg ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
-            {kg ? `Saved, token ends in ${kg.last4 ?? "..."}` : "Not set"}
+            {kg ? (kg.incomplete ? "Copied: add the token" : `Saved, token ends in ${kg.last4 ?? "..."}`) : "Not set"}
           </span>
+          {noteFor(kg) && <span className="rounded-full bg-ink-line px-3 py-1 text-xs font-semibold text-mist">{noteFor(kg)}</span>}
         </div>
         <details className="group mt-4" open={!kg}>
           <summary className="cursor-pointer text-sm font-semibold text-tally focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally">How to get this (3 minutes, free)</summary>
@@ -460,6 +506,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
             <label htmlFor="kg-name" className="text-sm text-mist">Kaggle username (the name in your profile address, kaggle.com/<b>name</b>)</label>
             <input id="kg-name" value={kgName} onChange={(e) => setKgName(e.target.value)} autoComplete="off" placeholder="your-kaggle-username" className="field mt-1 w-full max-w-xl" />
           </div>
+          {scopePicker("kaggle")}
           <div className="flex flex-wrap gap-3">
             <button onClick={saveKaggle} disabled={kgBusy} className="btn-tally">{kgBusy ? "Checking..." : "Save"}</button>
             {kg && (
@@ -467,6 +514,7 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
             )}
           </div>
           <p role="status" className={`min-h-[1.25rem] text-sm ${kgMsg?.kind === "error" ? "text-live" : "text-tally"}`}>{kgMsg?.text}</p>
+          {copyHere("kaggle")}
         </div>
       </div>
       </Lockable>

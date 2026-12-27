@@ -13,7 +13,7 @@ const TEXT: Record<BackupSlot, { title: string; blurb: string; none: string }> =
 };
 
 // A second script writer. It takes over by itself whenever the main one fails or is overloaded.
-export default function BackupWriter({ backupKind, hasMain, slot = "script" }: { backupKind: string | null; hasMain: boolean; slot?: BackupSlot }) {
+export default function BackupWriter({ backupKind, hasMain, slot = "script", scope = "shared" }: { backupKind: string | null; hasMain: boolean; slot?: BackupSlot; scope?: "channel" | "shared" }) {
   const router = useRouter();
   const options = kindsFor(slot).filter((k) => !(slot === "art" && k.id === "cloudflare"));
   const [kind, setKind] = useState(backupKind && getKind(backupKind) ? backupKind : slot === "script" ? "groq" : slot === "voice" ? "elevenlabs" : slot === "art" ? "art-api" : "pexels");
@@ -42,6 +42,7 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         slot,
+        scope,
         kind,
         key: key.trim() || undefined,
         voice: info.fields.includes("voice") ? voice.trim() : undefined,
@@ -59,7 +60,7 @@ export default function BackupWriter({ backupKind, hasMain, slot = "script" }: {
 
   async function remove() {
     setBusy(true);
-    await fetch(`/api/keys/backup?slot=${slot}`, { method: "DELETE" });
+    await fetch(`/api/keys/backup?slot=${slot}&scope=${scope}`, { method: "DELETE" });
     setBusy(false);
     setMsg({ kind: "ok", text: "Backup removed." });
     router.refresh();
