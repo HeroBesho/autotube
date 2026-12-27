@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { OPTION_GROUPS } from "@/lib/categories";
 
 const schema = z.object({
-  key: z.enum(["facts", "storyGenres", "slime", "eating"]),
+  key: z.enum(["facts", "storyGenres", "slime", "eating", "entertainment"]),
   values: z.array(z.string().max(80)).max(40),
 });
 

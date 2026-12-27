@@ -1,4 +1,5 @@
 // What each category can be narrowed down to, per channel. Shared by the site and the worker.
+import { ENTERTAINMENT_LABELS } from "./animation";
 
 export const FACT_TYPES = [
   "Science Facts", "Psychology Facts", "Space Facts", "History Facts", "Geography Facts", "Technology Facts", "Animal Facts", "Human Body Facts",
@@ -40,13 +41,14 @@ export const EATING_QUERIES: Record<string, string[]> = {
   "Street food": ["eating street food"],
 };
 
-export type OptionKey = "facts" | "storyGenres" | "slime" | "eating";
+export type OptionKey = "facts" | "storyGenres" | "slime" | "eating" | "entertainment";
 
 export const OPTION_GROUPS: { key: OptionKey; category: string; title: string; hint: string; items: readonly string[] }[] = [
   { key: "facts", category: "Facts", title: "Fact types", hint: "Facts videos are only made about the types you leave ticked.", items: FACT_TYPES },
   { key: "storyGenres", category: "Stories", title: "Story genres", hint: "Stories videos are only told in the genres you leave ticked.", items: STORY_GENRES },
   { key: "slime", category: "Slime ASMR", title: "Slime ASMR types", hint: "Slime ASMR videos only use footage of the types you leave ticked.", items: SLIME_TYPES },
   { key: "eating", category: "Eating ASMR", title: "Eating ASMR types", hint: "Eating ASMR videos only use footage of the foods you leave ticked.", items: EATING_TYPES },
+  { key: "entertainment", category: "Entertainment", title: "Entertainment types", hint: "Entertainment videos (funny stories and the trending \"In this town...\" videos, animated by code) only use the types you leave ticked. The \"In this town\" types are always Roblox animation.", items: ENTERTAINMENT_LABELS },
 ];
 
 export type CatOptions = Partial<Record<OptionKey, string[]>>;

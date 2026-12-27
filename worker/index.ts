@@ -9,6 +9,7 @@ import { readyProviders, type KeyRowLite } from "../src/lib/key-scope";
 import { processVideo, type Db } from "./pipeline";
 import { processStory } from "./story";
 import { processFootage } from "./footage";
+import { processAnimation } from "./animation";
 import { syncChannelStats } from "./learn";
 
 // Long-running process. Run it on a server that stays on (see README): `npm run worker`.
@@ -63,35 +64,11 @@ async function pickUpJobs() {
     busyAt = Date.now();
     running++;
     const story = (job as unknown as { mode?: string }).mode === "story";
-    (story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : isFootageCategory(job.category) ? processFootage(db, job) : processVideo(db, job))
+    // Videos drawn entirely by code: the Story tab's AI animation / Roblox animation, and the Studio tab's Entertainment category.
+    const storyAnim = (job as unknown as { story?: { animation?: string } | null }).story?.animation;
+    const animated = story ? storyAnim === "ai" || storyAnim === "roblox" : normCat(job.category) === "Entertainment";
+    (animated ? processAnimation(db, job) : story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : isFootageCategory(job.category) ? processFootage(db, job) : processVideo(db, job))
       .catch((e) => console.error("processVideo crashed", e))
-      .finally(() => {
-        running--;
-      });
-  }
-}
-
-// "Real AI video" videos wait (status voicing) while their clips are made on the person's free Kaggle GPU. Every few minutes one look
-// at the notebook is enough; the worker run is short, the GPU is not.
-async function pollWan() {
-  if (running >= CONCURRENCY) return;
-  const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-  const { data } = await db
-    .from("videos")
-    .select("id,user_id,channel_id,prompt,category,duration_sec,is_series,series_id,thumbnail_url,plan,render_path,mode,story,updated_at")
-    .eq("status", "voicing")
-    .eq("mode", "story")
-    .lt("updated_at", cutoff)
-    .limit(5);
-  for (const v of (data ?? []) as unknown as { id: string; updated_at: string; story?: { pictures?: string } | null }[]) {
-    if (running >= CONCURRENCY) return;
-    if (v.story?.pictures !== "wan") continue;
-    const { data: claimed } = await db.from("videos").update({ updated_at: new Date().toISOString() }).eq("id", v.id).eq("status", "voicing").eq("updated_at", v.updated_at).select("id");
-    if (!claimed?.length) continue;
-    busyAt = Date.now();
-    running++;
-    processStory(db, v as unknown as Parameters<typeof processStory>[1])
-      .catch((e) => console.error("processStory crashed", e))
       .finally(() => {
         running--;
       });
@@ -233,7 +210,6 @@ let lastCleanup = 0;
 async function tick() {
   try {
     await runAutopilot();
-    await pollWan();
     await pickUpJobs();
     void syncChannelStats(db).catch(() => undefined);
     if (Date.now() - lastCleanup > 5 * 60 * 1000) {

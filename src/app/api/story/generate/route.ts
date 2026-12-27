@@ -3,6 +3,7 @@ import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { storyCost, storyOptionsSchema, validDuration, modernPictures } from "@/lib/story";
+import { ROBLOX_ONLY_ITEMS } from "@/lib/animation";
 import { wakeWorker } from "@/lib/wake-worker";
 import { getPlatform } from "@/lib/platform";
 import { priceOf } from "@/lib/platform-registry";
@@ -29,17 +30,19 @@ export async function POST(req: Request) {
     if (auth.profile.lockedCategories.includes("Character story")) return NextResponse.json({ error: "Subscribe to unlock this category.", locked: true }, { status: 403 });
   }
 
+  // The trending "In this town..." videos are Roblox animation only.
+  const townPicked = o.categories.filter((c) => ROBLOX_ONLY_ITEMS.includes(c));
+  if (townPicked.length && o.animation !== "roblox") {
+    return NextResponse.json({ error: `"${townPicked[0]}" is only available with Roblox animation. Pick Roblox animation at the bottom of the form, or untick it.` }, { status: 400 });
+  }
+  const animated = o.animation === "ai" || o.animation === "roblox"; // drawn entirely by code: no character upload needed
+
   const { count: modelCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).eq("name", "__model");
   const { count: allCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id);
   const { count: partCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).in("name", ["__part_head", "__part_body"]);
   const { count: hiddenCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).like("name", "\\_\\_%");
-  if (o.pictures === "wan") {
-    if (o.format !== "short") return NextResponse.json({ error: "Real AI video makes Shorts only for now. Pick the Short format." }, { status: 400 });
-    if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Real AI video needs your character: the full-body picture, or at least a head and a chest, on the Character tab first." }, { status: 400 });
-    const { data: kgRows } = await db.from("api_keys").select("channel_id,incomplete").eq("user_id", auth.profile.id).eq("provider", "kaggle");
-    const kgOwn = (kgRows ?? []).find((r) => r.channel_id === auth.channel.id);
-    const kgReady = kgOwn ? !kgOwn.incomplete : (kgRows ?? []).some((r) => !r.channel_id && !r.incomplete);
-    if (!kgReady) return NextResponse.json({ error: "Real AI video runs on your free Kaggle GPU. Add your Kaggle token in the Kaggle card on the API keys tab first." }, { status: 400 });
+  if (animated) {
+    // AI animation and Roblox animation need no character or emotes
   } else if (o.pictures === "animated" || o.pictures === "drawn") {
     if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Upload your full-body model, or at least a head and a chest, on the Character tab first." }, { status: 400 });
   } else if (!allCount || allCount - (hiddenCount ?? 0) <= 0) {

@@ -42,6 +42,10 @@ jobs:
         run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core)
       - if: steps.check.outputs.work == 'true'
         run: npm install --no-audit --no-fund
+      # The browser that draws the animated videos (AI animation, Roblox animation). GitHub's computers already have Google Chrome; if not, a free one is installed.
+      - if: steps.check.outputs.work == 'true'
+        continue-on-error: true
+        run: command -v google-chrome >/dev/null || npx playwright-core install --with-deps chromium
       # The cutting AI (rembg) for clean cut-outs. If this step fails, the worker falls back to the simple cut.
       - if: steps.check.outputs.work == 'true'
         uses: actions/cache@v4
