@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import PartsUploader, { type Part } from "./PartsUploader";
-import EmoteStudio, { type Face } from "./EmoteStudio";
+type Face = { id: string; emotion: string; url: string };
 import { cleanCanvas, cutout } from "@/lib/cutout";
 import RigSetup, { type Rig } from "@/components/RigSetup";
 
@@ -267,7 +267,6 @@ export default function CharacterManager({ emotes: emotesAll, tracks: tracksAll,
         )}
         {model && !parts.some((p) => p.key === "head") && <RigSetup key={model.url} url={model.url} rig={rig ?? null} />}
         <PartsUploader parts={parts} modelUrl={model?.url ?? null} />
-        <EmoteStudio headUrl={parts.find((p) => p.key === "head")?.url ?? null} faces={faces} />
         <div className="mt-4 rounded-xl border border-dashed border-ink-line p-4">
           <label htmlFor="model-file" className="text-sm font-semibold">{model ? "Replace the model" : "Upload the model"}</label>
           <input id="model-file" type="file" accept="image/*" disabled={modelBusy} onChange={(e) => addModel(e.target.files?.[0] ?? null)} className="field mt-1 w-full" />

@@ -16,7 +16,7 @@ import { makeSoundtrack, writeWav } from "./animsound";
 import { renderAnimation } from "./animrender";
 import { languageFor, TONES } from "../src/lib/languages";
 import { chosenOptions, normCat } from "../src/lib/categories";
-import { ENTERTAINMENT, entertainmentFor, entertainmentFromChip, type EntertainmentType } from "../src/lib/animation";
+import { ENTERTAINMENT, TOWN_TYPE, entertainmentFor, entertainmentFromChip, type EntertainmentType } from "../src/lib/animation";
 import { ytCategoryFor, type StoryOptions } from "../src/lib/story";
 
 const run = promisify(execFile);
@@ -36,6 +36,7 @@ export function decide(video: Job, chPrefs: unknown): { style: "ai" | "roblox"; 
     if (t && t.kind === "town" && so.animation !== "roblox") throw new ProviderError(`"${t.label}" is only available with Roblox animation.`);
     return { style: so.animation, type: t, label: t?.label ?? "" };
   }
+  if (normCat(video.category) === "In this town") return { style: "roblox", type: TOWN_TYPE, label: TOWN_TYPE.label };
   const allowed = chosenOptions(chPrefs, "entertainment");
   if (!allowed.length) throw new ProviderError("Nothing is ticked for Entertainment on this channel (Studio tab, What this channel makes). Tick at least one and try again.");
   const t = entertainmentFor(pick(allowed)) ?? ENTERTAINMENT[0];
@@ -192,6 +193,29 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         const mixed = join(dir, "audio.wav");
         const graph = `${filters.join(";")};${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.95[a]`;
         await run("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", graph, "-map", "[a]", "-ar", "44100", "-ac", "2", mixed]);
+
+        // "with my character": the person's own head is placed on the main character
+        if (so && so.useCharacter !== false) {
+          try {
+            let q = db.from("emotes").select("name,path").eq("user_id", video.user_id);
+            if (video.channel_id) q = q.eq("channel_id", video.channel_id);
+            const { data: rows } = await q.order("created_at");
+            const list = (rows ?? []) as { name: string; path: string }[];
+            const row = list.find((e) => /neutral|normal|default|happy|smile/i.test(e.name) && !e.name.startsWith("__")) ?? list.find((e) => !e.name.startsWith("__")) ?? list.find((e) => e.name === "__part_head");
+            if (row) {
+              const { data: file } = await db.storage.from("characters").download(row.path);
+              if (file) {
+                const src = join(dir, "face-src.png");
+                const out = join(dir, "face.png");
+                await writeFile(src, Buffer.from(await file.arrayBuffer()));
+                await run("ffmpeg", ["-y", "-loglevel", "error", "-i", src, "-vf", "scale=256:256:force_original_aspect_ratio=decrease", "-frames:v", "1", out]);
+                board.face = `data:image/png;base64,${(await readFile(out)).toString("base64")}`;
+              }
+            }
+          } catch (e) {
+            log(`could not use the character's face: ${e instanceof Error ? e.message : e}`);
+          }
+        }
 
         step = "rendering";
         await setStatus(db, video.id, "rendering");

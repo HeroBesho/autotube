@@ -4,7 +4,7 @@
 export type KeyRowLite = { provider: string; channel_id: string | null; incomplete?: boolean | null };
 
 // Cards that can be copied between channels. The YouTube connection is a login, so it is never copied.
-export const COPYABLE_CARDS = ["script", "voice", "video", "art", "ytapp", "kaggle"] as const;
+export const COPYABLE_CARDS = ["script", "voice", "video", "art", "ytapp"] as const;
 export type CopyableCard = (typeof COPYABLE_CARDS)[number];
 export const isCopyable = (s: string): s is CopyableCard => (COPYABLE_CARDS as readonly string[]).includes(s);
 
@@ -14,7 +14,6 @@ export const CARD_NAMES: Record<CopyableCard, string> = {
   video: "Video / visuals",
   art: "Drawing AI",
   ytapp: "YouTube app (Google)",
-  kaggle: "Kaggle GPU",
 };
 
 export type Scope = "own" | "shared";

@@ -14,5 +14,6 @@ export const CATEGORIES = [
   "News & trends",
   "Education",
   "Entertainment",
+  "In this town",
   "Other",
 ] as const;

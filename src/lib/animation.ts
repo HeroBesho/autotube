@@ -18,29 +18,26 @@ export type EntertainmentType = {
   scene?: string; // the look: party, ladder or plain
 };
 
-export const ENTERTAINMENT: EntertainmentType[] = [
+export const TOWN_LABEL = "In this town... (a fresh idea every time)";
+export const FUNNY_TYPES: EntertainmentType[] = [
   { label: "Funny story (AI animation)", kind: "funny", style: "ai" },
   { label: "Funny story (Roblox animation)", kind: "funny", style: "roblox" },
-  { label: "In this town everyone goes partying except me", kind: "town", style: "roblox", crowd: "dance", scene: "party" },
-  { label: "In this town everyone climbs a ladder except me", kind: "town", style: "roblox", crowd: "climb", scene: "ladder" },
-  { label: "In this town everyone jumps except me", kind: "town", style: "roblox", crowd: "jump" },
-  { label: "In this town everyone runs except me", kind: "town", style: "roblox", crowd: "run" },
-  { label: "In this town everyone is laughing except me", kind: "town", style: "roblox", crowd: "laugh" },
-  { label: "In this town everyone claps except me", kind: "town", style: "roblox", crowd: "clap" },
-  { label: "In this town... (a fresh idea every time)", kind: "town", style: "roblox", crowd: "" },
 ];
-export const ENTERTAINMENT_LABELS = ENTERTAINMENT.map((e) => e.label);
+// The trending "In this town everyone ... except me" video: always Roblox animation, and the AI picks a fresh idea every time.
+export const TOWN_TYPE: EntertainmentType = { label: TOWN_LABEL, kind: "town", style: "roblox", crowd: "" };
+export const ENTERTAINMENT: EntertainmentType[] = [...FUNNY_TYPES, TOWN_TYPE];
+export const ENTERTAINMENT_LABELS = FUNNY_TYPES.map((e) => e.label); // the tick list of the Entertainment category
 export const entertainmentFor = (label: string) => ENTERTAINMENT.find((e) => e.label === label) ?? null;
 
-// Story tab: the chips under "Entertainment". "Funny story" works with both looks; the trending "In this town" videos are Roblox only.
+// Story tab: the chips under "Entertainment" and "In this town". "Funny story" works with both looks; "In this town" is Roblox animation only.
 export const STORY_FUNNY = "Funny story";
-export const TOWN_ITEMS = ENTERTAINMENT.filter((e) => e.kind === "town").map((e) => e.label);
-export const STORY_ENTERTAINMENT_ITEMS = [STORY_FUNNY, ...TOWN_ITEMS];
-export const ROBLOX_ONLY_ITEMS: string[] = [...TOWN_ITEMS];
+export const STORY_ENTERTAINMENT_ITEMS = [STORY_FUNNY];
+export const STORY_TOWN_ITEMS = [TOWN_LABEL];
+export const ROBLOX_ONLY_ITEMS: string[] = [TOWN_LABEL];
 export const isRobloxOnly = (item: string) => ROBLOX_ONLY_ITEMS.includes(item);
 
 /** The Entertainment type a Story tab chip stands for. */
 export function entertainmentFromChip(chip: string): EntertainmentType | null {
   if (chip === STORY_FUNNY) return { label: STORY_FUNNY, kind: "funny", style: "either" };
-  return ENTERTAINMENT.find((e) => e.label === chip && e.kind === "town") ?? null;
+  return chip === TOWN_LABEL ? TOWN_TYPE : null;
 }

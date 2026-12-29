@@ -26,7 +26,6 @@ export const API_CARD_REGISTRY: { id: string; label: string }[] = [
   { id: "art", label: "Drawing AI" },
   { id: "ytapp", label: "YouTube app (Google)" },
   { id: "youtube", label: "YouTube channel connection" },
-  { id: "kaggle", label: "Kaggle free GPU" },
 ];
 
 export type PlatformSettings = {

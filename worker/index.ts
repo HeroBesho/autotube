@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { isFootageCategory, normCat } from "../src/lib/categories";
 import { costFor } from "../src/lib/credits";
 import { priceKeyFor, priceOf } from "../src/lib/platform-registry";
-import { modernPictures, storyCost, storyOptionsSchema } from "../src/lib/story";
+import { modernPictures, storyCost, storyOptionsSchema, resolveStory } from "../src/lib/story";
 import { missingSetup } from "../src/lib/slots";
 import { readyProviders, type KeyRowLite } from "../src/lib/key-scope";
 import { processVideo, type Db } from "./pipeline";
@@ -66,8 +66,10 @@ async function pickUpJobs() {
     const story = (job as unknown as { mode?: string }).mode === "story";
     // Videos drawn entirely by code: the Story tab's AI animation / Roblox animation, and the Studio tab's Entertainment category.
     const storyAnim = (job as unknown as { story?: { animation?: string } | null }).story?.animation;
-    const animated = story ? storyAnim === "ai" || storyAnim === "roblox" : normCat(job.category) === "Entertainment";
-    (animated ? processAnimation(db, job) : story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : isFootageCategory(job.category) ? processFootage(db, job) : processVideo(db, job))
+    const animated = story ? storyAnim === "ai" || storyAnim === "roblox" : ["Entertainment", "In this town"].includes(normCat(job.category));
+    // Story tab, "Real" look on a category made of video clips (ASMR, Stories): built from real, licensed footage
+    const realClips = story && (job as unknown as { story?: { look?: string } | null }).story?.look === "real" && isFootageCategory(job.category);
+    (animated ? processAnimation(db, job) : realClips ? processFootage(db, job) : story ? processStory(db, job as unknown as Parameters<typeof processStory>[1]) : isFootageCategory(job.category) ? processFootage(db, job) : processVideo(db, job))
       .catch((e) => console.error("processVideo crashed", e))
       .finally(() => {
         running--;
@@ -134,11 +136,12 @@ async function runAutopilot() {
         await note("Skipped: long videos were removed from the site. Make one new Short in the Story tab so autopilot uses it.");
         continue;
       }
-      const o = { ...parsed.data, pictures: modernPictures(parsed.data.pictures), topic: prefs.topic || parsed.data.topic };
+      // every autopilot video re-reads the ticked categories, so ASMR / "In this town" get their fixed look each time
+      const { o, category: pickedCategory } = resolveStory({ ...parsed.data, pictures: modernPictures(parsed.data.pictures), topic: prefs.topic || parsed.data.topic });
       ({ error } = await db.rpc("create_story_job", {
         p_user: u.owner_id,
         p_prompt: o.topic,
-        p_category: o.categories.length === 1 ? o.categories[0] : null,
+        p_category: pickedCategory,
         p_duration: o.durationSec,
         p_cost: storyCost(o, priceOf(prices, "Character story")),
         p_story: o,

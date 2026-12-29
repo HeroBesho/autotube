@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
-import { storyCost, storyOptionsSchema, validDuration, modernPictures } from "@/lib/story";
-import { ROBLOX_ONLY_ITEMS } from "@/lib/animation";
+import { storyCost, storyOptionsSchema, validDuration, modernPictures, resolveStory } from "@/lib/story";
 import { wakeWorker } from "@/lib/wake-worker";
 import { getPlatform } from "@/lib/platform";
 import { priceOf } from "@/lib/platform-registry";
@@ -21,7 +20,9 @@ export async function POST(req: Request) {
   if (!parsed.success || !validDuration(parsed.data.format, parsed.data.durationSec)) {
     return NextResponse.json({ error: "Check the form and try again." }, { status: 400 });
   }
-  const o = { ...parsed.data, pictures: modernPictures(parsed.data.pictures) };
+  // What the person chose is kept for autopilot; this video gets the look its category needs (ASMR = real video, "In this town" = Roblox animation).
+  const chosen = { ...parsed.data, pictures: modernPictures(parsed.data.pictures) };
+  const { o, category: pickedCategory, footage: pickedFootage } = resolveStory(chosen);
   const db = createAdminClient();
   // Long videos were removed from the site. Videos already made keep working; new ones are Shorts.
   if (o.format !== "short") return NextResponse.json({ error: "Long videos are not available any more. Pick the Short format." }, { status: 400 });
@@ -30,19 +31,14 @@ export async function POST(req: Request) {
     if (auth.profile.lockedCategories.includes("Character story")) return NextResponse.json({ error: "Subscribe to unlock this category.", locked: true }, { status: 403 });
   }
 
-  // The trending "In this town..." videos are Roblox animation only.
-  const townPicked = o.categories.filter((c) => ROBLOX_ONLY_ITEMS.includes(c));
-  if (townPicked.length && o.animation !== "roblox") {
-    return NextResponse.json({ error: `"${townPicked[0]}" is only available with Roblox animation. Pick Roblox animation at the bottom of the form, or untick it.` }, { status: 400 });
-  }
   const animated = o.animation === "ai" || o.animation === "roblox"; // drawn entirely by code: no character upload needed
 
   const { count: modelCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).eq("name", "__model");
   const { count: allCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id);
   const { count: partCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).in("name", ["__part_head", "__part_body"]);
   const { count: hiddenCount } = await db.from("emotes").select("id", { count: "exact", head: true }).eq("user_id", auth.profile.id).eq("channel_id", auth.channel.id).like("name", "\\_\\_%");
-  if (animated) {
-    // AI animation and Roblox animation need no character or emotes
+  if (animated || !o.useCharacter || pickedFootage) {
+    // the character is optional: without it, or for real video clips, nothing has to be uploaded
   } else if (o.pictures === "animated" || o.pictures === "drawn") {
     if (!modelCount && (partCount ?? 0) < 2) return NextResponse.json({ error: "Upload your full-body model, or at least a head and a chest, on the Character tab first." }, { status: 400 });
   } else if (!allCount || allCount - (hiddenCount ?? 0) <= 0) {
@@ -56,7 +52,7 @@ export async function POST(req: Request) {
   const { data, error } = await db.rpc("create_story_job", {
     p_user: auth.profile.id,
     p_prompt: o.topic,
-    p_category: o.categories.length === 1 ? o.categories[0] : null,
+    p_category: pickedCategory,
     p_duration: o.durationSec,
     p_cost: cost,
     p_story: o,
@@ -69,7 +65,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Could not start the video. Try again." }, { status: 500 });
   }
   // Remember these settings so autopilot can make more videos the same way.
-  await db.from("channels").update({ preferences: { ...auth.channel.preferences, lastStory: { ...o, reviewFirst: false } } }).eq("id", auth.channel.id);
+  await db.from("channels").update({ preferences: { ...auth.channel.preferences, lastStory: { ...chosen, reviewFirst: false } } }).eq("id", auth.channel.id);
   await wakeWorker();
   return NextResponse.json({ id: data, cost });
 }

@@ -36,11 +36,6 @@ function stripSecrets(card: CopyableCard, src: Plain, existing: Plain | null): {
     const cfg: Plain = { clientId: src.clientId, ...(same ? { clientSecret: existing!.clientSecret } : {}) };
     return { cfg, incomplete: !cfg.clientSecret };
   }
-  if (card === "kaggle") {
-    const keep = typeof existing?.token === "string" ? existing.token : undefined;
-    const cfg: Plain = { username: src.username, ...(keep ? { token: keep } : {}) };
-    return { cfg, incomplete: !keep };
-  }
   const s = src as unknown as SlotConfig;
   const ex = existing as unknown as SlotConfig | null;
   const keyFor = (kind: string, own: SlotConfig | null | undefined) => (own && own.kind === kind && own.key ? own.key : undefined);
@@ -60,7 +55,6 @@ function stripSecrets(card: CopyableCard, src: Plain, existing: Plain | null): {
 
 function describe(card: CopyableCard, cfg: Plain): { last4: string | null; label: string } {
   if (card === "ytapp") return { last4: null, label: String(cfg.clientId ?? "").slice(0, 14) };
-  if (card === "kaggle") return { last4: typeof cfg.token === "string" ? cfg.token.slice(-4) : null, label: typeof cfg.username === "string" && cfg.username ? cfg.username : "API token" };
   const c = cfg as unknown as SlotConfig;
   return { last4: c.key ? c.key.slice(-4) : null, label: c.backup ? `${c.kind}+${c.backup.kind}` : c.kind };
 }

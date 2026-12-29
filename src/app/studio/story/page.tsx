@@ -1,9 +1,10 @@
+import { FAMILIES, familiesOf } from "@/lib/families";
 import { redirect } from "next/navigation";
 import { getActiveChannel, getCurrentProfile, gateTab } from "@/lib/auth";
 import InlineAd from "@/components/InlineAd";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
-import { cleanCustomCategories } from "@/lib/story";
+import { SHORT_GROUPS, cleanCustomCategories } from "@/lib/story";
 import StoryForm from "@/components/StoryForm";
 import { Lockable } from "@/components/LockPrompt";
 import { getPlatform } from "@/lib/platform";
@@ -31,7 +32,11 @@ export default async function StoryPage() {
   }));
   const backgrounds = ((bgRows.data ?? []) as { id: string; name: string; path: string }[]).map((b) => ({ id: b.id, name: b.name, url: db.storage.from("characters").getPublicUrl(b.path).data.publicUrl }));
   const prefs = profile.preferences as Record<string, unknown>;
-  const saved = (prefs.storyDefaults ?? (channel.preferences as Record<string, unknown>).lastStory ?? undefined) as Record<string, unknown> | undefined;
+  const savedRaw = (prefs.storyDefaults ?? (channel.preferences as Record<string, unknown>).lastStory ?? undefined) as Record<string, unknown> | undefined;
+  // a channel with nothing saved yet starts with the kinds of video it was made for ticked
+  const fam = familiesOf(channel.preferences);
+  const famItems = FAMILIES.filter((f) => fam.includes(f.id)).flatMap((f) => SHORT_GROUPS.filter((g) => (f.categories as readonly string[]).includes(g.name)).flatMap((g) => g.items));
+  const saved = savedRaw ?? (famItems.length ? { categories: famItems } : undefined);
   const tracks = (mu.data ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
 
   return (

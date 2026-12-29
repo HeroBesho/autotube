@@ -18,7 +18,7 @@ export default function StudioNav({ isAdmin, hidden = [], siteHidden = [] }: { i
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => setPending(null), [pathname]);
   const tabs: Tab[] = visibleTabs(isAdmin, siteHidden);
-  // Tabs the plan does not include stay visible with a chain; pressing one explains how to unlock it.
+  // Tabs the plan does not include stay visible with a padlock; pressing one explains how to unlock it.
   const lockedTab = (t: Tab) => hidden.includes(t.href.split("/")[2] ?? "") && t.href !== "/studio/plan";
 
   const here = pending ?? pathname;

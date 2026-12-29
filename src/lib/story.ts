@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { costFor } from "./credits";
-import { ANIMATIONS, STORY_ENTERTAINMENT_ITEMS } from "./animation";
+import { ANIMATIONS, STORY_ENTERTAINMENT_ITEMS, STORY_TOWN_ITEMS, TOWN_LABEL } from "./animation";
 import { EATING_TYPES, FACT_TYPES, SLIME_TYPES, STORY_GENRES } from "./categories";
 
 export const SHORT_LENGTHS = [20, 30, 40] as const;
@@ -24,6 +24,7 @@ const STUDIO_GROUPS: CategoryGroup[] = [
   { name: "Slime ASMR", ytCategory: "24", items: [...SLIME_TYPES] },
   { name: "Eating ASMR", ytCategory: "24", items: [...EATING_TYPES] },
   { name: "Entertainment", ytCategory: "24", items: STORY_ENTERTAINMENT_ITEMS },
+  { name: "In this town", ytCategory: "24", items: STORY_TOWN_ITEMS },
 ];
 
 export const SHORT_GROUPS: CategoryGroup[] = [...CORE_SHORT_GROUPS, ...STUDIO_GROUPS];
@@ -71,12 +72,71 @@ export const storyOptionsSchema = z.object({
   reviewFirst: z.boolean().default(false), // stop after the script is written so the person can read and edit it
   // How the whole video is animated: "character" is the person's own character; "ai" and "roblox" are drawn entirely by code.
   animation: z.enum(ANIMATIONS).default("character"),
+  // The five looks of the Story tab (see LOOKS). When it is missing, it is worked out from `pictures` and `animation`.
+  look: z.enum(["real", "ai", "mix", "roblox", "aianim"]).optional(),
+  // Put the person's own character in the video. Optional in every look.
+  useCharacter: z.boolean().default(true),
 });
 export type StoryOptions = z.infer<typeof storyOptionsSchema>;
 
-// Pixel art + shapes, Stock photos and the animated pixel cartoon were removed from the Story tab. Settings saved with them (and autopilot
-// repeating an old video) now use the AI movement and animation style instead, so nothing breaks.
-export const modernPictures = (p: StoryOptions["pictures"]): StoryOptions["pictures"] => (p === "code" || p === "stock" || p === "animated" ? "drawn" : p);
+// Pixel art + shapes and the animated pixel cartoon were removed from the Story tab. Settings saved with them (and autopilot
+// repeating an old video) now use AI pictures instead, so nothing breaks. Real photos ("stock") are one of the five looks again.
+export const modernPictures = (p: StoryOptions["pictures"]): StoryOptions["pictures"] => (p === "code" || p === "animated" || p === "drawn" ? "ai" : p);
+
+// ---- the five looks -------------------------------------------------------------------------------------------------------------------
+export type Look = "real" | "ai" | "mix" | "roblox" | "aianim";
+export const LOOKS: { id: Look; label: string; about: string }[] = [
+  { id: "real", label: "Real photos or videos", about: "Real, free-to-reuse photos, or real video clips for the categories made of video (ASMR, Stories)." },
+  { id: "ai", label: "AI photos", about: "Pictures made by the AI for every scene." },
+  { id: "mix", label: "Mix of AI and real", about: "Some scenes use AI pictures, some use real photos." },
+  { id: "roblox", label: "Roblox animation", about: "A blocky 3D cartoon world drawn by code." },
+  { id: "aianim", label: "AI animation", about: "A flat, colourful cartoon world drawn by code." },
+];
+
+// Categories that always use one look, whatever the person picked.
+export const ASMR_GROUPS = ["Slime ASMR", "Eating ASMR"];
+export const forcedLookOf = (group: string): Look | null => (ASMR_GROUPS.includes(group) ? "real" : group === "In this town" ? "roblox" : null);
+/** Groups that are made of real video clips when the look is "real". */
+export const FOOTAGE_GROUPS = ["Slime ASMR", "Eating ASMR", "Stories"];
+/** Entertainment (funny stories) only exists as an animation. */
+const ANIMATED_LOOKS: Look[] = ["roblox", "aianim"];
+
+export function lookOf(o: Pick<StoryOptions, "look" | "pictures" | "animation">): Look {
+  if (o.look) return o.look;
+  if (o.animation === "roblox") return "roblox";
+  if (o.animation === "ai") return "aianim";
+  return o.pictures === "stock" ? "real" : o.pictures === "mix" ? "mix" : "ai";
+}
+
+/**
+ * Works out how one queued video is made. When ticked categories need a fixed look (ASMR is always real video, "In this town" is always Roblox
+ * animation) or the look is "real" and Stories is ticked, one ticked category is picked for this video and its rule applies to it.
+ * Used when a video is queued, and again for every autopilot video.
+ */
+export function resolveStory(input: StoryOptions, rand: () => number = Math.random): { o: StoryOptions; category: string | null; footage: boolean } {
+  const ticked = input.categories;
+  const base = lookOf(input);
+  const touched = SHORT_GROUPS.filter((g) => g.items.some((i) => ticked.includes(i)));
+  const needsPick = touched.some((g) => forcedLookOf(g.name) || (base === "real" && FOOTAGE_GROUPS.includes(g.name)) || (g.name === "Entertainment" && !ANIMATED_LOOKS.includes(base)));
+  let categories = ticked;
+  let look: Look = base;
+  let category: string | null = ticked.length === 1 ? ticked[0] : null;
+  let footage = false;
+  if (needsPick && touched.length) {
+    const g = touched[Math.floor(rand() * touched.length)];
+    categories = g.items.filter((i) => ticked.includes(i));
+    const forced = forcedLookOf(g.name);
+    if (forced) look = forced;
+    else if (g.name === "Entertainment" && !ANIMATED_LOOKS.includes(look)) look = "aianim";
+    if (look === "real" && FOOTAGE_GROUPS.includes(g.name)) {
+      footage = true;
+      category = g.name;
+    } else category = categories.length === 1 ? categories[0] : g.name === "In this town" ? TOWN_LABEL : null;
+  }
+  const pictures: StoryOptions["pictures"] = look === "real" ? "stock" : look === "mix" ? "mix" : "ai";
+  const animation: StoryOptions["animation"] = look === "roblox" ? "roblox" : look === "aianim" ? "ai" : "character";
+  return { o: { ...input, categories, look, pictures, animation }, category, footage };
+}
 
 // Credits: shorts cost the same as other videos. Long videos cost 5 credits per started minute.
 export function storyCost(o: { format: "short" | "long"; durationSec: number }, per15s = 5): number {

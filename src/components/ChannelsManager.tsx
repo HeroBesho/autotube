@@ -2,14 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { FAMILIES, type FamilyId } from "@/lib/families";
 
-type Row = { id: string; name: string; niche: string | null; videos: number; published: number; failed: number; working: number; views: number; likes: number; avg: number; best: { title: string; views: number } | null; last: string | null; autopilot: boolean; nextRun: string | null };
+type Row = { id: string; name: string; niche: string | null; videos: number; published: number; families: FamilyId[]; views: number; likes: number; avg: number; best: { title: string; views: number } | null; last: string | null; autopilot: boolean; nextRun: string | null };
 const ago = (iso: string | null) => { if (!iso) return "never"; const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000); return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
 
 export default function ChannelsManager({ rows: allRows, activeId, max }: { rows: Row[]; activeId: string; max: number }) {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [niche, setNiche] = useState("");
+  const [picked, setPicked] = useState<FamilyId[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   // Open, rename, about and delete show their result at once; the server catches up and the change is undone if it refuses.
@@ -46,7 +47,7 @@ export default function ChannelsManager({ rows: allRows, activeId, max }: { rows
         {rows.map((c) => (
           <div key={c.id} className={`rounded-2xl border p-5 ${c.id === active ? "border-tally" : "border-ink-line"}`}>
             <div className="font-display text-lg font-extrabold">{c.name}</div>
-            <div className="text-sm text-mist">{c.niche || "No niche set"}</div>
+            <div className="text-sm text-mist">{c.families.length ? c.families.map((f) => FAMILIES.find((x) => x.id === f)?.label).filter(Boolean).join(" · ") : c.niche || "No kind of videos chosen"}</div>
             <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
               {[["Published", c.published], ["Views", c.views], ["Likes", c.likes]].map(([k, v]) => (
                 <div key={k as string} className="rounded-lg border border-ink-line px-2 py-2">
@@ -58,7 +59,6 @@ export default function ChannelsManager({ rows: allRows, activeId, max }: { rows
             <ul className="mt-3 space-y-1 text-sm text-mist">
               <li>Average {c.avg} views per video · last upload {ago(c.last)}</li>
               {c.best && <li>Best video: {c.best.title} ({c.best.views} views)</li>}
-              {(c.working > 0 || c.failed > 0) && <li>{c.working} being made · {c.failed} failed</li>}
               <li>Autopilot {c.autopilot ? `on${c.nextRun ? `, next video ${new Date(c.nextRun).toLocaleString()}` : ""}` : "off (turn it on in Studio while this channel is open)"}</li>
             </ul>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -119,20 +119,40 @@ export default function ChannelsManager({ rows: allRows, activeId, max }: { rows
       </div>
       {rows.length < max ? (
         <form
-          className="flex flex-wrap items-end gap-3"
+          className="space-y-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await call("/api/channels", "POST", { name, niche })) {
+            if (await call("/api/channels", "POST", { name, families: picked })) {
               setName("");
-              setNiche("");
+              setPicked([]);
             }
           }}
         >
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Channel name" maxLength={40} required className="rounded-lg border border-ink-line bg-ink px-3 py-2" />
-          <input value={niche} onChange={(e) => setNiche(e.target.value)} placeholder="Niche (optional)" maxLength={60} className="rounded-lg border border-ink-line bg-ink px-3 py-2" />
-          <button disabled={busy} className="rounded-lg bg-tally px-4 py-2 font-semibold text-ink">
-            {busy ? "Adding..." : "Add channel"}
-          </button>
+          <div className="flex flex-wrap items-end gap-3">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Channel name" maxLength={40} required className="rounded-lg border border-ink-line bg-ink px-3 py-2" />
+            <button disabled={busy} className="rounded-lg bg-tally px-4 py-2 font-semibold text-ink">
+              {busy ? "Adding..." : "Add channel"}
+            </button>
+          </div>
+          <fieldset>
+            <legend className="text-sm text-mist">What will this channel make? (the niche is the one already set on your account)</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {FAMILIES.map((f) => {
+                const on = picked.includes(f.id);
+                return (
+                  <label key={f.id} className={`cursor-pointer rounded-lg border px-3 py-2 text-sm transition ${on ? "border-tally bg-tally/10 text-tally" : "border-ink-line"}`}>
+                    <input
+                      type="checkbox"
+                      className="sr-only"
+                      checked={on}
+                      onChange={() => setPicked((p) => (p.includes(f.id) ? p.filter((x) => x !== f.id) : [...p, f.id]))}
+                    />
+                    {f.label}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
         </form>
       ) : (
         <p className="text-sm text-mist">Your plan allows {max} channel{max === 1 ? "" : "s"}. Upgrade your plan for more.</p>

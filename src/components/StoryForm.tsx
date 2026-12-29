@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { playSound } from "@/lib/sound";
-import { ANIMATION_ABOUT, ANIMATION_LABEL, ROBLOX_ONLY_ITEMS, type AnimationKind } from "@/lib/animation";
-import { BUILTIN_MUSIC, LONG_GROUPS, LONG_LENGTHS, SHORT_GROUPS, SHORT_LENGTHS, storyCost } from "@/lib/story";
+import type { AnimationKind } from "@/lib/animation";
+import { BUILTIN_MUSIC, LONG_GROUPS, LONG_LENGTHS, LOOKS, SHORT_GROUPS, SHORT_LENGTHS, forcedLookOf, lookOf, storyCost, type Look } from "@/lib/story";
 
 type Emote = { id: string; name: string; url: string; description?: string };
 type Track = { id: string; name: string };
@@ -21,11 +21,6 @@ const BG_STYLES: { id: BgStyle; label: string }[] = [
 ];
 
 const SWATCHES = ["#ffffff", "#f4f1ea", "#fff3b0", "#ffe3b0", "#2a0f0f", "#0b0b0b", "#ffd6e0", "#d4f5dd"];
-const lum = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-};
-
 const pill =
   "block rounded-lg border border-ink-line px-3 py-2 text-center text-sm transition peer-checked:border-tally peer-checked:bg-tally/10 peer-checked:text-tally peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally";
 
@@ -41,7 +36,7 @@ function Radio<T extends string | number>({ name, value, cur, set, children }: {
 type Saved = Partial<{
   format: "short" | "long"; durationSec: number; categories: string[]; bg: string; music: string; musicVolume: "low" | "medium" | "high"; sfx: boolean;
   captions: "highlight" | "plain" | "none"; transition: "cut" | "fade"; zoom: boolean; moveCharacter: boolean;
-  pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn"; bgStyle: string; bgImage: string | null; viral: boolean; animation: AnimationKind;
+  pictures: "ai" | "stock" | "mix" | "code" | "animated" | "drawn"; bgStyle: string; bgImage: string | null; viral: boolean; animation: AnimationKind; look: Look; useCharacter: boolean;
 }>;
 
 export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel, saved, custom, price }: { price?: number; custom?: { name: string; items: string[] }[]; emotes: Emote[]; tracks: Track[]; backgrounds: Background[]; ready: boolean; hasModel: boolean; saved?: Saved }) {
@@ -59,17 +54,18 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
   const [transition, setTransition] = useState<"cut" | "fade">(sv.transition ?? "cut");
   const [zoom, setZoom] = useState(sv.zoom !== false);
   const [moveCharacter, setMove] = useState(sv.moveCharacter !== false);
-  const [pictures, setPictures] = useState<"ai" | "stock" | "mix" | "code" | "animated" | "drawn">(sv.pictures === "code" || sv.pictures === "stock" || sv.pictures === "animated" || (sv.pictures as string) === "wan" ? "drawn" : sv.pictures ?? "ai"); // the removed styles open as the new AI animation
+  const [look, setLook] = useState<Look>(lookOf({ look: sv.look, pictures: sv.pictures === "code" || sv.pictures === "animated" || sv.pictures === "drawn" || (sv.pictures as string) === "wan" ? "ai" : sv.pictures ?? "ai", animation: sv.animation ?? "character" }));
+  const [useCharacter, setUseCharacter] = useState<boolean>(sv.useCharacter ?? (emotes.length > 0 || hasModel));
   const [bgStyle, setBgStyle] = useState<BgStyle>((sv.bgStyle as BgStyle) ?? "shapes");
   const [bgImage, setBgImage] = useState<string>(sv.bgImage && backgrounds.some((b) => b.id === sv.bgImage) ? sv.bgImage : "");
   const [viral, setViral] = useState(sv.viral !== false);
   const [reviewFirst, setReviewFirst] = useState(false);
-  const [animation, setAnimation] = useState<AnimationKind>(sv.animation === "ai" || sv.animation === "roblox" ? sv.animation : "character");
+  // how the older settings are still named on the server
+  const pictures: "ai" | "stock" | "mix" = look === "real" ? "stock" : look === "mix" ? "mix" : "ai";
+  const animation: AnimationKind = look === "roblox" ? "roblox" : look === "aianim" ? "ai" : "character";
   const [ideas, setIdeas] = useState<{ topic: string; angle: string; category: string }[]>([]);
   const [ideaBusy, setIdeaBusy] = useState(false);
   const [ideaNote, setIdeaNote] = useState("");
-  const [side, setSide] = useState<"left" | "right">("right");
-  const [emoteId, setEmoteId] = useState(emotes[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
 
   // Remember every choice. Saved on the account, so it is the same on every device and every visit.
@@ -83,13 +79,12 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
       fetch("/api/story/defaults", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage: bgImage || null, viral, animation }),
+        body: JSON.stringify({ format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage: bgImage || null, viral, animation, look, useCharacter }),
       }).catch(() => undefined);
     }, 900);
     return () => clearTimeout(id);
-  }, [format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage, viral, animation]);
+  }, [format, durationSec, categories, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, bgStyle, bgImage, viral, animation, look, useCharacter]);
   const [result, setResult] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     try {
@@ -119,89 +114,6 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
     setCategories([]);
   }
 
-  // A picture of how a scene will look: your colour, a framed photo, your character and the caption.
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    const g = c.getContext("2d");
-    if (!g) return;
-    const vertical = format === "short";
-    const W = vertical ? 360 : 640;
-    const H = vertical ? 640 : 360;
-    c.width = W;
-    c.height = H;
-    g.fillStyle = bg;
-    g.fillRect(0, 0, W, H);
-    const dark = lum(bg) < 0.5;
-    const ink = dark ? "#fff" : "#111";
-    const bgPhoto = backgrounds.find((x) => x.id === bgImage);
-    const draw = (img?: HTMLImageElement, back?: HTMLImageElement) => {
-      g.fillStyle = bg;
-      g.fillRect(0, 0, W, H);
-      if (back) {
-        const k = Math.max(W / back.naturalWidth, H / back.naturalHeight);
-        g.drawImage(back, (W - back.naturalWidth * k) / 2, (H - back.naturalHeight * k) / 2, back.naturalWidth * k, back.naturalHeight * k);
-      } else if (bgStyle !== "plain") {
-        const lg = g.createLinearGradient(0, 0, 0, H);
-        lg.addColorStop(0, dark ? "#ffffff22" : "#ffffff99");
-        lg.addColorStop(1, dark ? "#00000066" : "#00000014");
-        g.fillStyle = lg;
-        g.fillRect(0, 0, W, H);
-        g.fillStyle = dark ? "#ffffff14" : "#00000010";
-        if (bgStyle === "dots" || bgStyle === "grid") for (let y = 10; y < H; y += 26) for (let x = 10; x < W; x += 26) g.fillRect(x, y, 3, 3);
-        else for (const [cx, cy, r] of [[W * 0.15, H * 0.2, 40], [W * 0.85, H * 0.45, 55], [W * 0.3, H * 0.7, 35], [W * 0.75, H * 0.85, 45]]) { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); }
-      }
-      const pw = vertical ? W - 24 : 360;
-      const ph = vertical ? 250 : 230;
-      const px = vertical ? 12 : side === "right" ? 24 : W - 24 - pw;
-      const py = 30;
-      g.fillStyle = "rgba(0,0,0,.18)";
-      g.fillRect(px + 4, py + 6, pw + 10, ph + 10);
-      g.fillStyle = "#fff";
-      g.fillRect(px, py, pw + 10, ph + 10);
-      const grad = g.createLinearGradient(px, py, px + pw, py + ph);
-      grad.addColorStop(0, "#ff5a36");
-      grad.addColorStop(1, "#ffc933");
-      g.fillStyle = grad;
-      g.fillRect(px + 5, py + 5, pw, ph);
-      g.fillStyle = "rgba(255,255,255,.85)";
-      g.font = "bold 14px system-ui";
-      g.textAlign = "center";
-      g.fillText("PICTURE", px + 5 + pw / 2, py + 5 + ph / 2);
-      if (img) {
-        // The character stands on the bottom edge of the video; its lower part is cut off.
-        const maxW = vertical ? 200 : 190;
-        const maxH = vertical ? 260 : 300;
-        const k = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
-        const w = img.naturalWidth * k;
-        const h = img.naturalHeight * k;
-        const x = vertical ? (side === "right" ? W - 14 - w : 14) : side === "right" ? W - 20 - w : 20;
-        g.drawImage(img, x, H - h * 0.86, w, h);
-      }
-      g.font = `bold ${vertical ? 17 : 15}px system-ui`;
-      const hi = dark ? "#ffd400" : "#e53935";
-      const words = ["Games", "load", "in", "the", "background"];
-      const total = words.map((w) => g.measureText(w + " ").width).reduce((a, b) => a + b, 0);
-      let x = W / 2 - total / 2;
-      g.textAlign = "left";
-      words.forEach((w, i) => {
-        g.fillStyle = i === 2 && captions === "highlight" ? hi : ink;
-        g.fillText(w, x, vertical ? py + ph + 44 : H - 28);
-        x += g.measureText(w + " ").width;
-      });
-    };
-    draw();
-    const load = (url: string) =>
-      new Promise<HTMLImageElement | undefined>((ok) => {
-        const i = new Image();
-        i.onload = () => ok(i);
-        i.onerror = () => ok(undefined);
-        i.src = url;
-      });
-    const e = emotes.find((x) => x.id === emoteId);
-    Promise.all([e ? load(e.url) : Promise.resolve(undefined), bgPhoto ? load(bgPhoto.url) : Promise.resolve(undefined)]).then(([img, back]) => draw(img, back));
-  }, [bg, side, emoteId, format, emotes, captions, bgStyle, bgImage, backgrounds]);
-
   function toggle(cat: string) {
     setCategories((c) => (c.includes(cat) ? c.filter((x) => x !== cat) : [...c, cat]));
   }
@@ -229,7 +141,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
       const res = await fetch("/api/story/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral, bgStyle, bgImage: bgImage || null, reviewFirst, animation }),
+        body: JSON.stringify({ format, durationSec, categories, topic, bg, music, musicVolume, sfx, captions, transition, zoom, moveCharacter, pictures, viral, bgStyle, bgImage: bgImage || null, reviewFirst, animation, look, useCharacter }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start the video.");
@@ -243,21 +155,20 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
     setBusy(false);
   }
 
-  const needCharacter = animation === "character" && emotes.length === 0 && !hasModel;
-  const robloxOnly = (c: string) => ROBLOX_ONLY_ITEMS.includes(c);
-  function pickAnimation(a: AnimationKind) {
-    setAnimation(a);
-    // the trending "In this town..." videos only exist as Roblox animation
-    if (a !== "roblox") setCategories((c) => c.filter((x) => !robloxOnly(x)));
-  }
+  // what the ticked categories force: ASMR is always real video, "In this town" is always Roblox animation
+  const touched = groups.filter((g) => g.items.some((i) => categories.includes(i)));
+  const forcedReal = touched.some((g) => forcedLookOf(g.name) === "real");
+  const forcedRoblox = touched.some((g) => forcedLookOf(g.name) === "roblox");
+  const onlyForced = touched.length > 0 && touched.every((g) => forcedLookOf(g.name));
+  const needCharacter = useCharacter && emotes.length === 0 && !hasModel && !(onlyForced && forcedReal);
 
   return (
-    <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_300px]">
+    <form onSubmit={submit} className="grid gap-6">
       <div className="panel space-y-5 p-6">
         {needCharacter && (
           <p className="rounded-lg border border-tally/40 p-3 text-sm text-paper/85">
             <span className="font-semibold text-tally">My character needs your emotes or full-body model.</span>{" "}
-            <Link href="/studio/character" className="font-semibold text-tally underline underline-offset-2">Upload them on the Character tab</Link>, or pick AI animation or Roblox animation at the bottom of this form: those need no upload.
+            <Link href="/studio/character" className="font-semibold text-tally underline underline-offset-2">Upload them on the Character tab</Link>, or turn off "Put my character in the video" below: the character is optional.
           </p>
         )}
         {!ready && <p className="rounded-lg border border-live/40 p-3 text-sm text-live">Finish the API keys tab first (script writer and YouTube), or the video will stop.</p>}
@@ -280,34 +191,44 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           <legend className="mb-1.5 flex items-center justify-between text-sm font-medium">
             <span>Categories (the AI uses one of the ticked ones)</span>
             <span className="space-x-3 text-xs font-normal">
-              <button type="button" onClick={() => setCategories(list.filter((c) => animation === "roblox" || !robloxOnly(c)))} className="underline underline-offset-2">All</button>
+              <button type="button" onClick={() => setCategories(list)} className="underline underline-offset-2">All</button>
               <button type="button" onClick={() => setCategories([])} className="underline underline-offset-2">None</button>
             </span>
           </legend>
           <div className="space-y-3">
-            {groups.map((gr) => (
-              <div key={gr.name}>
-                <button
-                  type="button"
-                  onClick={() => setCategories((c) => { const ok = gr.items.filter((i) => animation === "roblox" || !robloxOnly(i)); return ok.every((i) => c.includes(i)) ? c.filter((x) => !ok.includes(x)) : Array.from(new Set([...c, ...ok])); })}
-                  className="mb-1 text-xs font-semibold uppercase tracking-wide text-mist underline-offset-2 hover:underline"
-                >
-                  {gr.name}
-                </button>
-                <div className="flex flex-wrap gap-2">
-                  {gr.items.map((c) => (
-                    <label key={c} className={robloxOnly(c) && animation !== "roblox" ? "cursor-not-allowed opacity-45" : "cursor-pointer"} title={robloxOnly(c) && animation !== "roblox" ? "Roblox animation only: pick Roblox animation at the bottom of the form" : undefined}>
-                      <input type="checkbox" className="peer sr-only" checked={categories.includes(c)} disabled={robloxOnly(c) && animation !== "roblox"} onChange={() => toggle(c)} />
-                      <span className="block rounded-full border border-ink-line px-3 py-1 text-xs transition peer-checked:border-tally peer-checked:bg-tally/10 peer-checked:text-tally peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally">
-                        {c}
-                      </span>
-                    </label>
-                  ))}
+            {groups.map((gr) => {
+              const n = gr.items.filter((i) => categories.includes(i)).length;
+              const all = n === gr.items.length;
+              const forced = forcedLookOf(gr.name);
+              return (
+                <div key={gr.name}>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+                    <input
+                      type="checkbox"
+                      ref={(el) => {
+                        if (el) el.indeterminate = n > 0 && !all;
+                      }}
+                      checked={all}
+                      onChange={() => setCategories((c) => (all ? c.filter((x) => !gr.items.includes(x)) : Array.from(new Set([...c, ...gr.items]))))}
+                    />
+                    {gr.name}
+                    {forced && <span className="text-xs font-normal text-tally">{forced === "real" ? "always real video clips" : "always Roblox animation"}</span>}
+                  </label>
+                  {n > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2 pl-6">
+                      {gr.items.map((c) => (
+                        <label key={c} className="cursor-pointer">
+                          <input type="checkbox" className="peer sr-only" checked={categories.includes(c)} onChange={() => toggle(c)} />
+                          <span className="block rounded-full border border-ink-line px-3 py-1 text-xs transition peer-checked:border-tally peer-checked:bg-tally/10 peer-checked:text-tally peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally">{c}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
-          <p className="mt-1 text-xs text-mist">{categories.length ? `${categories.length} ticked.` : "Nothing ticked: the AI chooses from all of them."}</p>
+          <p className="mt-1 text-xs text-mist">{categories.length ? `${categories.length} ticked. Tick a category to tick everything inside it, then untick what you do not want.` : "Nothing ticked: the AI chooses from all of them."}</p>
         </fieldset>
 
         <div>
@@ -316,7 +237,7 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           <label className="mt-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={viral} onChange={(e) => setViral(e.target.checked)} /> When empty, let the AI pick a viral topic that is trending now
             </label>
-            <label className={`mt-2 items-center gap-2 text-sm ${animation === "character" ? "flex" : "hidden"}`}>
+            <label className={`mt-2 items-center gap-2 text-sm ${look === "real" || look === "ai" || look === "mix" ? "flex" : "hidden"}`}>
               <input type="checkbox" checked={reviewFirst} onChange={(e) => setReviewFirst(e.target.checked)} /> Let me read and edit the script before the video is made
           </label>
           <button type="button" onClick={findIdeas} disabled={ideaBusy} className="btn-ghost mt-2">
@@ -337,7 +258,37 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           )}
         </div>
 
-        {animation === "character" && (
+        <fieldset className="rounded-xl border border-ink-line p-4">
+          <legend className="px-1 text-sm font-semibold">How should your video look?</legend>
+          <div className="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {LOOKS.map((l) => (
+              <label key={l.id} className="cursor-pointer">
+                <input type="radio" name="look" className="peer sr-only" checked={look === l.id} onChange={() => setLook(l.id)} />
+                <span className="block h-full rounded-xl border border-ink-line p-3 text-sm transition peer-checked:border-tally peer-checked:bg-tally/10 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally">
+                  <span className="block font-semibold">{l.label}</span>
+                  <span className="mt-1 block text-xs text-mist">{l.about}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={useCharacter} onChange={(e) => setUseCharacter(e.target.checked)} /> Put my character in the video (optional)
+          </label>
+          <p className="mt-1 text-xs text-mist">
+            {look === "roblox" || look === "aianim"
+              ? "In the animations your character's head is placed on the main character, so the video keeps the same cartoon style."
+              : "With your character, it sits next to the pictures and reacts to each line. Without it, the pictures fill the video."}
+          </p>
+          {(forcedReal || forcedRoblox) && (
+            <p className="mt-2 text-xs text-tally">
+              {forcedReal && "ASMR videos always use real video clips. "}
+              {forcedRoblox && 'The "In this town..." videos always use Roblox animation. '}
+              {touched.length > 1 && "When you tick several categories, each video uses one of them and the look that category needs."}
+            </p>
+          )}
+        </fieldset>
+
+        {(look === "real" || look === "ai" || look === "mix") && (
           <>
         <div>
           <label htmlFor="bg" className="mb-1.5 block text-sm font-medium">Background colour</label>
@@ -372,22 +323,6 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
             </div>
           </div>
         </div>
-
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium">Pictures</legend>
-          <div className="flex flex-wrap gap-2">
-            <Radio name="pic" value="ai" cur={pictures} set={setPictures}>AI-made pictures</Radio>
-            <Radio name="pic" value="mix" cur={pictures} set={setPictures}>AI + stock photos</Radio>
-            <Radio name="pic" value="drawn" cur={pictures} set={setPictures}>Painted scenes that move (+ sticker cutouts, your character)</Radio>
-          </div>
-          <p className="mt-1 text-xs text-mist">
-            {pictures === "drawn"
-              ? hasModel
-                ? "Every scene is a picture painted by your free Drawing AI (or a free picture service) that moves: smooth camera moves, scene transitions and motion graphics drawn by code (arrows, circles, animated text, moving objects). The main subject of each scene is cut out by the free cutting AI (rembg) as a clean sticker with fine edges and placed into the scene, and your character acts on top. About one scene in three is a real photo. Free."
-                : "Upload your full-body model, or a head and a chest, on the Character tab first."
-              : "Facts, numbers and lists are drawn as clean graphics by the site itself."}
-          </p>
-        </fieldset>
 
           </>
         )}
@@ -440,27 +375,6 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           <label className="flex items-center gap-2"><input type="checkbox" checked={moveCharacter} onChange={(e) => setMove(e.target.checked)} /> Character moves between sides</label>
         </div>
 
-        <fieldset className="rounded-xl border border-ink-line p-4">
-          <legend className="px-1 text-sm font-semibold">How should your video be animated?</legend>
-          <div className="mt-1 grid gap-2 sm:grid-cols-3">
-            {(["character", "ai", "roblox"] as AnimationKind[]).map((a) => (
-              <label key={a} className="cursor-pointer">
-                <input type="radio" name="anim" className="peer sr-only" checked={animation === a} onChange={() => pickAnimation(a)} />
-                <span className="block h-full rounded-xl border border-ink-line p-3 text-sm transition peer-checked:border-tally peer-checked:bg-tally/10 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-tally">
-                  <span className="block font-semibold">{ANIMATION_LABEL[a]}</span>
-                  <span className="mt-1 block text-xs text-mist">{ANIMATION_ABOUT[a]}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          {animation !== "character" && (
-            <p className="mt-2 text-xs text-mist">
-              {ANIMATION_LABEL[animation]} is made entirely by code, so the character, background and picture options above do not apply. Music, sound effects and captions still do.
-              {animation === "roblox" ? " The trending \"In this town...\" videos (Entertainment) are made in this look only." : ' Pick "Roblox animation" to unlock the trending "In this town..." types.'}
-            </p>
-          )}
-        </fieldset>
-
         <div className="flex flex-wrap items-center gap-4">
           <button type="submit" disabled={busy || needCharacter} className="btn-tally">{busy ? "Starting..." : `Make video (${cost} credits)`}</button>
           {result && (
@@ -471,21 +385,6 @@ export default function StoryForm({ emotes, tracks, backgrounds, ready, hasModel
           )}
         </div>
       </div>
-
-      <aside className={`panel h-fit space-y-3 p-4 ${animation === "character" ? "" : "hidden"}`}>
-        <p className="text-sm font-semibold">Look preview</p>
-        <canvas ref={canvas} className="w-full rounded-lg border border-ink-line" />
-        <div className="flex gap-2">
-          <Radio name="side" value="left" cur={side} set={setSide}>Left</Radio>
-          <Radio name="side" value="right" cur={side} set={setSide}>Right</Radio>
-        </div>
-        <select aria-label="Emote" value={emoteId} onChange={(e) => setEmoteId(e.target.value)} className="field">
-          {emotes.map((e) => (
-            <option key={e.id} value={e.id}>{e.name}</option>
-          ))}
-        </select>
-        <p className="text-xs text-mist">This shows the layout, colour and caption style. The real photos and emotes are chosen per scene.</p>
-      </aside>
     </form>
   );
 }

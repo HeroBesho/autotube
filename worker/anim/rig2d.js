@@ -68,7 +68,7 @@
     const lids = h("g", { opacity: 0 }, head); [-26, 26].forEach((x) => h("path", { d: `M${x - 12} -324 Q${x} -314 ${x + 12} -324`, stroke: "#222", "stroke-width": 5, fill: "none", "stroke-linecap": "round" }, lids));
     const mouth = h("path", { d: "", fill: "#7a1f2b", stroke: "#3a0f16", "stroke-width": 4, "stroke-linejoin": "round" }, head);
     const hc = a.hairColor || "#4a2a12";
-    const style = a.hair || "short";
+    const style = a.hero ? "bald" : a.hair || "short"; // the person's own character shows its own face and hair
     if (style === "cap") { h("path", { d: "M-70 -330 Q-66 -396 0 -396 Q66 -396 70 -330 Z", fill: hc }, head); rect(head, -6, -338, 96, 18, hc, { rx: 9 }); }
     else if (style === "beanie") { h("path", { d: "M-70 -334 Q-66 -400 0 -400 Q66 -400 70 -334 Z", fill: hc }, head); rect(head, -72, -346, 144, 22, "#fff", { rx: 10, opacity: 0.9 }); circ(head, 0, -404, 14, "#fff"); }
     else if (style === "bald") { /* nothing */ }
@@ -76,6 +76,11 @@
     if (a.glasses) { circ(head, -26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); circ(head, 26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); rect(head, -8, -330, 16, 4, "#222"); }
     const armFront = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, "stroke-linecap": "round", fill: "none" }, body), handFront = circ(body, 0, 0, 17, a.skin);
     const bubble = h("text", { x: 0, y: -420, "text-anchor": "middle", "font-size": 90, "font-weight": 800, fill: "#fff", stroke: "#222", "stroke-width": 8, "paint-order": "stroke", opacity: 0 }, g);
+    if (a.hero && M && M.face) {
+      // your character's head is drawn over the cartoon face
+      [eyes, lids, mouth, cheeks].forEach((n) => n.setAttribute("display", "none"));
+      h("image", { href: M.face, x: -84, y: -396, width: 168, height: 168, preserveAspectRatio: "xMidYMid meet" }, head);
+    }
     return { g, flip, body, legs, armBack, handBack, armFront, handFront, head, eyes, eyeParts, lids, mouth, cheeks, shovel, bubble, a };
   }
   function mouthPath(m, smile) { const w = 26; if (m < 0.08) return smile >= 0 ? `M${-w} -276 Q0 ${-276 + 22 * smile} ${w} -276` : `M${-w} -270 Q0 ${-270 - 18 * -smile} ${w} -270`; const hh = 6 + m * 30; return `M${-w} -280 Q0 ${-280 + hh * 1.3} ${w} -280 Q0 ${-280 + hh * 0.2} ${-w} -280Z`; }

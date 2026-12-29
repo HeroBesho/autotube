@@ -56,7 +56,8 @@
     const eye = (x) => { const e = document.createElement("div"); e.style.cssText = `position:absolute;left:${18 + x - 2.5}px;top:11px;width:5px;height:9px;background:#1a1a1a;border-radius:2px`; head.faces.front.appendChild(e); return e; };
     const e1 = eye(-8), e2 = eye(8); const mouth = document.createElement("div"); head.faces.front.appendChild(mouth);
     [-10, 10].forEach((x) => { const c = document.createElement("div"); c.style.cssText = `position:absolute;left:${18 + x - 4}px;top:20px;width:8px;height:5px;background:rgba(255,120,140,.45);border-radius:3px`; head.faces.front.appendChild(c); });
-    const hc = a.hairColor || "#4a2a12", style = a.hair || "short";
+    const hc = a.hairColor || "#4a2a12", style = a.hero ? "bald" : a.hair || "short";
+    if (a.hero && M && M.face) { head.faces.front.innerHTML = ""; for (const k of ["front", "left", "right"]) head.faces[k].style.background = `url(${M.face}) center/cover no-repeat`; } // the side faces too, so the head is never a blank block when turned away
     if (style === "cap") { const c = B(neck, 40, 11, 40, hc); T(c, 0, -40, 0); const br = B(neck, 40, 3, 16, hc); T(br, 0, -35, 26); }
     else if (style === "beanie") { const c = B(neck, 40, 14, 40, hc); T(c, 0, -42, 0); const pom = B(neck, 9, 9, 9, "#fff"); T(pom, 0, -53, 0); const rim = B(neck, 41, 5, 41, "#fff"); T(rim, 0, -34, 0); }
     else if (style !== "bald") { const c = B(neck, 40, 10, 40, hc); T(c, 0, -40, 0); const bk = B(neck, 40, style === "long" ? 44 : 30, 10, hc); T(bk, 0, style === "long" ? -16 : -22, -17); if (style === "pony") { const pt = B(neck, 9, 28, 9, hc); T(pt, 15, -4, -24); const bw = B(neck, 11, 5, 11, "#ff4f9a"); T(bw, 15, -20, -24); } }

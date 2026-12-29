@@ -4,6 +4,7 @@ import { requireChannel } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeCategory } from "@/lib/categories";
 import { CATEGORIES } from "@/lib/credits";
+import { SHORT_GROUPS } from "@/lib/story";
 import { getKeyStatus, missingKeys } from "@/lib/keys";
 import { wakeWorker } from "@/lib/wake-worker";
 
@@ -15,6 +16,7 @@ const schema = z.object({
   duration: z.union([z.literal(15), z.literal(30), z.literal(60)]).optional(),
   series: z.boolean().optional(),
   mode: z.enum(["classic", "story"]).optional(),
+  storyCategories: z.array(z.string().max(80)).max(400).optional(),
 });
 
 // Turns the "runs by itself" mode on or off and stores its preferences.
@@ -41,8 +43,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Make one Character Story video first. Autopilot then repeats the same settings." }, { status: 400 });
   }
 
+  // categories ticked on the autopilot card replace the ones saved with the last Story video (only names that exist)
+  const known = new Set(SHORT_GROUPS.flatMap((g) => g.items));
+  const last = channel.preferences.lastStory as Record<string, unknown> | undefined;
+  const lastStory = s.mode === "story" && last && s.storyCategories ? { ...last, categories: s.storyCategories.filter((c) => known.has(c)) } : last;
+
   const prefs = {
     ...channel.preferences,
+    ...(lastStory ? { lastStory } : {}),
     autopilotMode: s.mode ?? "classic",
     autopilotNote: null,
     topic: s.topic ?? "",

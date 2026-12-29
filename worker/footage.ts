@@ -14,7 +14,7 @@ import { failOrPause } from "./limits";
 import { makeMusic } from "./audio";
 import { downloadClip, findFootage, hasStockKey, type Clip } from "./footage-sources";
 import { languageFor, TONES } from "../src/lib/languages";
-import { EATING_QUERIES, SLIME_QUERIES, chosenOptions, normCat } from "../src/lib/categories";
+import { EATING_QUERIES, EATING_TYPES, SLIME_QUERIES, SLIME_TYPES, STORY_GENRES, chosenOptions, normCat } from "../src/lib/categories";
 
 const run = promisify(execFile);
 
@@ -73,7 +73,9 @@ export async function processFootage(db: Db, video: Video): Promise<void> {
     // What this channel allows for the category (Select all / Deselect all on the Studio tab).
     const story = category === "Stories";
     const optionKey = story ? "storyGenres" : category === "Slime ASMR" ? "slime" : "eating";
-    const allowed = chosenOptions(chPrefs, optionKey);
+    // ticks made in the Story tab for this video win over the channel's ticks
+    const tabTicks = ((video as unknown as { story?: { categories?: string[] } | null }).story?.categories ?? []).filter((i) => (story ? STORY_GENRES : category === "Slime ASMR" ? SLIME_TYPES : EATING_TYPES).includes(i));
+    const allowed = tabTicks.length ? tabTicks : chosenOptions(chPrefs, optionKey);
     if (allowed.length === 0) {
       return void (await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: `Nothing is ticked for ${category} on this channel (Studio tab, What this channel makes). Tick at least one and try again.` }));
     }

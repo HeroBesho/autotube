@@ -3,6 +3,7 @@ import { getActiveChannel, getCurrentProfile, getMyChannels, gateTab } from "@/l
 import { createAdminClient } from "@/lib/supabase/admin";
 import { channelLimit } from "@/lib/platform";
 import ChannelsManager from "@/components/ChannelsManager";
+import { familiesOf } from "@/lib/families";
 
 export const dynamic = "force-dynamic";
 
@@ -41,8 +42,7 @@ export default async function ChannelsPage() {
       niche: c.niche,
       videos: s?.videos ?? 0,
       published: s?.published ?? 0,
-      failed: s?.failed ?? 0,
-      working: s?.working ?? 0,
+      families: familiesOf((c as { preferences?: unknown }).preferences),
       views: s?.views ?? 0,
       likes: s?.likes ?? 0,
       avg: s && s.published ? Math.round(s.views / s.published) : 0,

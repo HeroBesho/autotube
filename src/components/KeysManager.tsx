@@ -145,33 +145,6 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
   const [appMsg, setAppMsg] = useState<Msg | null>(null);
   const [appBusy, setAppBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const kg = status.kaggle;
-  const [kgKey, setKgKey] = useState("");
-  const [kgName, setKgName] = useState("");
-  const [kgMsg, setKgMsg] = useState<Msg | null>(null);
-  const [kgBusy, setKgBusy] = useState(false);
-
-  async function saveKaggle() {
-    setKgBusy(true);
-    setKgMsg(null);
-    const res = await fetch("/api/kaggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: kgKey, username: kgName, scope: scopeParam("kaggle") }) });
-    const data = await res.json().catch(() => ({}));
-    setKgBusy(false);
-    if (!res.ok) return setKgMsg({ kind: "error", text: data.error ?? "Could not save." });
-    setKgKey("");
-    setKgName("");
-    setKgMsg({ kind: "ok", text: "Saved and checked. Your next videos can use your free Kaggle GPU." });
-    router.refresh();
-  }
-
-  async function removeKaggle() {
-    setKgBusy(true);
-    await fetch(`/api/kaggle${multi && kg?.scope === "own" ? "?scope=channel" : ""}`, { method: "DELETE" });
-    setKgBusy(false);
-    setKgMsg({ kind: "ok", text: "Removed." });
-    router.refresh();
-  }
-
   async function saveApp() {
     setAppBusy(true);
     setAppMsg(null);
@@ -459,63 +432,6 @@ export default function KeysManager({ status, youtubeFlag, redirectUri, hiddenCa
         <p role="status" className={`mt-2 min-h-[1.25rem] text-sm ${messages.youtube?.kind === "error" ? "text-live" : "text-tally"}`}>
           {messages.youtube?.text}
         </p>
-      </div>
-      </Lockable>
-      )}
-      {!hiddenCards.includes("kaggle") && (
-      <Lockable locked={lockedCards.includes("kaggle")} id="kaggle" label="Kaggle free GPU">
-      <div className="panel p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-lg font-bold tracking-tight">Kaggle: free GPU for real animated clips</h2>
-            <p className="mt-0.5 max-w-[60ch] text-sm text-mist">
-              Optional. Your own free Kaggle account turns the pictures of your videos into real moving clips (about 30 free GPU hours a week). Without it your videos still get the drawn motion.
-            </p>
-          </div>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${kg ? "bg-emerald-400/15 text-emerald-300" : "bg-ink-line text-mist"}`}>
-            {kg ? (kg.incomplete ? "Copied: add the token" : `Saved, token ends in ${kg.last4 ?? "..."}`) : "Not set"}
-          </span>
-          {noteFor(kg) && <span className="rounded-full bg-ink-line px-3 py-1 text-xs font-semibold text-mist">{noteFor(kg)}</span>}
-        </div>
-        <details className="group mt-4" open={!kg}>
-          <summary className="cursor-pointer text-sm font-semibold text-tally focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally">How to get this (3 minutes, free)</summary>
-          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-paper/85">
-            <li>
-              Sign up at{" "}
-              <a href="https://www.kaggle.com/account/login" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">kaggle.com</a>
-              {" "}and verify your phone number in your profile settings. Kaggle only gives the free GPU to verified accounts.
-            </li>
-            <li>
-              Open{" "}
-              <a href="https://www.kaggle.com/settings" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">Settings</a>
-              , scroll to API Tokens and click Create New Token. Copy the token (it starts with KGAT_). Kaggle shows it only once. Paste it below.
-            </li>
-            <li>
-              Log in at{" "}
-              <a href="https://huggingface.co/stabilityai/stable-video-diffusion-img2vid-xt" target="_blank" rel="noreferrer" className="font-semibold text-tally underline underline-offset-2">this Hugging Face page</a>
-              {" "}and accept the model terms. Add a Hugging Face key in the Drawing AI card above if you have not.
-            </li>
-          </ol>
-        </details>
-        <div className="mt-4 space-y-3">
-          <div>
-            <label htmlFor="kg-key" className="text-sm text-mist">Kaggle API token</label>
-            <input id="kg-key" type="password" value={kgKey} onChange={(e) => setKgKey(e.target.value)} autoComplete="off" placeholder="KGAT_..." className="field mt-1 w-full max-w-xl" />
-          </div>
-          <div>
-            <label htmlFor="kg-name" className="text-sm text-mist">Kaggle username (the name in your profile address, kaggle.com/<b>name</b>)</label>
-            <input id="kg-name" value={kgName} onChange={(e) => setKgName(e.target.value)} autoComplete="off" placeholder="your-kaggle-username" className="field mt-1 w-full max-w-xl" />
-          </div>
-          {scopePicker("kaggle")}
-          <div className="flex flex-wrap gap-3">
-            <button onClick={saveKaggle} disabled={kgBusy} className="btn-tally">{kgBusy ? "Checking..." : "Save"}</button>
-            {kg && (
-              <button onClick={removeKaggle} disabled={kgBusy} className="btn-ghost">Remove</button>
-            )}
-          </div>
-          <p role="status" className={`min-h-[1.25rem] text-sm ${kgMsg?.kind === "error" ? "text-live" : "text-tally"}`}>{kgMsg?.text}</p>
-          {copyHere("kaggle")}
-        </div>
       </div>
       </Lockable>
       )}

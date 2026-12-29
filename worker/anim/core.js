@@ -18,7 +18,8 @@
 
   A.build = function (S) {
     const M = { S, beats: S.beats.map((b, i) => ({ ...b, i, dur: b.t1 - b.t0 })), actors: [], props: [], total: S.total || S.beats[S.beats.length - 1].t1 };
-    for (const c of S.cast) M.actors.push({ ...c, crowd: false, x0: c.start ?? 50, z: c.z ?? 0.12, phase: rnd(M.actors.length + 3) * 3 });
+    M.face = S.face || null;
+    for (const c of S.cast) M.actors.push({ ...c, hero: Boolean(S.face) && M.actors.length === 0, crowd: false, x0: c.start ?? 50, z: c.z ?? 0.12, phase: rnd(M.actors.length + 3) * 3 });
     if (S.crowd && S.crowd.count > 0) {
       const n = Math.min(12, S.crowd.count);
       for (let i = 0; i < n; i++) {

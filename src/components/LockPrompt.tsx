@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import ChainLock from "@/components/ChainLock";
+import Padlock from "@/components/Padlock";
+import PlansLockAnimation from "@/components/PlansLockAnimation";
 import { playSound, unlockAudio } from "@/lib/sound";
 
 type Target = { id: string; label: string; kind?: "tab" | "category" | "card" };
@@ -21,8 +22,8 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
   const ask = useCallback((t: Target) => {
     unlockAudio();
     setTarget(t);
-    // a short delay so the lock shows first, then the chain sound plays with it
-    setTimeout(() => playSound("chain"), 120);
+    // the plans slide in, then the padlock drops and clicks shut: the sound lands with the padlock
+    setTimeout(() => playSound("lock"), 760);
   }, []);
   const close = useCallback(() => setTarget(null), []);
 
@@ -59,9 +60,7 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
               transition={{ type: "spring", stiffness: 420, damping: 32 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="mx-auto w-fit">
-                <ChainLock size={132} play />
-              </div>
+              <PlansLockAnimation />
               <h2 id="lock-title" className="mt-2 font-display text-xl font-bold tracking-tight">
                 {target.label} is locked
               </h2>
@@ -92,7 +91,7 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
 }
 
 // Wraps a card or section the person's plan does not include. It stays visible and unchanged underneath,
-// dimmed, with chains over it. Pressing it asks to subscribe. When the plan includes it, `locked` turns false and it works again.
+// dimmed, with a padlock over it. Pressing it asks to subscribe. When the plan includes it, `locked` turns false and it works again.
 export function Lockable({ locked, id, label, children, className = "", as = "div" }: { locked: boolean; id: string; label: string; children: React.ReactNode; className?: string; as?: "div" | "li" }) {
   const { ask } = useLock();
   const Tag = as;
@@ -104,7 +103,7 @@ export function Lockable({ locked, id, label, children, className = "", as = "di
       </div>
       <button type="button" className="lock-veil" onClick={() => ask({ id, label })} aria-label={`${label} is locked. Subscribe to unlock this feature.`}>
         <span className="flex flex-col items-center gap-1">
-          <ChainLock size={96} />
+          <Padlock size={96} />
           <span className="rounded-full bg-ink/80 px-3 py-1 text-xs font-semibold text-tally">Subscribe to unlock</span>
         </span>
       </button>

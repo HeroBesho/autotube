@@ -7,7 +7,7 @@ export type Cast = { id: string; name: string; skin: string; shirt: string; pant
 export type Prop = { id: string; kind: string; x: number; z: number; hidden?: boolean; food?: string; h?: number; text?: string; from?: string; each?: string; color?: string };
 export type Act = { who: string; do: string; to?: number | string; prop?: string; target?: string; face?: string; from?: number; until?: number; bites?: number; dir?: string };
 export type Beat = { line: string; caption: string; cam: { shot: string; focus: string | number }; acts: Act[]; t0?: number; t1?: number };
-export type Board = { title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number };
+export type Board = { title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number; face?: string };
 
 export const SETTINGS = ["meadow", "town", "room", "night"];
 export const PROP_KINDS = ["tree", "house", "ladder", "chest", "food", "disco", "balloons", "sign", "hole", "shovel"];

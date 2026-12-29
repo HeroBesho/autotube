@@ -30,7 +30,7 @@ export function statusFromRows(rows: Row[], channelId?: string | null): KeyStatu
     if (provider === "script" || provider === "voice" || provider === "video" || provider === "art") {
       const [kind, backup] = String(row.label ?? "").split("+");
       out[provider] = { kind: kind || null, label: null, backup: backup || null, ...entryFor(row, scope) };
-    } else if (provider === "ytapp" || provider === "kaggle") {
+    } else if (provider === "ytapp") {
       out[provider] = { kind: null, label: row.label, ...entryFor(row, scope) };
     }
   }
@@ -54,7 +54,7 @@ export async function getChannelSetups(userId: string, channelIds: string[]): Pr
   for (const id of [...channelIds, "shared"]) {
     const st = statusFromRows(rows, id === "shared" ? null : id);
     const o: ChannelSetup = {};
-    for (const card of ["script", "voice", "video", "art", "ytapp", "kaggle"] as const) {
+    for (const card of ["script", "voice", "video", "art", "ytapp"] as const) {
       const e = st[card];
       if (e) o[card] = { kind: e.kind ?? e.label ?? null, scope: e.scope ?? "shared", incomplete: Boolean(e.incomplete) };
     }

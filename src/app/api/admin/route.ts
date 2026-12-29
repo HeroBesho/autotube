@@ -47,7 +47,7 @@ const actions = z.discriminatedUnion("action", [
     hiddenTabs: z.array(z.enum(["channels", "story", "character", "training", "library", "upload", "keys", "plan", "settings"])).optional(),
     maxChannels: z.number().int().min(1).max(100).optional(),
     lockedCategories: z.array(z.string().trim().min(1).max(60)).max(40).optional(),
-    lockedApiCards: z.array(z.enum(["script", "voice", "video", "art", "ytapp", "youtube", "kaggle"])).optional(),
+    lockedApiCards: z.preprocess((v) => (Array.isArray(v) ? v.filter((x) => x !== "kaggle") : v), z.array(z.enum(["script", "voice", "video", "art", "ytapp", "youtube"]))).optional(),
   }),
   z.object({
     action: z.literal("ad_save"),
@@ -73,7 +73,7 @@ const actions = z.discriminatedUnion("action", [
     maxChannels: z.number().int().min(1).max(100),
     hiddenCategories: z.array(z.string().trim().min(1).max(60)).max(40),
     hiddenTabs: z.array(z.enum(["channels", "story", "character", "training", "library", "upload", "keys", "settings"])),
-    hiddenApiCards: z.array(z.enum(["script", "voice", "video", "art", "ytapp", "youtube", "kaggle"])),
+    hiddenApiCards: z.preprocess((v) => (Array.isArray(v) ? v.filter((x) => x !== "kaggle") : v), z.array(z.enum(["script", "voice", "video", "art", "ytapp", "youtube"]))),
     // Credits per started 15 seconds, per category.
     prices: z.record(z.string().max(60), z.number().int().min(0).max(1000)),
   }),

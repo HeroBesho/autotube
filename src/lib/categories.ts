@@ -48,7 +48,7 @@ export const OPTION_GROUPS: { key: OptionKey; category: string; title: string; h
   { key: "storyGenres", category: "Stories", title: "Story genres", hint: "Stories videos are only told in the genres you leave ticked.", items: STORY_GENRES },
   { key: "slime", category: "Slime ASMR", title: "Slime ASMR types", hint: "Slime ASMR videos only use footage of the types you leave ticked.", items: SLIME_TYPES },
   { key: "eating", category: "Eating ASMR", title: "Eating ASMR types", hint: "Eating ASMR videos only use footage of the foods you leave ticked.", items: EATING_TYPES },
-  { key: "entertainment", category: "Entertainment", title: "Entertainment types", hint: "Entertainment videos (funny stories and the trending \"In this town...\" videos, animated by code) only use the types you leave ticked. The \"In this town\" types are always Roblox animation.", items: ENTERTAINMENT_LABELS },
+  { key: "entertainment", category: "Entertainment", title: "Entertainment types", hint: "Entertainment videos are short funny stories, animated by code. They only use the looks you leave ticked.", items: ENTERTAINMENT_LABELS },
 ];
 
 export type CatOptions = Partial<Record<OptionKey, string[]>>;

@@ -34,7 +34,7 @@ export default async function StudioPage() {
       .from("videos")
       .select("id", { count: "exact", head: true })
       .eq("user_id", profile.id)
-      .not("status", "in", "(failed,blocked)")
+      .eq("status", "published") // only finished and published videos, not the ones still waiting in the queue
       .gte("created_at", startOfDay.toISOString()),
     db
       .from("videos")
@@ -111,6 +111,7 @@ export default async function StudioPage() {
             duration={typeof prefs.duration === "number" ? prefs.duration : 30}
             series={prefs.series === true}
             mode={prefs.autopilotMode === "story" ? "story" : "classic"}
+            storyCategories={Array.isArray((prefs.lastStory as { categories?: unknown } | undefined)?.categories) ? ((prefs.lastStory as { categories: string[] }).categories) : []}
             note={prefs.autopilotNote && typeof prefs.autopilotNote === "object" ? (prefs.autopilotNote as { text: string; at: string }) : null}
           />
           <section className="panel p-6">

@@ -6,13 +6,15 @@ import { useEffect, useState } from "react";
 export type ThemeName = "default" | "christmas";
 export type ThemePrefs = { theme: ThemeName; snow: boolean; calm: boolean };
 const KEY = "autotube-theme";
-const DEFAULT: ThemePrefs = { theme: "default", snow: true, calm: false };
+// Christmas is the look everyone starts with. `v: 2` marks a choice made after that change, so older saved choices are replaced once.
+const DEFAULT: ThemePrefs = { theme: "christmas", snow: true, calm: false };
 
 export function getThemePrefs(): ThemePrefs {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const p = JSON.parse(raw) as Partial<ThemePrefs>;
+      const p = JSON.parse(raw) as Partial<ThemePrefs> & { v?: number };
+      if (p.v !== 2) return { ...DEFAULT, snow: p.snow !== false, calm: p.calm === true };
       return { theme: p.theme === "christmas" ? "christmas" : "default", snow: p.snow !== false, calm: p.calm === true };
     }
   } catch {
@@ -24,7 +26,7 @@ export function getThemePrefs(): ThemePrefs {
 export function setThemePrefs(patch: Partial<ThemePrefs>) {
   const next = { ...getThemePrefs(), ...patch };
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify({ ...next, v: 2 }));
   } catch {
     /* ignore */
   }

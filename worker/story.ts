@@ -26,7 +26,6 @@ import { paintArt } from "./artpaint";
 import { loadLessons, lessonsPrompt, reviewVideo } from "./learn";
 import { animatePicture } from "./i2v";
 import { designFx, makeFxClip } from "./motionfx";
-import { kaggleAnimate, kaggleOn } from "./kaggle";
 import { groundTopic } from "./facts";
 import { makeVectorScene, motionEvents, MOTION_STYLE, STILL_TYPES, pickVectors, VECTOR_IS_SUBJECT, VECTOR_TYPES, type VectorSpec, type VectorType } from "./cartoonscene";
 import { cutForeground, makeOutroBackdrop, makeOutroSticker, makeSticker, type Sticker } from "./sticker";
@@ -277,8 +276,10 @@ async function planStoryRaw(cfg: Resolved, video: StoryVideo, o: StoryOptions, e
   const lang = `Write narration, title, description and tags in ${langName}. Everything else in English. Tone: ${tone}.`;
   const rulesBase =
     "Never include hateful, sexual, graphically violent or misleading content. " +
-    `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
-    "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. " +
+    (emotes.length === 1 && emotes[0].name === "none"
+      ? "There is NO character in this video: every scene shows a picture or a graphic, so never use visual character alone, and always write emote \"none\". "
+      : `The character has these emotes (name: when to use it): ${emotes.map((e) => (e.description ? `${e.name}: ${e.description}` : e.name)).join(" | ")}. ` +
+        "Pick the emote that matches the exact feeling of each line, and do not use the same emote more than twice in a row. Vary the side so the character moves around. ") +
     (mode === "drawn"
       ? `Every scene has a picture behind the character. EVERY scene is visual ai (never visual photo, no real photographs at all): a beautiful painted illustration, and every one of them is drawn in TWO parts: "subject" = the ONE main thing this exact line is about, 2 to 6 words (for example "a green electric hybrid car", "a glowing meteor", "a stack of gold coins"), painted on its own so it pops in, floats and the character points at it; and "prompt" = only the BACKDROP behind it, without that subject (for example "a sunny European coastal road with mountains behind, golden light, no vehicles"). The subject must be what the narrator is saying right now, never something generic. Keep all painted scenes in one consistent style, never ask for text, letters, numbers or people in the picture, and keep the lower part of the picture calm because the character stands there. The character acts, he never just stands: give every scene an "action": "enter" (first scene only, he pops in and waves hello), "wave" (greetings and the goodbye in the last scene), "point" (also give "point": {"x": 0-100, "y": 0-100} = where the main thing is in the picture), "present" (shows the picture), "kick", "throw", "hold", "pet", "jump" (see below) or "none". ${MOTION_RULES} Vary the emotion to match each line and never use one emotion more than twice in a row. `
       : mode === "animated"
@@ -537,11 +538,10 @@ const LOOKS: Record<string, string> = {
 };
 let videoStyle = STYLES[0];
 
-// Kaggle takes all the scenes at once (one notebook run); the other painters are asked two at a time
+// the painters are asked two at a time
 let gateBusy = 0;
 const gateWait: (() => void)[] = [];
 async function gated(eng: Parameters<typeof paintArt>[0], prompt: string): Promise<Buffer> {
-  if (eng.kind === "kaggle") return paintArt(eng, prompt);
   while (gateBusy >= 2) await new Promise<void>((r) => gateWait.push(r));
   gateBusy++;
   try { return await paintArt(eng, prompt); } finally { gateBusy--; gateWait.shift()?.(); }
@@ -597,15 +597,14 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
       try {
         let img: Buffer;
         try {
-          // the Kaggle painter reads only the first 77 words-pieces of a prompt: short scene text first, short style after
-          img = await gated(eng, eng.kind === "kaggle" ? `${cutClean(prompt, 230)}, ${cutClean(videoStyle, 140)}, no text` : `${prompt}, ${style}`);
+          img = await gated(eng, `${prompt}, ${style}`);
         } catch (e0) {
           // the painter's safety filter sometimes rejects an innocent prompt: try once more with a plain, family-friendly version
           if (!/NSFW/i.test(e0 instanceof Error ? e0.message : "")) throw e0;
-          img = await gated(eng, `a cute family-friendly cartoon illustration of ${(scene.subject || prompt).slice(0, 90)}, ${eng.kind === "kaggle" ? cutClean(videoStyle, 140) : style}`);
+          img = await gated(eng, `a cute family-friendly cartoon illustration of ${(scene.subject || prompt).slice(0, 90)}, ${style}`);
         }
         (state.artFail ??= new Map()).set(k, 0);
-        rec({ source: "AI drawing", provider: eng.kind === "kaggle" ? "Kaggle free GPU (SDXL-Turbo)" : eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : eng.kind === "hf" ? "Hugging Face FLUX.1-schnell" : eng.kind === "horde" ? "Stable Horde" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
+        rec({ source: "AI drawing", provider: eng.kind === "cloudflare" ? "Cloudflare FLUX.1-schnell" : eng.kind === "hf" ? "Hugging Face FLUX.1-schnell" : eng.kind === "horde" ? "Stable Horde" : `image API (${eng.model})`, note: prompt.slice(0, 300) });
         return img;
       } catch (e) {
         const why = e instanceof Error ? e.message : "error";
@@ -617,7 +616,7 @@ async function fetchPicture(scene: Scene, cfg: Resolved, wide: boolean, state: {
           state.artFail.set(k, f);
           if (f >= 3) { (state.artOff ??= new Set()).add(k); console.log(`Drawing AI ${k + 1} keeps failing: switched off for this video`); }
         }
-        rec({ source: "failed", provider: eng.kind === "kaggle" ? "Drawing AI (Kaggle)" : eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : eng.kind === "hf" ? "Drawing AI (Hugging Face)" : eng.kind === "horde" ? "Drawing AI (Stable Horde)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
+        rec({ source: "failed", provider: eng.kind === "cloudflare" ? "Drawing AI (Cloudflare)" : eng.kind === "hf" ? "Drawing AI (Hugging Face)" : eng.kind === "horde" ? "Drawing AI (Stable Horde)" : `Drawing AI (${eng.model})`, note: why.slice(0, 120) });
       }
     }
     if (engines.length && state.artOff && state.artOff.size >= engines.length) state.artDown = true;
@@ -1107,13 +1106,6 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     }
     const o = video.story as StoryOptions | null;
     const saved = isSavedStory(video.plan) ? video.plan : null;
-    // Kaggle (the person's own free GPU) is the FIRST Drawing AI; when its free time is used up or it fails, the next one (Cloudflare...) paints
-    if (o?.pictures === "drawn" && kaggleOn(cfg.kaggle) && process.env.KAGGLE_DRAW !== "off") {
-      const ke = { kind: "kaggle" as const, creds: cfg.kaggle!, hf: cfg.hfToken ?? "", dir };
-      const rest = cfg.arts?.length ? cfg.arts : cfg.art ? [cfg.art] : [];
-      (cfg as { arts?: unknown }).arts = [ke, ...rest];
-      if (!cfg.art) (cfg as { art?: unknown }).art = ke;
-    }
     if (!o || (o.format !== "short" && o.format !== "long")) throw new ProviderError("This video has no story settings.");
     if ((!cfg.script && !saved) || !cfg.youtube || !cfg.google) {
       return void (await db.rpc("fail_video", { p_video: video.id, p_status: "failed", p_error: "A script writer key, your Google app or your YouTube channel is missing. Add it on the API keys tab and try again." }));
@@ -1142,7 +1134,9 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
     // a character uploaded in separate pieces (head, chest, arms, hands, legs) is stored as emotes named __part_<piece>
     const partRows = emoteQuery.filter((e) => e.name.startsWith("__part_") && (PART_KEYS as readonly string[]).includes(e.name.slice(7)));
     const hasParts = partRows.some((e) => e.name === "__part_head" || e.name === "__part_body");
-    const emotes = emoteQuery.filter((e) => !e.name.startsWith("__"));
+    // the character is optional: without it a see-through picture takes its place and the scripts never use it
+    const noChar = o.useCharacter === false && !animated;
+    const emotes = noChar ? [{ name: "none", path: "", description: "no character" }] : emoteQuery.filter((e) => !e.name.startsWith("__"));
     if (animated && !modelRow && !hasParts) throw new ProviderError("Animated videos need your character. Upload the full body, or the separate pieces, on the Character tab.");
     if (!animated && emotes.length === 0) throw new ProviderError("You have no emotes. Upload some on the Character tab.");
     const tracks = (trackRows ?? []) as { id: string; name: string; path: string }[];
@@ -1180,7 +1174,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       addOutro(plan, lang.code, animated, wide);
       // The "real AI video" mode does not use face pictures, so it skips the extra writer passes that pick them (they cost free daily tokens).
       if (!wide) { makeLoop(plan, o); await fixLoopLine(cfg, plan, lang.name.split(" (")[0]); }
-      await directEmotes(cfg, plan.scenes, info);
+      if (!noChar) await directEmotes(cfg, plan.scenes, info);
 
       step = "safety";
       await setStatus(db, video.id, "safety", { title: plan.title });
@@ -1210,6 +1204,11 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       if (emoteFile.has(key)) return emoteFile.get(key)!;
       const row = animated ? modelRow! : emotes.find((e) => e.name === name) ?? emotes[0];
       const p = join(dir, `emote-${emoteFile.size}.png`);
+      if (noChar) {
+        await run("ffmpeg", ["-y", "-f", "lavfi", "-i", "color=c=black@0.0:s=64x64,format=rgba", "-frames:v", "1", p]);
+        emoteFile.set(key, p);
+        return p;
+      }
       await download(db.storage.from("characters").getPublicUrl(row.path).data.publicUrl, p);
       emoteFile.set(key, p);
       return p;
@@ -1246,7 +1245,6 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           const first = s.visual === "photo" ? "stock" : "ai";
           // the thing the line is about is painted on its own and cut out, so it can pop in, float and be pointed at
           let backdrop = s;
-          let preDone: Promise<Buffer | null> | null = null; // a backdrop already being painted next to the subject (Kaggle batches them)
           let vecBuf: Buffer | null = null;
           // the painters are all down (quota used up or not answering): the scene is drawn by code in the same cartoon style instead of stalling the video for a day
           const FALL: VectorType[] = ["stage", "landscape", "sunburst"];
@@ -1292,10 +1290,6 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
             return normalizePicture(rawv, join(dir, `pic${i}.png`), g.W * 2, g.H * 2, true);
           } else if (first === "ai" && s.subject) {
             const subj = `an accurate, clearly recognisable picture of: ${s.subject}${fix ? `, ${fix}` : ""}`;
-            // with Kaggle the backdrop is asked for at the same time as the subject, so both go into the same notebook run
-            const kgNow = cfg.arts?.[0]?.kind === "kaggle" && !state.artOff?.has(0);
-            const pre = kgNow ? fetchPicture({ ...s, role: "backdrop", prompt: placeOnly(s.prompt || s.search || s.narration, s.subject) }, cfg, wide, state, first, true).catch(() => null) : null;
-            preDone = pre;
             let st: Sticker | null = null;
             // one retry, because a painting can occasionally come out wrong or the cut-out can fail
             for (let attempt = 0; attempt < 2 && !st; attempt++) {
@@ -1311,7 +1305,6 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
           }
           let buf: Buffer | null = null;
           try {
-            if (preDone && stickers.has(i)) buf = await preDone;
             if (!buf) buf = await fetchPicture({ ...backdrop, role: "backdrop" }, cfg, wide, state, first, true);
             if (!buf) buf = await fetchPicture({ ...s, role: "backdrop", prompt: s.prompt || s.search || s.narration, search: s.search || s.prompt || s.narration }, cfg, wide, state, first === "stock" ? "ai" : "stock", true);
           } catch (e) {
@@ -1347,7 +1340,7 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
         return normalizePicture(raw, join(dir, `pic${i}.png`), g.photo.w, g.photo.h);
       };
       if (o.pictures === "drawn" && !wide) console.log(`[video ${video.id}] ${pickVectors(scenes)} scenes will be drawn by code`);
-      const pictures = await mapLimit(scenes, cfg.arts?.[0]?.kind === "kaggle" ? scenes.length : 2, async (s, i) => {
+      const pictures = await mapLimit(scenes, 2, async (s, i) => {
         try {
           return await buildPicture(s, i);
         } catch (e) {
@@ -1404,17 +1397,6 @@ export async function processStory(db: Db, video: StoryVideo): Promise<void> {
       const prepared: Prepared[] = [];
       for (let i = 0; i < scenes.length; i++) {
         prepared.push({ scene: scenes[i], voice: voices[i].file, voiceSec: voices[i].sec, picture: pictures[i], sticker: stickers.get(i) ?? null, still: scenes[i].visual === "pixel" || scenes[i].visual === "shapes", emotePath: await emoteFor(scenes[i].emote) });
-      }
-      // real picture-to-video on a free Kaggle GPU (when the Kaggle secrets are set): the hook and a few more scenes
-      if (o.pictures === "drawn" && kaggleOn(cfg.kaggle) && !wide && scenes.length > 3) {
-        const order = [...new Set([0, 3, 6, 9, 1, 4, 7, 2, 5, 8, 10, 11].filter((k) => k < scenes.length))]
-          .filter((k) => prepared[k]?.picture && !prepared[k].scene.outro && !prepared[k].scene.vector)
-          .slice(0, Number(process.env.KAGGLE_CLIPS) || 4);
-        const clips = await kaggleAnimate(cfg.kaggle, order.map((k) => ({ i: k, file: prepared[k].picture as string })), cfg.hfToken ?? "", dir);
-        for (const [k, f] of clips) {
-          prepared[k].clip = f;
-          (picLog.get(k) ?? picLog.set(k, []).get(k)!).push({ role: "motion", source: "AI video", provider: "Kaggle free GPU (Stable Video Diffusion)", note: "this picture was animated by an open picture-to-video model on a free Kaggle GPU" });
-        }
       }
       // the free picture-to-video AI: as many scenes as the free GPU time allows (hook first, then spread out); when the free time is used up the rest keep the normal animation (needs a Hugging Face token)
       if (o.pictures === "drawn" && cfg.hfToken && !wide && scenes.length > 3) {

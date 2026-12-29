@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIES, DURATIONS } from "@/lib/credits";
+import { SHORT_GROUPS } from "@/lib/story";
+import CategoryTree from "@/components/CategoryTree";
 
 type Props = {
   enabled: boolean;
@@ -12,6 +14,7 @@ type Props = {
   duration: number;
   series: boolean;
   mode: "classic" | "story";
+  storyCategories?: string[];
   note: { text: string; at: string } | null;
 };
 
@@ -33,6 +36,7 @@ export default function AutopilotCard(p: Props) {
   const [duration, setDuration] = useState(p.duration);
   const [series, setSeries] = useState(p.series);
   const [mode, setMode] = useState(p.mode);
+  const [storyCats, setStoryCats] = useState<string[]>(p.storyCategories ?? []);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -54,6 +58,7 @@ export default function AutopilotCard(p: Props) {
       duration,
       series,
       mode,
+      storyCategories: mode === "story" ? storyCats : undefined,
     });
     chain.current = chain.current.then(async () => {
       try {
@@ -126,6 +131,14 @@ export default function AutopilotCard(p: Props) {
             <option value="story">Character Story (repeats your last Story settings)</option>
           </select>
         </div>
+
+        {mode === "story" && (
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">Categories for autopilot (tick a category, then the ones inside it)</legend>
+            <CategoryTree groups={SHORT_GROUPS} value={storyCats} onChange={setStoryCats} />
+            <p className="mt-1 text-xs text-mist">The look (real, AI photos, mix, Roblox or AI animation) is the one from your last Story video. ASMR always uses real video and "In this town" always uses Roblox animation.</p>
+          </fieldset>
+        )}
 
         <div>
           <label htmlFor="ap-every" className="mb-1.5 block text-sm font-medium">

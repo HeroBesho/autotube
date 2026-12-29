@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { BRAND, siteUrl } from "@/lib/brand";
 import TapFeedback from "@/components/TapFeedback";
-import ChainIntro from "@/components/ChainIntro";
 import SoundEffects from "@/components/SoundEffects";
 import ThemeEffects from "@/components/ThemeEffects";
 
@@ -44,7 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script
           dangerouslySetInnerHTML={{
             __html:
-              'try{var t=JSON.parse(localStorage.getItem("autotube-theme")||"{}");if(t.theme==="christmas"){var e=document.documentElement;e.dataset.theme="christmas";e.dataset.snow=t.snow===false?"off":"on";e.dataset.calm=t.calm?"on":"off"}}catch(x){}',
+              'try{var t=JSON.parse(localStorage.getItem("autotube-theme")||"{}");if(t.v!==2||t.theme==="christmas"){var e=document.documentElement;e.dataset.theme="christmas";e.dataset.snow=t.snow===false?"off":"on";e.dataset.calm=t.calm?"on":"off"}}catch(x){}',
           }}
         />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -56,7 +55,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <TapFeedback />
-        <ChainIntro />
         <SoundEffects />
         <ThemeEffects />
         {children}

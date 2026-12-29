@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 // Small sound engine. Every sound is made by the browser itself (no files to download), and it obeys the person's sound setting.
-export type SoundName = "chain" | "unlock" | "claim" | "click" | "error" | "tab" | "select" | "open" | "close" | "success" | "generate" | "credit" | "config" | "jingle";
+export type SoundName = "lock" | "unlock" | "claim" | "click" | "error" | "tab" | "select" | "open" | "close" | "success" | "generate" | "credit" | "config" | "jingle";
 export type SoundPrefs = { on: boolean; volume: number };
 const KEY = "autotube-sound";
 const DEFAULT: SoundPrefs = { on: true, volume: 0.6 };
@@ -131,12 +131,13 @@ export function playSound(name: SoundName) {
   master.gain.value = prefs.volume * 0.5;
   master.connect(c.destination);
   const t = c.currentTime + 0.01;
-  if (name === "chain") {
-    // links rattling into place, then the lock closing
-    [0, 0.07, 0.15, 0.22, 0.32, 0.4, 0.5].forEach((d, i) => clink(c, t + d, master, 0.7 + (i % 3) * 0.15));
-    ping(c, t + 0.62, 120, 0.22, 0.55, master); // heavy thunk
-    noise(c, t + 0.62, 0.06, 900, 0.5, master);
-    clink(c, t + 0.66, master, 1.1);
+  if (name === "lock") {
+    // two plan cards snapping together, then the padlock clicking shut
+    ping(c, t, 160, 0.12, 0.4, master);
+    ping(c, t + 0.1, 180, 0.12, 0.35, master);
+    noise(c, t + 0.1, 0.04, 1200, 0.35, master);
+    clink(c, t + 0.2, master, 1.1);
+    ping(c, t + 0.22, 120, 0.18, 0.45, master); // heavy thunk
   } else if (name === "unlock") {
     clink(c, t, master, 1);
     ping(c, t + 0.05, 150, 0.1, 0.3, master);

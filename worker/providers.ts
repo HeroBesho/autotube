@@ -525,6 +525,7 @@ const YT_CATEGORY: Record<string, string> = {
   "News & trends": "25",
   Education: "27",
   Entertainment: "24",
+  "In this town": "24",
   Other: "24",
 };
 

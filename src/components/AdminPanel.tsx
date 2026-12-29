@@ -449,7 +449,7 @@ function PlanRow({ plan, isNew }: { plan: AdminPlan; isNew?: boolean }) {
           ))}
         </div>
       </fieldset>
-      <p className="text-xs text-mist">Tabs, categories and cards that are not ticked stay visible to people on this plan with a chain, and ask them to subscribe.</p>
+      <p className="text-xs text-mist">Tabs, categories and cards that are not ticked stay visible to people on this plan with a padlock, and ask them to subscribe.</p>
       <fieldset className="rounded-xl border border-ink-line p-3">
         <legend className="px-1 text-xs font-semibold text-mist">Categories this plan can make</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-2">
