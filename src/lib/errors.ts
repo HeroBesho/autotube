@@ -11,6 +11,6 @@ export function friendlyError(raw: string | null | undefined): string {
   if (has(/DAILY_LIMIT/i)) return "You reached today's video limit.";
   if (has(/blocked|safety|policy/i) && t.length < 160) return t;
   if (has(/\b(500|502|503|504)\b|timed? ?out|timeout|fetch failed|ECONN|ENOTFOUND|network/i)) return "A free service did not answer. Press Retry in a few minutes.";
-  if (t.length <= 110 && !t.includes("{")) return t;
+  if (t.length <= 240 && !t.includes("{")) return t;
   return "Something went wrong. Press Retry.";
 }

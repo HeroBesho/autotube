@@ -227,32 +227,74 @@ export async function safetyCheck(cfg: LlmCfg, text: string): Promise<{ flagged:
 }
 
 // ---------------------------------------------------------------- Voices
-export async function edgeVoice(text: string, voice: string): Promise<Buffer> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mod: any = await import("msedge-tts");
-    const tts = new mod.MsEdgeTTS();
-    await tts.setMetadata(voice, mod.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const out = tts.toStream(text);
-    const stream = out.audioStream ?? out;
-    const chunks: Buffer[] = [];
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("timeout")), 120000);
-      stream.on("data", (c: Buffer) => chunks.push(Buffer.from(c)));
-      stream.on("end", () => {
-        clearTimeout(t);
-        resolve();
-      });
-      stream.on("error", (e: Error) => {
-        clearTimeout(t);
-        reject(e);
-      });
+async function edgeOnce(text: string, voice: string): Promise<Buffer> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const mod: any = await import("msedge-tts");
+  const tts = new mod.MsEdgeTTS();
+  await tts.setMetadata(voice, mod.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const out = tts.toStream(text);
+  const stream = out.audioStream ?? out;
+  const chunks: Buffer[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), 120000);
+    stream.on("data", (c: Buffer) => chunks.push(Buffer.from(c)));
+    stream.on("end", () => {
+      clearTimeout(t);
+      resolve();
     });
-    const buf = Buffer.concat(chunks);
-    if (buf.length < 1000) throw new Error("empty audio");
-    return buf;
-  } catch {
-    throw new ProviderError("The free Edge voice did not respond. Try again, or choose another voice on the API keys tab.");
+    stream.on("error", (e: Error) => {
+      clearTimeout(t);
+      reject(e);
+    });
+  });
+  const buf = Buffer.concat(chunks);
+  if (buf.length < 1000) throw new Error("empty audio");
+  return buf;
+}
+
+// Backup voice when Microsoft's free voice does not answer (it sometimes refuses GitHub's computers): Google's free text-to-speech,
+// asked for one short piece at a time. No key needed. It has one voice per language.
+async function backupVoice(text: string, voice: string): Promise<Buffer> {
+  const lang = (voice.split("-")[0] || "en").toLowerCase();
+  const pieces: string[] = [];
+  for (const sentence of text.replace(/\s+/g, " ").trim().split(/(?<=[.!?\u061F\u3002])\s+/)) {
+    let cur = sentence;
+    while (cur.length > 170) {
+      const cut = Math.max(cur.lastIndexOf(",", 170), cur.lastIndexOf(" ", 170), 100);
+      pieces.push(cur.slice(0, cut).trim());
+      cur = cur.slice(cut).trim();
+    }
+    if (cur) pieces.push(cur);
+  }
+  const parts: Buffer[] = [];
+  for (const [i, q] of pieces.entries()) {
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&total=${pieces.length}&idx=${i}&textlen=${q.length}&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" }, signal: AbortSignal.timeout(30000) });
+    if (!res.ok) throw new Error(`backup voice answered ${res.status}`);
+    parts.push(Buffer.from(await res.arrayBuffer()));
+  }
+  const buf = Buffer.concat(parts);
+  if (buf.length < 1000) throw new Error("empty audio");
+  return buf;
+}
+
+export async function edgeVoice(text: string, voice: string): Promise<Buffer> {
+  let last = "";
+  for (let n = 0; n < 3; n++) {
+    try {
+      return await edgeOnce(text, voice);
+    } catch (e) {
+      last = e instanceof Error ? e.message : String(e);
+      console.log(`Edge voice try ${n + 1} failed: ${last.slice(0, 200)}`);
+      if (n < 2) await new Promise((r) => setTimeout(r, 2000 * (n + 1)));
+    }
+  }
+  try {
+    console.log("The free Edge voice is not answering, using the backup free voice.");
+    return await backupVoice(text, voice);
+  } catch (e) {
+    console.log(`Backup voice failed: ${e instanceof Error ? e.message : e}`);
+    throw new ProviderError("The free voices did not respond. Try again in a few minutes, or choose another voice on the API keys tab.");
   }
 }
 
