@@ -149,6 +149,11 @@
     } else if (p.kind === "sign") {
       rect(g, -8, -120, 16, 120, "#8a5a2b"); rect(g, -110, -230, 220, 120, "#d8a35b", { rx: 12, stroke: "#7a4b27", "stroke-width": 8 }); o.text = h("text", { x: 0, y: -158, "text-anchor": "middle", "font-size": 40, "font-weight": 800, fill: "#3a2314" }, g); o.text.textContent = String(p.text || "").slice(0, 14);
     } else if (p.kind === "shovel") { rect(g, -150, -6, 300, 12, "#a56f38", { rx: 6 }); h("path", { d: "M130 -16 L190 -16 L190 16 L130 16Z", fill: "#cfd8e3" }, g); }
+    else if (p.kind === "cable") {
+      // a cut-away of the ground: a dark trench with a cable inside and blocks of data running along it
+      o.trench = rect(g, 0, 4, 10, 74, "#6b4423", { rx: 10, stroke: "#4a2d14", "stroke-width": 6 }); o.line = h("path", { d: "", stroke: p.color || "#38bdf8", "stroke-width": 16, "stroke-linecap": "round", fill: "none" }, g);
+      o.pulses = []; for (let i = 0; i < 5; i++) o.pulses.push(rect(g, -11, -11, 22, 22, "#fff7a8", { rx: 5, stroke: "#26303f", "stroke-width": 3 }));
+    } else if (A.ICON_KINDS.includes(p.kind)) { o.icon = h("g", {}, g); }
     return o;
   }
 
@@ -207,6 +212,13 @@
         tx = fx0; ty = fy0; ssc = (s.held || s.flight !== undefined ? 1.45 : 0.9) * sc;
       }
       if (p.kind === "shovel") { o.g.setAttribute("opacity", s.held ? 0 : 1); }
+      if (o.icon) o.icon.innerHTML = A.iconSvg(p.kind, p, t);
+      if (p.kind === "cable") {
+        const dx = Math.max(60, X(p.x2 ?? p.x + 30) - px), mid = 41; ssc = 1; ty = py;
+        o.trench.setAttribute("width", dx + 20); o.trench.setAttribute("x", -10); o.trench.setAttribute("y", 6);
+        o.line.setAttribute("d", `M0 ${mid} L${dx} ${mid}`);
+        A.cablePulses(p, t).forEach((k, i) => { const e = o.pulses[i]; e.setAttribute("x", k * dx - 11); e.setAttribute("y", mid - 11); e.setAttribute("opacity", s.popAge > 0.3 ? 1 : 0); });
+      }
       o.g.setAttribute("transform", `translate(${tx} ${ty}) scale(${ssc})`);
     }
     // effects

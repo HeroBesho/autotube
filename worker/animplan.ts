@@ -4,13 +4,15 @@
 import type { EntertainmentType } from "../src/lib/animation";
 
 export type Cast = { id: string; name: string; skin: string; shirt: string; pants: string; hair: string; hairColor: string; start: number; face: string };
-export type Prop = { id: string; kind: string; x: number; z: number; hidden?: boolean; food?: string; h?: number; text?: string; from?: string; each?: string; color?: string };
+export type Prop = { id: string; kind: string; x: number; z: number; hidden?: boolean; food?: string; h?: number; text?: string; from?: string; each?: string; color?: string; x2?: number; speed?: number };
 export type Act = { who: string; do: string; to?: number | string; prop?: string; target?: string; face?: string; from?: number; until?: number; bites?: number; dir?: string };
 export type Beat = { line: string; caption: string; cam: { shot: string; focus: string | number }; acts: Act[]; t0?: number; t1?: number };
 export type Board = { title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number; face?: string };
 
 export const SETTINGS = ["meadow", "town", "room", "night"];
-export const PROP_KINDS = ["tree", "house", "ladder", "chest", "food", "disco", "balloons", "sign", "hole", "shovel"];
+// pictures that explain things; they match ICON_KINDS in worker/anim/core.js
+export const ICON_KINDS = ["computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
+export const PROP_KINDS = ["tree", "house", "ladder", "chest", "food", "disco", "balloons", "sign", "hole", "shovel", "cable", ...ICON_KINDS];
 export const FOODS = ["pie", "cake", "pizza"];
 export const HAIRS = ["cap", "pony", "short", "long", "bald", "beanie"];
 export const ACTOR_ACTS = ["walk", "run", "wave", "jump", "dance", "cheer", "clap", "laugh", "surprised", "scared", "think", "point", "sad", "shrug", "sit", "dig", "eat", "climb", "fall", "face"];
@@ -57,7 +59,7 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox"): Board {
   const setting = SETTINGS.includes(String(r.setting)) ? String(r.setting) : "meadow";
 
   const props: Prop[] = [];
-  for (const p of (Array.isArray(r.props) ? r.props : []).slice(0, 8)) {
+  for (const p of (Array.isArray(r.props) ? r.props : []).slice(0, 12)) {
     const o = (p ?? {}) as Record<string, unknown>;
     const kind = String(o.kind ?? "");
     if (!PROP_KINDS.includes(kind)) continue;
@@ -68,9 +70,17 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox"): Board {
     if (kind === "food") { prop.food = FOODS.includes(String(o.food)) ? String(o.food) : "pie"; prop.hidden = true; }
     if (kind === "ladder") prop.h = num(o.h, 120, 60, 170);
     if (kind === "sign") prop.text = text(o.text, 14);
+    if (ICON_KINDS.includes(kind)) { prop.text = text(o.text, 12); prop.hidden = o.hidden === true; }
+    if (kind === "cable") {
+      prop.x2 = num(o.x2, Math.min(98, prop.x + 30), prop.x + 10, 98); prop.hidden = o.hidden === true; prop.z = num(o.z, 0.15, 0, 0.5);
+      if (/^#[0-9a-fA-F]{6}$/.test(String(o.color ?? ""))) prop.color = String(o.color);
+    }
     if (kind === "shovel") prop.hidden = true;
     props.push(prop);
   }
+  // pictures standing too close would hide each other: spread them along the stage
+  const pics = props.filter((p) => ICON_KINDS.includes(p.kind)).sort((a, b) => a.x - b.x);
+  for (let i = 1; i < pics.length; i++) if (pics[i].x - pics[i - 1].x < 17 && Math.abs(pics[i].z - pics[i - 1].z) < 0.3) pics[i].x = Math.min(96, pics[i - 1].x + 17);
   const propById = (id: string) => props.find((p) => p.id === id);
   for (const p of props) if (p.kind === "food") {
     const from = slug((((raw as Record<string, unknown>).props as Record<string, unknown>[] | undefined) ?? []).find((q) => slug(q.id) === p.id)?.from);
@@ -192,22 +202,16 @@ STAGE: x runs 0 (left) to 100 (right). z is depth: 0 = front, 1 = far back (char
 SETTINGS: meadow (grass, sun), town (street), night (street at night), room (inside a room).
 CAST (1 to 3 people): {"id":"sam","name":"Sam","skin":"#f2b98a","shirt":"#e8531f","pants":"#2f5fb3","hair":"cap|pony|short|long|bald|beanie","hairColor":"#3a2412","start":18,"face":"left|right|camera"}.
 CROWD: null, or {"count": 6-12} for a group of townspeople who act together with who:"crowd".
-PROPS: tree, house, sign (text up to 14 chars), balloons, disco, ladder (h = height 60-170; each:"crowd" gives every crowd member a ladder), shovel (carried), hole (what a dig act opens), chest (starts buried: appear, rise, open), food (food: pie|cake|pizza, can have "from":"<chest id>" so it flies out of the chest). Give each prop an id, x and z.
-ACTIONS for people (who = a cast id, "crowd" or "all"): walk or run (with "to": a number 0-100 or another id), wave, jump, dance, cheer, clap, laugh, surprised, scared, think, point, sad, shrug, sit, dig ("target": a hole id, "prop": the shovel id), eat ("prop": a food id, "bites": 3-5), climb ("prop": a ladder id), fall, face ("face":"left|right|camera|away|<id>").
+PROPS (up to 12, each with id, kind, x, z):
+ - scenery: tree, house, sign (text up to 14 chars), balloons, disco, ladder (h = height 60-170; each:"crowd" gives every crowd member a ladder).
+ - story objects: shovel (carried), hole (what a dig act opens), chest (starts buried: appear, rise, open), food (food: pie|cake|pizza, "from":"<chest id>" makes it fly out of the chest).
+ - EXPLAINING PICTURES (these show what the narrator talks about, "text" is an optional short label, up to 12 characters): computer (the label shows on its screen), server (blinking rack), router (sends waves), cloud, globe (turning), phone, bulb (an idea), gear (turning), rocket, book, wifi, chip, lock, folder.
+ - cable: runs along the ground inside a cut-away trench from x to "x2" with blocks of data moving along it ("color" optional). Use it to show cables, roads, pipes, wires, journeys.
+ Props can start hidden ("hidden": true) and then "appear". Spread pictures out: keep at least 18 units between neighbours.
+ACTIONS for people (who = a cast id, "crowd" or "all"): walk or run (with "to": a number 0-100 or another id), wave, jump, dance, cheer, clap, laugh, surprised, scared, think, point (use it while explaining a picture), sad, shrug, sit, dig ("target": a hole id, "prop": the shovel id), eat ("prop": a food id, "bites": 3-5), climb ("prop": a ladder id), fall, face ("face":"left|right|camera|away|<id>").
 ACTIONS for props (who = the prop id): appear, vanish, open (chest), rise (chest, out of the ground), grow, shake. who:"stage" with do:"confetti" throws confetti.
 Every act can have "from" and "until" (0 to 1: the part of the beat it is active).
 CAMERA per beat: {"shot":"wide|medium|close","focus":"all" | a cast id | a number 0-100}.
-RULES: a person who digs or eats stands about 8-12 units left of the thing, so walk them there first (walk to = prop x minus 10). Only use ids you created. Show the story with actions, one clear thing per beat, and end on a payoff. Never use real people or brands.`;
+RULES: what the viewer SEES must match what the narrator SAYS in that beat (say "the cable", show the cable). Use only the objects the idea needs: do NOT dig, bury treasure, open chests or eat pie unless the idea is about that. A person who digs or eats stands about 8-12 units left of the thing, so walk them there first. Only use ids you created. One clear thing per beat, end on a payoff. Never use real people or brands.
+FORMAT of the answer (the values here are only placeholders, write your own story): {"title":"...","description":"...","tags":["..."],"setting":"room","cast":[{"id":"a","name":"A","skin":"#f2b98a","shirt":"#2b7fff","pants":"#1e293b","hair":"short","hairColor":"#26150b","start":15,"face":"right"}],"crowd":null,"props":[{"id":"p1","kind":"cloud","x":50,"z":0.6,"text":"..."}],"beats":[{"line":"spoken words","caption":"short caption","cam":{"shot":"wide","focus":"all"},"acts":[{"who":"a","do":"point"},{"who":"p1","do":"appear"}]}]}`;
 
-export const FUNNY_EXAMPLE = JSON.stringify({
-  title: "The Buried Treasure", description: "A man digs up a treasure chest and finds lunch.", tags: ["funny", "treasure", "animation"], setting: "meadow",
-  cast: [{ id: "sam", name: "Sam", skin: "#f2b98a", shirt: "#e8531f", pants: "#2f5fb3", hair: "cap", hairColor: "#3a2412", start: 15, face: "right" }], crowd: null,
-  props: [{ id: "tree", kind: "tree", x: 72, z: 0.55 }, { id: "shovel", kind: "shovel", x: 20 }, { id: "hole", kind: "hole", x: 48, z: 0.2 }, { id: "chest", kind: "chest", x: 60, z: 0.2 }, { id: "pie", kind: "food", food: "pie", x: 60, z: 0.2, from: "chest" }],
-  beats: [
-    { line: "Sam found an old map that said a treasure was buried under the big tree.", caption: "Sam found a map!", cam: { shot: "wide", focus: "all" }, acts: [{ who: "sam", do: "walk", to: 38, prop: "shovel" }] },
-    { line: "He dug, and dug, and dug, until his shovel hit something hard.", caption: "Dig dig dig!", cam: { shot: "medium", focus: "sam" }, acts: [{ who: "sam", do: "dig", target: "hole", prop: "shovel" }] },
-    { line: "A treasure chest! He pulled it open with shaking hands.", caption: "A TREASURE CHEST!", cam: { shot: "close", focus: "sam" }, acts: [{ who: "chest", do: "appear" }, { who: "chest", do: "rise", until: 0.5 }, { who: "sam", do: "surprised", until: 0.5 }, { who: "chest", do: "open", from: 0.5, until: 0.8 }, { who: "sam", do: "cheer", from: 0.5 }] },
-    { line: "Inside was... a giant golden pie! He ate every last crumb.", caption: "A GIANT PIE?!", cam: { shot: "medium", focus: "sam" }, acts: [{ who: "pie", do: "appear" }, { who: "sam", do: "eat", prop: "pie", bites: 4 }] },
-    { line: "Best treasure ever!", caption: "Best treasure ever!", cam: { shot: "wide", focus: "all" }, acts: [{ who: "sam", do: "laugh" }, { who: "stage", do: "confetti" }] },
-  ],
-});

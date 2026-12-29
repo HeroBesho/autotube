@@ -11,7 +11,7 @@ import { ProviderError, chatJson, safetyCheck, youtubeAccessToken, youtubeThumbn
 import { loadConfig } from "./config";
 import { STEP_LABEL, blocked, clean, makeThumbnail, makeVoice, probeSeconds, pruneRenders, setStatus, type Db, type Video } from "./pipeline";
 import { failOrPause } from "./limits";
-import { FUNNY_EXAMPLE, STORYBOARD_GUIDE, buildTown, normalizeFunny, type Board } from "./animplan";
+import { STORYBOARD_GUIDE, buildTown, normalizeFunny, type Board } from "./animplan";
 import { makeSoundtrack, writeWav } from "./animsound";
 import { renderAnimation } from "./animrender";
 import { languageFor, TONES } from "../src/lib/languages";
@@ -20,6 +20,13 @@ import { ENTERTAINMENT, TOWN_TYPE, entertainmentFor, entertainmentFromChip, type
 import { ytCategoryFor, type StoryOptions } from "../src/lib/story";
 
 const run = promisify(execFile);
+// shapes an idea can take, so the ideas do not all end up alike
+const IDEA_SHAPES = [
+  "a myth gets busted by showing what really happens", "a tiny journey inside a machine, following one thing from start to end", "two friends argue and the truth turns out to be surprising",
+  "a countdown with a funny twist at the end", "a race between two things, with a fair winner", "an experiment that goes wrong in a funny way and teaches something",
+  "someone gets lost and discovers how a place or system really works", "a strange question a kid asks, answered step by step", "a before-and-after comparison",
+  "a detective follows clues to find the real answer", "a character wants something simple and everything in the way is explained one by one", "a surprising fact revealed at the very end",
+];
 type Plan = { kind: "animation"; style: "ai" | "roblox"; title: string; description: string; tags: string[]; board: Board; trend?: string };
 const isPlan = (p: unknown): p is Plan => Boolean(p && typeof p === "object" && (p as Plan).kind === "animation" && (p as Plan).board && Array.isArray((p as Plan).board.beats));
 const pick = <T,>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -96,13 +103,28 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         board = buildTown(t, { lines: r.lines.slice(0, 5).map(String), captions: (r.captions ?? []).map(String), crowdAction: r.crowdAction, title: r.title }, "roblox");
         title = r.title; description = r.description ?? ""; tags = r.tags ?? [];
       } else {
-        const subject = topic || (so?.categories?.length ? `Something funny about: ${pick(so.categories)}.` : "A short, original, funny story with a clear punchline.");
+        // 1) a fresh idea first (different every time), 2) the storyboard that shows exactly that idea
+        const chosenCat = topic ? "" : so?.categories?.length ? pick(so.categories) : "";
+        const funnyOnly = !chosenCat || chosenCat === "Funny story";
+        const shape = pick(IDEA_SHAPES);
+        const ideaSystem =
+          `You invent ideas for 30-second animated YouTube Shorts shown as a cartoon with a narrator. Every idea must be NEW and different from earlier ones. Reply with JSON only: ` +
+          `{"title": string, "kind": "explainer" | "comedy" | "mystery" | "challenge", "idea": string (2 sentences: what happens from start to end), "learn": string (for an explainer: the true, simple facts it teaches, 3 short points; otherwise ""), "show": string[] (4-7 things the viewer SEES, such as objects, places, machines and what they do)}. ` +
+          (funnyOnly ? "Make it a funny story with a clear punchline. " : "Make it an explainer about the subject that is funny and clear: the viewer learns how something really works, with true facts told in simple words. ") +
+          `Do NOT use buried treasure, digging for a chest or eating pie unless the subject itself is about that. ${rules}`;
+        const ideaUser = [
+          topic ? `Subject from the creator: ${topic}` : chosenCat ? `Subject area: ${chosenCat}. Pick one specific, interesting thing inside it.` : "Subject: anything fun, original and surprising.",
+          `Story shape to try: ${shape}.`,
+          avoid ? `Earlier titles, do not repeat or imitate: ${avoid}` : "",
+        ].filter(Boolean).join("\n");
+        const idea = await chatJson<Record<string, unknown>>(cfg.script, ideaSystem, ideaUser, 1);
+        const subject = `${String(idea.title ?? "")}: ${String(idea.idea ?? "")}${idea.learn ? ` Teach this: ${String(idea.learn)}` : ""}${Array.isArray(idea.show) ? ` Show: ${idea.show.map(String).join("; ")}.` : ""}`.trim();
         const beatsN = Math.max(4, Math.min(8, Math.round(secs / 5)));
         const system =
-          `You write short funny animated films for a YouTube Short, played on a stage by code in a ${style === "roblox" ? "blocky Roblox-style 3D world" : "flat 2D cartoon look"} and narrated aloud. Reply with JSON only, in exactly this shape: ` +
+          `You write short animated films for a YouTube Short, played on a stage by code in a ${style === "roblox" ? "blocky Roblox-style 3D world" : "flat 2D cartoon look"} and narrated aloud. Reply with JSON only, in exactly this shape: ` +
           `{"title": string (max 80), "description": string (2 sentences), "tags": string[] (5-8), "setting": "meadow|town|night|room", "cast": [...], "crowd": null or {"count": n}, "props": [...], "beats": [{"line": string (spoken, 8-20 words), "caption": string (max 40 chars), "cam": {...}, "acts": [...]}]}. ` +
-          `Use ${beatsN} beats, about ${words} words of spoken lines in total. The story must be funny, visual and end on a payoff.\n${STORYBOARD_GUIDE}\n${rules}\nExample of the exact format (a different story!):\n${FUNNY_EXAMPLE}`;
-        const user = [`Idea: ${subject}`, pickd.label && pickd.label !== "Funny story" ? `Kind of video: ${pickd.label}.` : "", avoid ? `Earlier titles, do not repeat: ${avoid}` : ""].filter(Boolean).join("\n");
+          `Use ${beatsN} beats, about ${words} words of spoken lines in total. The first beat is a hook that makes people keep watching, the last beat is a payoff.\n${STORYBOARD_GUIDE}\n${rules}`;
+        const user = [`Make a storyboard for exactly this idea (do not change the idea, and make what is on stage match the narration): ${subject}`, pickd.label && pickd.label !== "Funny story" ? `Kind of video: ${pickd.label}.` : "", avoid ? `Earlier titles, do not repeat: ${avoid}` : ""].filter(Boolean).join("\n");
         let r: Record<string, unknown> | null = null;
         let lastErr = "";
         for (let attempt = 0; attempt < 2 && !r; attempt++) {

@@ -219,4 +219,64 @@
     st.cam = { focus: lerp(prev.f, cur.f, k), zoom: lerp(prev.z, cur.z, k) * (1 + 0.03 * seg(t, 0, M.total)) };
     return st;
   };
+
+  // ---------------------------------------------------------------- explainer props
+  // Flat pictures that explain things (computers, servers, clouds...). One drawing is used by both looks: the 2D stage draws it as is,
+  // the 3D stage stands it up as a standing board. Coordinates: the picture sits on the ground at (0,0), about 220 wide and 240 tall, y goes up as negative.
+  A.ICON_KINDS = ["computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
+  A.iconSvg = function (kind, p, t) {
+    const S = "#26303f", W = 7, a = (v) => v.toFixed(1);
+    const label = p.text ? String(p.text).slice(0, 12) : "";
+    const tag = label ? `<g transform="translate(0 28)"><rect x="-90" y="-4" width="180" height="40" rx="12" fill="#fff" stroke="${S}" stroke-width="5"/><text x="0" y="25" text-anchor="middle" font-size="26" font-weight="800" font-family="sans-serif" fill="${S}">${label.replace(/[<>&]/g, "")}</text></g>` : "";
+    let b = "";
+    if (kind === "computer") {
+      const txt = label ? `<text x="0" y="-128" text-anchor="middle" font-size="30" font-weight="800" font-family="monospace" fill="#7dffb0">${label.replace(/[<>&]/g, "")}</text>` : "";
+      b = `<rect x="-24" y="-30" width="48" height="30" fill="#8d99aa" stroke="${S}" stroke-width="${W}"/><rect x="-60" y="-12" width="120" height="14" rx="7" fill="#aab6c6" stroke="${S}" stroke-width="${W}"/>` +
+        `<rect x="-96" y="-200" width="192" height="148" rx="14" fill="#c9d3e0" stroke="${S}" stroke-width="${W}"/><rect x="-80" y="-186" width="160" height="116" rx="6" fill="#0d1b2a"/>${txt}` +
+        `<rect x="-60" y="${a(-96 + Math.sin(t * 3) * 0)}" width="${a(40 + 40 * ((t * 0.7) % 1))}" height="8" rx="4" fill="#38bdf8" opacity="${label ? 0 : 1}"/><rect x="-60" y="-80" width="${a(70 + 20 * Math.sin(t * 2))}" height="8" rx="4" fill="#7dffb0" opacity="${label ? 0 : 1}"/>`;
+    } else if (kind === "server") {
+      for (let i = 0; i < 3; i++) { const y = -190 + i * 62; b += `<rect x="-70" y="${y}" width="140" height="52" rx="8" fill="#6b7a90" stroke="${S}" stroke-width="${W}"/>`; for (let j = 0; j < 3; j++) b += `<circle cx="${-46 + j * 22}" cy="${y + 26}" r="7" fill="${Math.sin(t * 6 + i * 2 + j * 1.3) > 0 ? "#4ade80" : "#14532d"}"/>`; b += `<rect x="14" y="${y + 18}" width="44" height="14" rx="5" fill="#3b475a"/>`; }
+    } else if (kind === "router") {
+      b = `<rect x="-85" y="-60" width="170" height="52" rx="14" fill="#e8edf5" stroke="${S}" stroke-width="${W}"/>` + [0, 1, 2, 3].map((i) => `<circle cx="${-48 + i * 32}" cy="-34" r="7" fill="${Math.sin(t * 7 + i * 1.9) > 0 ? "#38bdf8" : "#0b3b57"}"/>`).join("") + `<path d="M-55 -60 L-70 -150 M55 -60 L70 -150" stroke="${S}" stroke-width="10" stroke-linecap="round"/>`;
+      for (let k = 0; k < 3; k++) { const r = ((t * 0.9 + k / 3) % 1); b += `<path d="M${a(-26 - r * 40)} ${a(-170 - r * 10)} Q0 ${a(-215 - r * 55)} ${a(26 + r * 40)} ${a(-170 - r * 10)}" fill="none" stroke="#38bdf8" stroke-width="7" stroke-linecap="round" opacity="${a(1 - r)}"/>`; }
+    } else if (kind === "cloud") {
+      b = `<g transform="translate(0 ${a(Math.sin(t * 1.5) * 6)})"><path d="M-80 -70 Q-110 -70 -108 -100 Q-106 -128 -76 -126 Q-70 -170 -24 -168 Q18 -166 26 -134 Q70 -146 84 -112 Q112 -108 108 -84 Q104 -62 80 -66 Z" fill="#fff" stroke="${S}" stroke-width="${W}" stroke-linejoin="round"/><text x="0" y="-96" text-anchor="middle" font-size="30" font-weight="800" font-family="sans-serif" fill="${S}">${label.replace(/[<>&]/g, "")}</text></g>`;
+      return `<g>${b}</g>`;
+    } else if (kind === "globe") {
+      const rot = (t * 40) % 360;
+      b = `<circle cx="0" cy="-110" r="86" fill="#3b9cff" stroke="${S}" stroke-width="${W}"/><clipPath id="gc${p.id}"><circle cx="0" cy="-110" r="82"/></clipPath><g clip-path="url(#gc${p.id})">` +
+        [[-60, -140, 40], [30, -100, 46], [-20, -60, 30], [74, -150, 28]].map(([x, y, r], i) => `<ellipse cx="${a(((x + 100 + rot * 0.7) % 200) - 100)}" cy="${y}" rx="${r}" ry="${r * 0.6}" fill="#4ade80"/>`).join("") + `</g><path d="M-86 -110 H86 M0 -196 V-24" stroke="#ffffff" stroke-opacity=".35" stroke-width="4"/><rect x="-30" y="-22" width="60" height="22" rx="8" fill="#8d99aa" stroke="${S}" stroke-width="${W}"/>`;
+    } else if (kind === "phone") {
+      b = `<rect x="-52" y="-200" width="104" height="196" rx="20" fill="#2b3544" stroke="${S}" stroke-width="${W}"/><rect x="-42" y="-182" width="84" height="150" rx="8" fill="#0d1b2a"/><circle cx="0" cy="-18" r="7" fill="#8d99aa"/>` + (label ? `<text x="0" y="-100" text-anchor="middle" font-size="22" font-weight="800" font-family="sans-serif" fill="#7dffb0">${label.replace(/[<>&]/g, "")}</text>` : `<rect x="-30" y="-166" width="60" height="30" rx="8" fill="#38bdf8" opacity="${a(0.5 + 0.5 * Math.sin(t * 4))}"/>`);
+    } else if (kind === "bulb") {
+      const on = 0.6 + 0.4 * Math.sin(t * 5);
+      b = `<circle cx="0" cy="-130" r="${a(100 + on * 20)}" fill="#ffe66d" opacity=".25"/><path d="M-50 -130 Q-50 -196 0 -196 Q50 -196 50 -130 Q50 -96 24 -74 L24 -58 L-24 -58 L-24 -74 Q-50 -96 -50 -130Z" fill="#ffe66d" stroke="${S}" stroke-width="${W}" stroke-linejoin="round"/><rect x="-26" y="-58" width="52" height="16" rx="6" fill="#8d99aa" stroke="${S}" stroke-width="${W - 2}"/><rect x="-18" y="-42" width="36" height="14" rx="6" fill="#8d99aa" stroke="${S}" stroke-width="${W - 2}"/>`;
+    } else if (kind === "gear") {
+      const teeth = 10; let d = "";
+      for (let i = 0; i < teeth; i++) { const a0 = (i / teeth) * 6.2832, a1 = a0 + 0.3, a2 = a0 + 0.42 + 0.1, a3 = a0 + 0.62; const pt = (ang, r) => `${a(Math.cos(ang) * r)} ${a(Math.sin(ang) * r)}`; d += `${i ? "L" : "M"}${pt(a0, 66)} L${pt(a1, 66)} L${pt(a1 + 0.05, 92)} L${pt(a3 - 0.05, 92)} L${pt(a3, 66)} `; }
+      b = `<g transform="translate(0 -100) rotate(${a(t * 40)})"><path d="${d}Z" fill="#f59e0b" stroke="${S}" stroke-width="${W}" stroke-linejoin="round"/><circle r="26" fill="#fff" stroke="${S}" stroke-width="${W}"/></g>`;
+    } else if (kind === "rocket") {
+      const f = 0.7 + 0.3 * Math.sin(t * 18);
+      b = `<g transform="translate(0 ${a(-Math.sin(t * 2) * 6)})"><path d="M0 -210 Q50 -160 44 -70 L-44 -70 Q-50 -160 0 -210Z" fill="#f1f5f9" stroke="${S}" stroke-width="${W}" stroke-linejoin="round"/><circle cx="0" cy="-140" r="20" fill="#38bdf8" stroke="${S}" stroke-width="${W - 2}"/><path d="M-44 -90 L-78 -50 L-44 -60Z M44 -90 L78 -50 L44 -60Z" fill="#ef4444" stroke="${S}" stroke-width="${W - 2}" stroke-linejoin="round"/><path d="M-26 -68 Q0 ${a(-68 + 70 * f)} 26 -68Z" fill="#fb923c"/></g>`;
+    } else if (kind === "book") {
+      b = `<path d="M-96 -150 Q-48 -170 0 -146 Q48 -170 96 -150 V-30 Q48 -50 0 -26 Q-48 -50 -96 -30Z" fill="#fff" stroke="${S}" stroke-width="${W}" stroke-linejoin="round"/><path d="M0 -146 V-26" stroke="${S}" stroke-width="5"/>` + [0, 1, 2].map((i) => `<path d="M-78 ${-124 + i * 26} Q-44 ${-136 + i * 26} -14 ${-120 + i * 26} M14 ${-120 + i * 26} Q44 ${-136 + i * 26} 78 ${-124 + i * 26}" stroke="#94a3b8" stroke-width="5" fill="none" stroke-linecap="round"/>`).join("");
+    } else if (kind === "wifi") {
+      for (let k = 0; k < 3; k++) { const on = ((t * 1.4) % 3) > k ? 1 : 0.25; const r = 40 + k * 38; b += `<path d="M${a(-r * 0.8)} ${a(-70 - r * 0.6)} Q0 ${a(-70 - r * 1.3)} ${a(r * 0.8)} ${a(-70 - r * 0.6)}" fill="none" stroke="#38bdf8" stroke-width="14" stroke-linecap="round" opacity="${on}"/>`; }
+      b += `<circle cx="0" cy="-60" r="14" fill="#38bdf8"/>`;
+    } else if (kind === "chip") {
+      b = `<rect x="-66" y="-170" width="132" height="132" rx="14" fill="#1e3a2f" stroke="${S}" stroke-width="${W}"/><rect x="-36" y="-140" width="72" height="72" rx="8" fill="#0f2a22" stroke="#4ade80" stroke-width="4"/>` + [0, 1, 2, 3].map((i) => `<path d="M${-48 + i * 32} -170 v-18 M${-48 + i * 32} -38 v18 M-66 ${-150 + i * 32} h-18 M66 ${-150 + i * 32} h18" stroke="#cbd5e1" stroke-width="7" stroke-linecap="round"/>`).join("") + `<circle cx="0" cy="-104" r="${a(10 + 4 * Math.sin(t * 6))}" fill="#4ade80"/>`;
+    } else if (kind === "lock") {
+      b = `<path d="M-40 -110 V-140 a40 40 0 0 1 80 0 V-110" fill="none" stroke="${S}" stroke-width="14" stroke-linecap="round"/><rect x="-62" y="-116" width="124" height="96" rx="14" fill="#fbbf24" stroke="${S}" stroke-width="${W}"/><circle cx="0" cy="-76" r="12" fill="${S}"/><rect x="-5" y="-72" width="10" height="26" rx="4" fill="${S}"/>`;
+    } else if (kind === "folder") {
+      b = `<path d="M-90 -150 H-30 L-10 -130 H90 V-30 H-90Z" fill="#fbbf24" stroke="${S}" stroke-width="${W}" stroke-linejoin="round"/><rect x="-90" y="-116" width="180" height="86" rx="8" fill="#fcd34d" stroke="${S}" stroke-width="${W}"/>`;
+    }
+    return `<g>${b}${kind === "cloud" ? "" : tag}</g>`;
+  };
+
+  // a cable runs along the ground from p.x to p.x2 with little blocks of data moving along it
+  A.cablePulses = function (p, t) {
+    const n = 5, out = [], sp = p.speed || 0.5;
+    for (let i = 0; i < n; i++) out.push(((t * sp + i / n) % 1 + 1) % 1);
+    return out;
+  };
 })();

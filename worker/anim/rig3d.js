@@ -93,6 +93,13 @@
     else if (p.kind === "disco") { const pole = B(g, 4, 210, 4, "#555"); T(pole, 0, -300, 0); o.ball = G(g); T(o.ball, 0, -190, 0); const bb = B(o.ball, 40, 40, 40, "#c9d2e6"); void bb; for (let i = 0; i < 10; i++) { const c = B(o.ball, 8, 8, 8, ["#fff", "#9fd7ff", "#ffd1f0", "#e6e6ff"][i % 4], { noLines: 1 }); T(c, (rnd(i) - 0.5) * 36, (rnd(i + 3) - 0.5) * 36, 21); } o.beams = [0, 1, 2, 3, 4].map((i) => { const b = B(g, 26, 190, 26, ["#ff4fd8", "#4fd8ff", "#ffe14f", "#7bff6b", "#ff8a4f"][i], { noLines: 1 }); b.style.opacity = 0; return b; }); o.tiles = []; for (let i = 0; i < 7; i++) for (let j = 0; j < 2; j++) { const t = B(g, 40, 1.5, 40, "#fff", { noLines: 1 }); T(t, (i - 3) * 42, -1, (j - 0.5) * 44); o.tiles.push(t); } }
     else if (p.kind === "balloons") { o.bl = ["#ff4f6b", "#ffd23f", "#4fb8ff", "#7bff6b", "#c44ce0"].map((c, i) => { const b = G(g); const s = B(b, 1.5, 60, 1.5, "#888"); T(s, 0, -30, 0); const bb = B(b, 22, 28, 22, c); T(bb, 0, -74, 0); return b; }); }
     else if (p.kind === "sign") { const st = B(g, 6, 70, 6, "#8a5a2b"); T(st, 0, -35, 0); const bd = B(g, 90, 44, 6, "#d8a35b"); T(bd, 0, -90, 0); const t = document.createElement("div"); t.style.cssText = "position:absolute;left:0;top:0;width:90px;height:44px;display:flex;align-items:center;justify-content:center;font:800 13px sans-serif;color:#3a2314;text-align:center"; t.textContent = String(p.text || "").slice(0, 16); bd.faces.front.appendChild(t); }
+    else if (p.kind === "cable") {
+      const L = Math.max(40, X3(p.x2 ?? p.x + 30) - X3(p.x)); o.L = L;
+      const tr = B(g, L + 14, 6, 34, "#6b4423"); T(tr, L / 2, -2, 0); const cb = B(g, L, 11, 11, p.color || "#38bdf8"); T(cb, L / 2, -9, 0);
+      o.pulses = []; for (let i = 0; i < 5; i++) { const q = B(g, 15, 14, 14, "#fff7a8"); o.pulses.push(q); }
+    } else if (A.ICON_KINDS.includes(p.kind)) {
+      const card = G(g); o.card = card; const face = document.createElement("div"); face.style.cssText = "position:absolute;left:-110px;top:-240px;width:220px;height:260px;transform:scale(0.62);transform-origin:110px 240px;"; card.appendChild(face); o.face = face;
+    }
     else if (p.kind === "shovel") { const hnd = B(g, 5, 110, 5, "#a56f38"); T(hnd, 0, -3, 0, 90); const bl = B(g, 22, 3, 26, "#cfd8e3"); T(bl, -62, -3, 0); }
     return o;
   }
@@ -166,6 +173,8 @@
         y = 0;
       }
       if (p.kind === "hole") { const k = Math.max(0.01, lerp(0.14, 1, s.size)), vis = s.size > 0.02; o.pit.style.display = o.rim.style.display = vis ? "" : "none"; o.pit.style.transform = `translate3d(0,-0.8px,0) scale3d(${k},1,${k})`; o.rim.style.transform = `translate3d(0,-0.5px,0) scale3d(${k},1,${k})`; o.x1.style.display = o.x2.style.display = vis ? "none" : ""; T(o.x1, 0, -0.7, 0, 0, 45); T(o.x2, 0, -0.7, 0, 0, -45); [[48, 36, 1], [34, 48, 0.8], [60, 22, 0.7]].forEach(([dx, dz, sk], i) => { const kk = Math.max(0.01, s.size * sk); o.mounds[i].style.transform = `translate3d(${dx}px,${-8 * kk}px,${dz - 8}px) scale3d(${kk},${kk},${kk})`; o.mounds[i].style.display = vis ? "" : "none"; }); }
+      if (o.face) o.face.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-110 -240 220 260" width="220" height="260" style="overflow:visible">${A.iconSvg(p.kind, p, t)}</svg>`;
+      if (p.kind === "cable") A.cablePulses(p, t).forEach((k, i) => { T(o.pulses[i], k * o.L, -9, 0); o.pulses[i].style.display = s.popAge > 0.3 ? "" : "none"; });
       if (p.kind === "disco") { o.ball.style.transform = `translate3d(0,-190px,0) rotateY(${t * 60}deg)`; o.beams.forEach((b, i) => { const on = Math.sin(t * 5 + i * 1.7) > 0.2; b.style.opacity = on ? 0.22 : 0; T(b, (i - 2) * 60, -100, 20 * Math.sin(t * 2 + i), 0, 0, Math.sin(t * 2 + i) * 12); }); o.tiles.forEach((tl, i) => { const c = ["#ff4fd8", "#4fd8ff", "#ffe14f", "#7bff6b"][(Math.floor(t * 4) + i) % 4]; [...Object.values(tl.faces)].forEach((f, k) => (f.style.background = shade(c, 1))); }); }
       if (p.kind === "balloons") o.bl.forEach((b, i) => T(b, (i - 2) * 26, Math.sin(t * 1.8 + i) * 4, 0, 0, 0, Math.sin(t * 1.8 + i) * 4));
       if (p.kind === "shovel") { o.g.style.display = s.held ? "none" : ""; }
