@@ -18,8 +18,8 @@
 
   A.build = function (S) {
     const M = { S, beats: S.beats.map((b, i) => ({ ...b, i, dur: b.t1 - b.t0 })), actors: [], props: [], total: S.total || S.beats[S.beats.length - 1].t1 };
-    M.face = S.face || null;
-    for (const c of S.cast) M.actors.push({ ...c, hero: Boolean(S.face) && M.actors.length === 0, crowd: false, x0: c.start ?? 50, z: c.z ?? 0.12, phase: rnd(M.actors.length + 3) * 3 });
+    M.face = S.face || null; M.puppet = S.puppet || null;
+    for (const c of S.cast) M.actors.push({ ...c, hero: Boolean(S.face || S.puppet) && M.actors.length === 0, crowd: false, x0: c.start ?? 50, z: c.z ?? 0.12, phase: rnd(M.actors.length + 3) * 3 });
     if (S.crowd && S.crowd.count > 0) {
       const n = Math.min(12, S.crowd.count);
       for (let i = 0; i < n; i++) {
@@ -60,7 +60,7 @@
       for (const m of a.moves) {
         m.xFrom = x;
         let to = m.to;
-        if (typeof to === "string") { const o = byId(to); to = o ? (o.crowd !== undefined && o.moves ? A.xAtActor(o, m.t0) : o.x ?? o.x0 ?? 50) : 50; if (o && m.gap) to += (o.x0 < x ? 1 : -1) * m.gap; }
+        if (typeof to === "string") { const o = byId(to); to = o ? (o.crowd !== undefined && o.moves ? A.xAtActor(o, m.t0) : o.x ?? o.x0 ?? 50) : 50; if (o && m.gap) to += ((o.x0 ?? o.x) < x ? 1 : -1) * m.gap; }
         m.xTo = to + (m.offsetX || 0);
         x = m.xTo;
       }
@@ -88,7 +88,7 @@
       else if (c.face === "right") { f = 1; camera = false; away = false; last = c.t0; }
       else if (c.face === "camera") { camera = true; away = false; last = c.t0; }
       else if (c.face === "away") { away = true; last = c.t0; }
-      else if (typeof c.face === "string") { const o = M_ACTOR(a, c.face); if (o) { f = A.xAtActor(o, t) >= A.xAtActor(a, t) ? 1 : -1; camera = false; away = false; last = c.t0; } }
+      else if (typeof c.face === "string") { const o = M_ACTOR(a, c.face); const ox = o ? A.xAtActor(o, t) : (() => { const pr = CUR.props.find((q) => q.id === c.face); return pr ? pr.x : null; })(); if (ox !== null) { f = ox >= A.xAtActor(a, t) ? 1 : -1; camera = false; away = false; last = c.t0; } }
     }
     return { f, camera, away };
   }
@@ -96,9 +96,19 @@
   const M_ACTOR = (a, id) => CUR.actors.find((x) => x.id === id);
 
   // the pose of one actor (everything the rigs need to draw it) at time t
-  function poseOf(a, act, t, M) {
-    const P = { legL: 0, legR: 0, armL: 6, armR: 6, bob: Math.sin(t * 2 + a.phase) * 0.6, hop: 0, lean: 0, tilt: 0, mouth: 0, smile: 1, eyes: 0, crouch: 0, flat: 0, spin: 0, bubble: "", hold: null, shovelAng: null, y: 0, mood: "" };
-    if (!act) return P;
+  function poseOf(a, act, t, M, speaking) {
+    const ph0 = a.phase;
+    const P = { legL: Math.sin(t * 0.9 + ph0) * 1.5, legR: -Math.sin(t * 0.9 + ph0) * 1.5, armL: 9 + Math.sin(t * 1.3 + ph0) * 5, armR: 9 + Math.sin(t * 1.1 + ph0 + 1) * 5, bob: Math.sin(t * 2 + ph0) * 1.1, hop: 0, lean: Math.sin(t * 0.8 + ph0) * 1.8, tilt: Math.sin(t * 0.6 + ph0 * 1.3) * 2.2, mouth: 0, smile: 1, eyes: 0, crouch: 0, flat: 0, spin: 0, bubble: "", hold: null, shovelAng: null, y: 0, mood: "" };
+    const speak = () => {
+      if (!speaking) return;
+      const e = Math.abs(Math.sin(t * 10.5 + ph0)) * (0.55 + 0.45 * Math.sin(t * 3.1));
+      if (P.mouth < 0.15) P.mouth = 0.18 + 0.55 * e;
+      P.tilt += Math.sin(t * 4.2) * 2.5; P.bob += Math.abs(Math.sin(t * 2.1)) * 1.6;
+    };
+    if (!act) {
+      if (speaking) { speak(); P.armR = 14 + 46 * Math.max(0, Math.sin(t * 2.1 + ph0)); P.armL = 14 + 38 * Math.max(0, Math.sin(t * 1.7 + 1.5 + ph0)); P.lean += Math.sin(t * 1.4) * 2; }
+      return P;
+    }
     const ty = act.type, τ = t - act.t0 + (act.offset || 0), d = act.t1 - act.t0, p = clamp((t - act.t0) / d);
     const ph = a.phase + (act.jitter || 0);
     const sw = Math.sin(t * 9.5 + a.phase);
@@ -140,6 +150,8 @@
     else if (ty === "climb") { const s = Math.sin(t * 8 + a.phase); P.legL = 28 + s * 32; P.legR = 28 - s * 32; P.armL = 150 + s * 26; P.armR = 150 - s * 26; P.bob = Math.abs(s) * 1.5; P.mouth = 0.2; }
     else if (ty === "fall") { const k = ease(seg(t, act.t0, act.t0 + 0.35)); P.spin = k * 95 * (a.fallDir || 1); P.armL = P.armR = 170 - k * 100; P.flat = k; P.mouth = 0.9; P.eyes = 2; P.bubble = "!"; }
     else if (ty === "give") { P.armR = 90; P.mouth = 0.3; }
+    if (speaking && ["point", "think", "face", "shrug", "wave", "give", "surprised", "sad"].includes(ty)) { speak(); if (ty === "point") P.armL = 14 + 40 * Math.max(0, Math.sin(t * 2.3 + ph0)); }
+    else if (speaking && ["walk", "run"].includes(ty)) speak();
     return P;
   }
 
@@ -152,10 +164,12 @@
     const beat = M.beats.find((b) => t >= b.t0 && t < b.t1) || M.beats[M.beats.length - 1];
     st.beat = beat; st.caption = beat.caption ?? beat.line ?? "";
     // actors
+    const casts = M.actors.filter((q) => !q.crowd);
+    const spkId = (() => { const c = beat.cam || {}; if (typeof c.focus === "string" && casts.some((q) => q.id === c.focus)) return c.focus; return casts.length ? casts[(casts.length > 1 && typeof c.focus !== "string" ? beat.i : 0) % casts.length].id : null; })();
     for (const a of M.actors) {
       let act = activeAct(a, t);
       const x = A.xAtActor(a, t), fc = facingAt(a, t);
-      const pose = poseOf(a, act, t, M);
+      const pose = poseOf(a, act, t, M, !a.crowd && a.id === spkId);
       // climbing / falling height
       let y = 0;
       for (const c of a.acts) {
@@ -212,24 +226,54 @@
     }
     for (const s of st.props) if (s.kind === "chest" && s.glow > 0) for (let i = 0; i < 9; i++) { const ph = (((t - 12) * 1.2 + i * 0.11) % 1 + 1) % 1; st.fx.push({ kind: "spark", at: s.id, age: ph, seed: i, strength: s.glow }); }
     for (const c of M.stageActs) if (c.type === "confetti" && t >= c.t0 && t < c.t1 + 2.5) for (let i = 0; i < 46; i++) { const age = t - c.t0 - A.rnd(i) * 0.6; if (age >= 0 && age < 3) st.fx.push({ kind: "confetti", age, seed: i }); }
-    // camera
-    const camTarget = (b) => { const c = b.cam || {}; const z = c.shot === "close" ? 1.55 : c.shot === "medium" ? 1.28 : 1.0; let f = 50; if (typeof c.focus === "number") f = c.focus; else if (c.focus && c.focus !== "all") { const a = M.actors.find((q) => q.id === c.focus); f = a ? A.xAtActor(a, clamp(t, b.t0, b.t1)) : 50; } else { const casts = M.actors.filter((q) => !q.crowd); f = casts.length ? casts.reduce((s, q) => s + A.xAtActor(q, clamp(t, b.t0, b.t1)), 0) / casts.length : 50; if (b.cam && b.cam.shot === "wide" && S.crowd) f = 50; }
-      return { f: clamp(f, 25, 75), z }; };
-    const cur = camTarget(beat), prev = beat.i > 0 ? camTarget(M.beats[beat.i - 1]) : cur, k = ease(seg(t, beat.t0 - 0.1, beat.t0 + 0.7));
-    st.cam = { focus: lerp(prev.f, cur.f, k), zoom: lerp(prev.z, cur.z, k) * (1 + 0.03 * seg(t, 0, M.total)) };
+    // camera: every beat has its own slow move (push in, drift sideways, pull out), blended smoothly from the last beat, plus a little handheld sway
+    const focusOf = (b, tt) => {
+      const c = b.cam || {};
+      if (typeof c.focus === "number") return c.focus;
+      if (c.focus && c.focus !== "all") {
+        const a = M.actors.find((q) => q.id === c.focus);
+        if (a) return A.xAtActor(a, tt);
+        const pr = M.props.find((q) => q.id === c.focus);
+        if (pr) return pr.x;
+      }
+      const cs = M.actors.filter((q) => !q.crowd);
+      if (b.cam && b.cam.shot === "wide" && S.crowd) return 50;
+      return cs.length ? cs.reduce((s2, q) => s2 + A.xAtActor(q, tt), 0) / cs.length : 50;
+    };
+    const camAt = (b, tt) => {
+      tt = clamp(tt, b.t0, b.t1);
+      const c = b.cam || {}, shot = c.shot === "close" ? 2 : c.shot === "medium" ? 1 : 0;
+      const q = ease(seg(tt, b.t0, b.t1)), mode = b.i % 4, dir = b.i % 2 ? -1 : 1;
+      let z = [1.1, 1.45, 1.9][shot], df = 0, yaw = 0;
+      if (mode === 0) { z *= 1 + 0.15 * q; yaw = -6 + 8 * q; }
+      else if (mode === 1) { z *= 1.1 - 0.04 * q; df = 8 * dir * (q - 0.5); yaw = 6 * dir * (q - 0.5) * 2; }
+      else if (mode === 2) { z *= 1.16 - 0.16 * q; yaw = 5 - 9 * q; }
+      else { z *= 1 + 0.08 * q; df = -7 * dir * (q - 0.5); yaw = -4 * dir * (q - 0.5) * 2; }
+      const f = clamp(focusOf(b, tt) + df, 22, 78);
+      return { f, z, fy: [880, 845, 800][shot], yaw };
+    };
+    const cur = camAt(beat, t), prev = beat.i > 0 ? camAt(M.beats[beat.i - 1], M.beats[beat.i - 1].t1) : cur, k = ease(seg(t, beat.t0, beat.t0 + 0.9));
+    st.cam = { focus: lerp(prev.f, cur.f, k) + Math.sin(t * 0.7) * 0.6, zoom: lerp(prev.z, cur.z, k) * (1 + 0.012 * Math.sin(t * 0.9)), fy: lerp(prev.fy, cur.fy, k), yaw: lerp(prev.yaw, cur.yaw, k) + 2.5 * Math.sin(t * 0.45) };
     return st;
   };
 
   // ---------------------------------------------------------------- explainer props
   // Flat pictures that explain things (computers, servers, clouds...). One drawing is used by both looks: the 2D stage draws it as is,
   // the 3D stage stands it up as a standing board. Coordinates: the picture sits on the ground at (0,0), about 220 wide and 240 tall, y goes up as negative.
-  A.ICON_KINDS = ["computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
+  A.ICON_KINDS = ["pc", "computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
   A.iconSvg = function (kind, p, t) {
     const S = "#26303f", W = 7, a = (v) => v.toFixed(1);
     const label = p.text ? String(p.text).slice(0, 12) : "";
     const tag = label ? `<g transform="translate(0 28)"><rect x="-90" y="-4" width="180" height="40" rx="12" fill="#fff" stroke="${S}" stroke-width="5"/><text x="0" y="25" text-anchor="middle" font-size="26" font-weight="800" font-family="sans-serif" fill="${S}">${label.replace(/[<>&]/g, "")}</text></g>` : "";
     let b = "";
-    if (kind === "computer") {
+    if (kind === "pc") {
+      const txt = label ? `<text x="-30" y="-142" text-anchor="middle" font-size="26" font-weight="800" font-family="monospace" fill="#7dffb0">${label.replace(/[<>&]/g, "")}</text>` : "";
+      const bars = label ? "" : `<rect x="-80" y="-170" width="${a(50 + 40 * ((t * 0.7) % 1))}" height="8" rx="4" fill="#38bdf8"/><rect x="-80" y="-150" width="${a(70 + 20 * Math.sin(t * 2))}" height="8" rx="4" fill="#7dffb0"/><rect x="-80" y="-130" width="${a(40 + 30 * Math.sin(t * 1.3 + 1))}" height="8" rx="4" fill="#f59e0b"/>`;
+      b = `<rect x="-36" y="-92" width="22" height="30" fill="#8d99aa" stroke="${S}" stroke-width="${W}"/><rect x="-62" y="-66" width="76" height="14" rx="7" fill="#aab6c6" stroke="${S}" stroke-width="${W}"/>` +
+        `<rect x="-106" y="-204" width="160" height="118" rx="12" fill="#c9d3e0" stroke="${S}" stroke-width="${W}"/><rect x="-92" y="-190" width="132" height="90" rx="5" fill="#0d1b2a"/>${txt}${bars}` +
+        `<rect x="-98" y="-40" width="116" height="18" rx="7" fill="#aab6c6" stroke="${S}" stroke-width="${W - 2}"/>` + [0, 1, 2, 3, 4, 5, 6].map((i) => `<rect x="${-88 + i * 15}" y="-35" width="10" height="7" rx="2" fill="#6b7a90"/>`).join("") +
+        `<rect x="62" y="-198" width="50" height="170" rx="9" fill="#8d99aa" stroke="${S}" stroke-width="${W}"/><rect x="72" y="-182" width="30" height="8" rx="3" fill="#3b475a"/><circle cx="87" cy="-130" r="17" fill="#3b475a" stroke="#26303f" stroke-width="4"/><circle cx="87" cy="-130" r="${a(6 + 3 * Math.sin(t * 9))}" fill="#aab6c6"/><circle cx="87" cy="-52" r="7" fill="${Math.sin(t * 3) > -0.3 ? "#4ade80" : "#14532d"}"/>`;
+    } else if (kind === "computer") {
       const txt = label ? `<text x="0" y="-128" text-anchor="middle" font-size="30" font-weight="800" font-family="monospace" fill="#7dffb0">${label.replace(/[<>&]/g, "")}</text>` : "";
       b = `<rect x="-24" y="-30" width="48" height="30" fill="#8d99aa" stroke="${S}" stroke-width="${W}"/><rect x="-60" y="-12" width="120" height="14" rx="7" fill="#aab6c6" stroke="${S}" stroke-width="${W}"/>` +
         `<rect x="-96" y="-200" width="192" height="148" rx="14" fill="#c9d3e0" stroke="${S}" stroke-width="${W}"/><rect x="-80" y="-186" width="160" height="116" rx="6" fill="#0d1b2a"/>${txt}` +

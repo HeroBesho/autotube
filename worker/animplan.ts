@@ -5,13 +5,14 @@ import type { EntertainmentType } from "../src/lib/animation";
 
 export type Cast = { id: string; name: string; skin: string; shirt: string; pants: string; hair: string; hairColor: string; start: number; face: string };
 export type Prop = { id: string; kind: string; x: number; z: number; hidden?: boolean; food?: string; h?: number; text?: string; from?: string; each?: string; color?: string; x2?: number; speed?: number };
-export type Act = { who: string; do: string; to?: number | string; prop?: string; target?: string; face?: string; from?: number; until?: number; bites?: number; dir?: string };
+export type Act = { gap?: number; who: string; do: string; to?: number | string; prop?: string; target?: string; face?: string; from?: number; until?: number; bites?: number; dir?: string };
 export type Beat = { line: string; caption: string; cam: { shot: string; focus: string | number }; acts: Act[]; t0?: number; t1?: number };
-export type Board = { title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number; face?: string };
+export type Puppet = { w: number; h: number; box: { x: number; y: number; w: number; h: number }; body: string; head: string; neck: { x: number; y: number; r: number }; limbs: { src: string; x: number; y: number; r: number; baseAngle: number; side: 1 | -1 }[] };
+export type Board = { puppet?: Puppet; title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number; face?: string };
 
 export const SETTINGS = ["meadow", "town", "room", "night"];
 // pictures that explain things; they match ICON_KINDS in worker/anim/core.js
-export const ICON_KINDS = ["computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
+export const ICON_KINDS = ["pc", "computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
 export const PROP_KINDS = ["tree", "house", "ladder", "chest", "food", "disco", "balloons", "sign", "hole", "shovel", "cable", ...ICON_KINDS];
 export const FOODS = ["pie", "cake", "pizza"];
 export const HAIRS = ["cap", "pony", "short", "long", "bald", "beanie"];
@@ -51,7 +52,7 @@ function cleanCast(raw: unknown): Cast[] {
 }
 
 /** Checks a storyboard the writer made for a funny story and returns one the engine can play. Throws when it is not usable. */
-export function normalizeFunny(raw: unknown, style: "ai" | "roblox"): Board {
+export function normalizeFunny(raw: unknown, style: "ai" | "roblox", opts: { allowTreasure?: boolean } = {}): Board {
   const r = (raw ?? {}) as Record<string, unknown>;
   const cast = cleanCast(r.cast);
   const crowdCount = Math.round(num((r.crowd as { count?: unknown } | null)?.count, 0, 0, 12));
@@ -63,6 +64,7 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox"): Board {
     const o = (p ?? {}) as Record<string, unknown>;
     const kind = String(o.kind ?? "");
     if (!PROP_KINDS.includes(kind)) continue;
+    if (!opts.allowTreasure && ["chest", "hole", "shovel", "food"].includes(kind)) continue; // buried treasure and pie only when the idea is about them
     let id = slug(o.id) || `${kind}${props.length + 1}`;
     while (props.some((x) => x.id === id) || cast.some((c) => c.id === id) || ["crowd", "all", "stage"].includes(id)) id += "2";
     const prop: Prop = { id, kind, x: num(o.x, 50, 2, 98), z: num(o.z, kind === "tree" || kind === "house" ? 0.55 : 0.2, 0, 0.9) };
@@ -81,6 +83,14 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox"): Board {
   // pictures standing too close would hide each other: spread them along the stage
   const pics = props.filter((p) => ICON_KINDS.includes(p.kind)).sort((a, b) => a.x - b.x);
   for (let i = 1; i < pics.length; i++) if (pics[i].x - pics[i - 1].x < 17 && Math.abs(pics[i].z - pics[i - 1].z) < 0.3) pics[i].x = Math.min(96, pics[i - 1].x + 17);
+  // people stand BESIDE a picture, never in front of it, and not on top of each other
+  const picsAll = props.filter((p) => ICON_KINDS.includes(p.kind));
+  for (const c of cast) {
+    for (const pic of picsAll) if (Math.abs(c.start - pic.x) < 24) c.start = num(pic.x + (c.start >= pic.x ? 1 : -1) * 26, c.start, 6, 94);
+  }
+  for (const c of cast) for (const pic of picsAll) if (Math.abs(c.start - pic.x) < 20) c.start = num(pic.x + (pic.x > 50 ? -1 : 1) * 26, c.start, 6, 94);
+  const byStart = cast.slice().sort((a, b) => a.start - b.start);
+  for (let i = 1; i < byStart.length; i++) if (byStart[i].start - byStart[i - 1].start < 26) byStart[i].start = Math.min(94, byStart[i - 1].start + 26);
   const propById = (id: string) => props.find((p) => p.id === id);
   for (const p of props) if (p.kind === "food") {
     const from = slug((((raw as Record<string, unknown>).props as Record<string, unknown>[] | undefined) ?? []).find((q) => slug(q.id) === p.id)?.from);
@@ -115,7 +125,7 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox"): Board {
     const shot = SHOTS.includes(String(cam.shot)) ? String(cam.shot) : "medium";
     let focus: string | number = "all";
     if (typeof cam.focus === "number") focus = num(cam.focus, 50, 0, 100);
-    else { const f = resolveWho(cam.focus); if (f && f !== "stage" && f !== "all" && f !== "crowd" && !propById(f)) focus = f; }
+    else { const f = resolveWho(cam.focus); if (f && f !== "stage" && f !== "all" && f !== "crowd") focus = f; }
     const acts: Act[] = [];
     for (const a of (Array.isArray(o.acts) ? o.acts : []).slice(0, 14)) {
       const ao = (a ?? {}) as Record<string, unknown>;
@@ -136,7 +146,9 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox"): Board {
       const tg = resolveRef(ao.target);
       if (tg) out.target = tg;
       if (["left", "right", "camera", "away"].includes(String(ao.face))) out.face = String(ao.face);
-      else { const f = resolveRef(ao.face); if (f && castIds.includes(f)) out.face = f; }
+      else { const f = resolveRef(ao.face); if (f && (castIds.includes(f) || ICON_KINDS.includes(propById(f)?.kind ?? ""))) out.face = f; }
+      if (act === "point" && !out.face && tg && propById(tg)) out.face = tg;
+      if (out.to !== undefined && typeof out.to === "string") { const tp = propById(out.to); if (tp && (ICON_KINDS.includes(tp.kind) || ["tree", "house", "sign"].includes(tp.kind))) out.gap = 24; }
       if (act === "eat") { const food = out.prop && propById(out.prop)?.kind === "food" ? out.prop : props.find((p) => p.kind === "food")?.id; if (!food) continue; out.prop = food; out.bites = Math.round(num(ao.bites, 4, 2, 6)); }
       if (act === "dig") { const hole = out.target && propById(out.target)?.kind === "hole" ? out.target : props.find((p) => p.kind === "hole")?.id; if (!hole) continue; out.target = hole; const sh = props.find((p) => p.kind === "shovel"); if (sh && !out.prop) out.prop = sh.id; }
       if (act === "climb") { const lad = out.prop && propById(out.prop)?.kind === "ladder" ? out.prop : props.find((p) => p.kind === "ladder")?.id; if (!lad) continue; out.prop = lad; if (ao.dir === "down") out.dir = "down"; }
@@ -205,13 +217,14 @@ CROWD: null, or {"count": 6-12} for a group of townspeople who act together with
 PROPS (up to 12, each with id, kind, x, z):
  - scenery: tree, house, sign (text up to 14 chars), balloons, disco, ladder (h = height 60-170; each:"crowd" gives every crowd member a ladder).
  - story objects: shovel (carried), hole (what a dig act opens), chest (starts buried: appear, rise, open), food (food: pie|cake|pizza, "from":"<chest id>" makes it fly out of the chest).
- - EXPLAINING PICTURES (these show what the narrator talks about, "text" is an optional short label, up to 12 characters): computer (the label shows on its screen), server (blinking rack), router (sends waves), cloud, globe (turning), phone, bulb (an idea), gear (turning), rocket, book, wifi, chip, lock, folder.
+ - EXPLAINING PICTURES (these show what the narrator talks about, "text" is an optional short label, up to 12 characters): pc (a whole desktop computer: monitor, keyboard and tower; "text" shows on the screen), computer (a monitor), server (blinking rack), router (sends waves), cloud, globe (turning), phone, bulb (an idea), gear (turning), rocket, book, wifi, chip, lock, folder.
  - cable: runs along the ground inside a cut-away trench from x to "x2" with blocks of data moving along it ("color" optional). Use it to show cables, roads, pipes, wires, journeys.
  Props can start hidden ("hidden": true) and then "appear". Spread pictures out: keep at least 18 units between neighbours.
+LAYOUT: the screen is tall (vertical), so use the stage like a stage: keep everything between x=8 and x=92, people at least 26 units apart, and a person stands BESIDE a picture (22+ units away, turned toward it, using "point"), never in front of it. Never describe a thing as lying around: a computer is a "pc" picture, not loose parts. Use one or two pictures per beat, not all of them at once.
 ACTIONS for people (who = a cast id, "crowd" or "all"): walk or run (with "to": a number 0-100 or another id), wave, jump, dance, cheer, clap, laugh, surprised, scared, think, point (use it while explaining a picture), sad, shrug, sit, dig ("target": a hole id, "prop": the shovel id), eat ("prop": a food id, "bites": 3-5), climb ("prop": a ladder id), fall, face ("face":"left|right|camera|away|<id>").
 ACTIONS for props (who = the prop id): appear, vanish, open (chest), rise (chest, out of the ground), grow, shake. who:"stage" with do:"confetti" throws confetti.
 Every act can have "from" and "until" (0 to 1: the part of the beat it is active).
-CAMERA per beat: {"shot":"wide|medium|close","focus":"all" | a cast id | a number 0-100}.
+CAMERA per beat: {"shot":"wide|medium|close","focus":"all" | a cast id | a prop id | a number 0-100} (use close on the thing being explained, and vary the shots; the camera moves by itself).
 RULES: what the viewer SEES must match what the narrator SAYS in that beat (say "the cable", show the cable). Use only the objects the idea needs: do NOT dig, bury treasure, open chests or eat pie unless the idea is about that. A person who digs or eats stands about 8-12 units left of the thing, so walk them there first. Only use ids you created. One clear thing per beat, end on a payoff. Never use real people or brands.
 FORMAT of the answer (the values here are only placeholders, write your own story): {"title":"...","description":"...","tags":["..."],"setting":"room","cast":[{"id":"a","name":"A","skin":"#f2b98a","shirt":"#2b7fff","pants":"#1e293b","hair":"short","hairColor":"#26150b","start":15,"face":"right"}],"crowd":null,"props":[{"id":"p1","kind":"cloud","x":50,"z":0.6,"text":"..."}],"beats":[{"line":"spoken words","caption":"short caption","cam":{"shot":"wide","focus":"all"},"acts":[{"who":"a","do":"point"},{"who":"p1","do":"appear"}]}]}`;
 

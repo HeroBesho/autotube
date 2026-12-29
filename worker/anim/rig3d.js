@@ -16,6 +16,9 @@
   const windows = (box, base, win, cw = 22, ch = 30) => { const f = box.faces.front; f.style.background = `linear-gradient(180deg, ${base} 0 8px, transparent 8px ${ch - 6}px, ${base} ${ch - 6}px ${ch}px) 0 0/${cw}px ${ch}px, linear-gradient(90deg, ${base} 0 7px, ${win} 7px ${cw - 3}px, ${base} ${cw - 3}px ${cw}px) 0 0/${cw}px ${ch}px`; };
   const planeDiv = (w, d, x, z, bg, y = 0) => { const p = document.createElement("div"); p.className = "f"; p.style.cssText = `width:${w}px;height:${d}px;left:${-w / 2}px;top:${-d / 2}px;transform:translate3d(${x}px,${y}px,${z}px) rotateX(90deg);backface-visibility:visible;box-shadow:none;background:${bg}`; world.appendChild(p); return p; };
 
+  const shadowDiv = (parent, w, d, op = 0.5) => { const e = document.createElement("div"); e.className = "f"; e.style.cssText = `width:${w}px;height:${d}px;left:${-w / 2}px;top:${-d / 2}px;transform:translate3d(0,-0.6px,0) rotateX(90deg);backface-visibility:visible;box-shadow:none;border-radius:50%;background:radial-gradient(closest-side,rgba(10,10,30,${op}),rgba(10,10,30,${op * 0.45}) 60%,rgba(10,10,30,0))`; parent.appendChild(e); return e; };
+  const SHW3 = { tree: 100, house: 230, ladder: 56, sign: 64, balloons: 50, disco: 80, chest: 90, pc: 110, computer: 90, server: 70, router: 84, globe: 64, phone: 46, bulb: 44, gear: 70, rocket: 46, book: 90, chip: 64, lock: 60, folder: 86 };
+
   // ---------------------------------------------------------------- backdrops
   function backdrop(setting) {
     const sky = document.getElementById("stage");
@@ -61,9 +64,23 @@
     if (style === "cap") { const c = B(neck, 40, 11, 40, hc); T(c, 0, -40, 0); const br = B(neck, 40, 3, 16, hc); T(br, 0, -35, 26); }
     else if (style === "beanie") { const c = B(neck, 40, 14, 40, hc); T(c, 0, -42, 0); const pom = B(neck, 9, 9, 9, "#fff"); T(pom, 0, -53, 0); const rim = B(neck, 41, 5, 41, "#fff"); T(rim, 0, -34, 0); }
     else if (style !== "bald") { const c = B(neck, 40, 10, 40, hc); T(c, 0, -40, 0); const bk = B(neck, 40, style === "long" ? 44 : 30, 10, hc); T(bk, 0, style === "long" ? -16 : -22, -17); if (style === "pony") { const pt = B(neck, 9, 28, 9, hc); T(pt, 15, -4, -24); const bw = B(neck, 11, 5, 11, "#ff4f9a"); T(bw, 15, -20, -24); } }
+    shadowDiv(root, a.crowd ? 52 : 70, a.crowd ? 30 : 40, 0.5);
+    let pup = null;
+    if (a.hero && M && M.puppet) {
+      // the person's own character: a flat standee that always faces the camera, with moving arms and head
+      const P0 = M.puppet, bx = P0.box, kk = 128 / bx.h, ox = bx.x + bx.w / 2, oy = bx.y + bx.h;
+      [...legs, torso, ...arms, neck].forEach((e) => (e.style.display = "none"));
+      const pg = G(root);
+      const ps = document.createElement("div"); ps.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;transform:translate(${-ox * kk}px,${-oy * kk}px) scale(${kk})`; pg.appendChild(ps);
+      const img = (src, l, t, w, hh, parent) => { const i = document.createElement("img"); i.src = src; i.style.cssText = `position:absolute;left:${l}px;top:${t}px;width:${w}px;height:${hh}px;max-width:none`; parent.appendChild(i); return i; };
+      img(P0.body, 0, 0, P0.w, P0.h, ps);
+      const limbs = P0.limbs.map((l) => { const at = document.createElement("div"); at.style.cssText = `position:absolute;left:${l.x}px;top:${l.y}px;width:0;height:0`; ps.appendChild(at); const rot = document.createElement("div"); rot.style.cssText = "position:absolute;left:0;top:0;width:0;height:0"; at.appendChild(rot); img(l.src, -l.r, -l.r, l.r * 2, l.r * 2, rot); return { rot, l }; });
+      const at = document.createElement("div"); at.style.cssText = `position:absolute;left:${P0.neck.x}px;top:${P0.neck.y}px;width:0;height:0`; ps.appendChild(at); const hr = document.createElement("div"); hr.style.cssText = "position:absolute;left:0;top:0;width:0;height:0"; at.appendChild(hr); img(P0.head, -P0.neck.r, -P0.neck.r, P0.neck.r * 2, P0.neck.r * 2, hr);
+      pup = { pg, limbs, hr };
+    }
     const q = document.createElement("div"); q.className = "q"; q.style.opacity = 0; world.appendChild(q);
     const shovelH = B(arms[1], 5, 112, 5, "#a56f38"); T(shovelH, 0, 62, 0); const shovelB = B(arms[1], 22, 26, 3, "#cfd8e3"); T(shovelB, 0, 128, 0); shovelH.style.display = shovelB.style.display = "none";
-    return { root, legs, arms, neck, head, mouth, e1, e2, q, shovelH, shovelB, a, sc, ry: 0, lastT: -9, tgt: 0, chT: -9, prev: 0 };
+    return { pup, root, legs, arms, neck, head, mouth, e1, e2, q, shovelH, shovelB, a, sc, ry: 0, lastT: -9, tgt: 0, chT: -9, prev: 0 };
   }
   function setMouth(p, m, smile = 1) {
     const s = p.mouth.style;
@@ -80,6 +97,7 @@
   }
   function buildProp(p) {
     const g = G(), o = { g, p };
+    if (SHW3[p.kind]) shadowDiv(g, SHW3[p.kind], SHW3[p.kind] * 0.5, 0.42);
     if (p.kind === "tree") { const tr = B(g, 38, 190, 38, "#8a5a2b"); T(tr, 0, -95, 0); [[0, -226, 0, 150, 64, 150, "#2e9f45"], [0, -276, 0, 112, 48, 112, "#3bb352"], [0, -310, 0, 68, 30, 68, "#4cd066"], [-70, -216, 10, 64, 52, 64, "#37b04e"], [72, -210, -6, 70, 50, 64, "#37b04e"], [2, -214, 60, 80, 50, 50, "#34a84b"]].forEach(([x, y, z, w, h, d, c]) => { const b = B(g, w, h, d, c); T(b, x, y, z); }); [[-40, -250, 76], [30, -226, 78], [60, -260, 40], [-60, -210, 48], [0, -296, 35]].forEach(([x, y, z]) => { const b = B(g, 10, 10, 10, "#e83f4a"); T(b, x, y, z); }); }
     else if (p.kind === "house") { const col = p.color || "#ffd8a8"; const b = B(g, 200, 140, 130, col); T(b, 0, -70, 0); [[210, 22, 160], [170, 22, 122], [130, 22, 84], [90, 22, 46]].forEach(([w, h, d], i) => { const r = B(g, w, h, d, "#c8553d"); T(r, 0, -151 - i * 22, 0); }); const door = B(g, 36, 70, 4, "#8a5a2b"); T(door, 0, -35, 66); [-62, 62].forEach((x) => { const w = B(g, 38, 38, 4, "#9fd7ff"); T(w, x, -88, 66); }); const ch = B(g, 22, 50, 22, "#9a4a32"); T(ch, 62, -200, -10); }
     else if (p.kind === "ladder") { const hh = (p.h || 150) * YK + 40; o.hh = hh; const mk = (x) => { const r = B(g, 7, hh, 7, "#c98f55"); T(r, x, -hh / 2, 0); }; mk(-20); mk(20); for (let y = 18; y < hh; y += 24) { const r = B(g, 40, 6, 6, "#a96f38"); T(r, 0, -y, 0); } }
@@ -121,9 +139,9 @@
   const FW = (ry) => [Math.sin((ry * Math.PI) / 180), Math.cos((ry * Math.PI) / 180)];
   A.render3d = function (t) {
     M.t = t; const st = A.stateAt(M, t);
-    const zoomK = 2.3, z = st.cam.zoom * zoomK, fx = X3(st.cam.focus);
-    const ry = lerp(-12, -28, clamp((st.cam.zoom - 1) / 0.6)) + 3 * Math.sin(t * 0.5);
-    world.style.transform = `translate3d(0,0,-560px) scale3d(${z},${z},${z}) rotateX(-17deg) rotateY(${ry}deg) translate3d(${-fx}px,${-lerp(0, 40, clamp((st.cam.zoom - 1) / 0.6))}px,0)`;
+    const zoomK = 2.0, z = st.cam.zoom * zoomK, fx = X3(st.cam.focus);
+    const ry = -20 + st.cam.yaw * 1.5;
+    world.style.transform = `translate3d(0,0,-560px) scale3d(${z},${z},${z}) rotateX(-17deg) rotateY(${ry}deg) translate3d(${-fx}px,${-(880 - (st.cam.fy || 880)) * 0.5}px,0)`;
     document.querySelectorAll(".cl").forEach((c, i) => { c.style.left = (((t * (10 + i * 6) + i * 300) % 1000) - 250) + "px"; });
     const bb = (p, x, y, zz, yaw) => { T(p, x, y, zz, 0, -ry - 0 * yaw, 0); p.style.transform = `translate3d(${x}px,${y}px,${zz}px) rotateY(${-ry}deg) rotateX(17deg) translate(-50%,-50%)`; };
     // ---- actors
@@ -149,6 +167,12 @@
       o.arms[1].style.transform = `translate3d(34.5px,-92px,0) rotateX(${aR}deg)`; o.arms[0].style.transform = `translate3d(-34.5px,-92px,0) rotateX(${aL}deg)`;
       o.shovelH.style.display = o.shovelB.style.display = P.hold === "shovel" ? "" : "none";
       o.neck.style.transform = `translate3d(0,-92px,0) rotateZ(${P.tilt * 0.6}deg)`;
+      if (o.pup) {
+        const face = s.camera || climbing ? 1 : s.facing;
+        o.pup.pg.style.transform = `rotateY(${-(ry + o.ry)}deg) rotateX(17deg) scaleX(${face}) rotateZ(${(P.legL - P.legR) * 0.05}deg)`;
+        o.pup.limbs.forEach(({ rot, l }) => { const th = l.side === 1 ? aR : aL; const dir = l.side === 1 ? 90 - th : 90 + th; rot.style.transform = `rotate(${dir - l.baseAngle}deg)`; });
+        o.pup.hr.style.transform = `rotate(${P.tilt * 1.3 + P.mouth * 1.5 * Math.sin(t * 9)}deg)`;
+      }
       setMouth(o, P.mouth, P.smile);
       const closed = P.eyes === 1 || P.eyes === 3 || Math.sin(t * 1.7 + a.phase) > 0.985;
       [o.e1, o.e2].forEach((e) => { e.style.height = closed ? "2px" : P.eyes === 2 ? "12px" : "9px"; e.style.top = closed ? "14px" : "11px"; });

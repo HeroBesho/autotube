@@ -11,7 +11,9 @@ import { ProviderError, chatJson, safetyCheck, youtubeAccessToken, youtubeThumbn
 import { loadConfig } from "./config";
 import { STEP_LABEL, blocked, clean, makeThumbnail, makeVoice, probeSeconds, pruneRenders, setStatus, type Db, type Video } from "./pipeline";
 import { failOrPause } from "./limits";
-import { STORYBOARD_GUIDE, buildTown, normalizeFunny, type Board } from "./animplan";
+import { STORYBOARD_GUIDE, buildTown, normalizeFunny, type Board, type Puppet } from "./animplan";
+import { buildPartsRig, readRgba } from "./rig";
+import { PART_KEYS, type PartKey } from "./parts-layout";
 import { makeSoundtrack, writeWav } from "./animsound";
 import { renderAnimation } from "./animrender";
 import { languageFor, TONES } from "../src/lib/languages";
@@ -48,6 +50,46 @@ export function decide(video: Job, chPrefs: unknown): { style: "ai" | "roblox"; 
   if (!allowed.length) throw new ProviderError("Nothing is ticked for Entertainment on this channel (Studio tab, What this channel makes). Tick at least one and try again.");
   const t = entertainmentFor(pick(allowed)) ?? ENTERTAINMENT[0];
   return { style: t.style === "either" ? "roblox" : t.style, type: t, label: t.label };
+}
+
+
+/** Your character in separate pieces (head, chest, arms, hands, legs) becomes a puppet the animation can move. Null when the pieces are not there. */
+export async function buildPuppet(db: Db, video: Video, dir: string): Promise<Puppet | null> {
+  let q = db.from("emotes").select("name,path").eq("user_id", video.user_id);
+  if (video.channel_id) q = q.eq("channel_id", video.channel_id);
+  const { data: rows } = await q.order("created_at");
+  const list = (rows ?? []) as { name: string; path: string }[];
+  const partRows = list.filter((e) => e.name.startsWith("__part_") && (PART_KEYS as readonly string[]).includes(e.name.slice(7)));
+  if (!partRows.some((e) => e.name === "__part_head") || !partRows.some((e) => e.name === "__part_body")) return null;
+  const grab = async (path: string, file: string) => {
+    const { data } = await db.storage.from("characters").download(path);
+    if (!data) throw new Error("download failed");
+    await writeFile(file, Buffer.from(await data.arrayBuffer()));
+    return file;
+  };
+  const files: Partial<Record<PartKey, string>> = {};
+  for (const r of partRows) files[r.name.slice(7) as PartKey] = await grab(r.path, join(dir, `part-${r.name.slice(7)}.png`));
+  const modelRow = list.find((e) => e.name === "__model");
+  let model: string | null = null;
+  if (modelRow) { try { model = await grab(modelRow.path, join(dir, "model.png")); } catch { model = null; } }
+  const rig = await buildPartsRig(files, model, dir, "pp");
+  const k = Math.min(1, 620 / rig.h);
+  const enc = async (file: string) => {
+    const out = file.replace(/\.png$/, "") + "-s.png";
+    await run("ffmpeg", ["-y", "-loglevel", "error", "-i", file, "-vf", `scale=round(iw*${k}):round(ih*${k}):flags=lanczos`, "-frames:v", "1", out]);
+    return `data:image/png;base64,${(await readFile(out)).toString("base64")}`;
+  };
+  // the box around the drawn character (the canvas can have empty margins)
+  const pv = await readRgba(rig.preview ?? rig.body);
+  let x0 = pv.w, y0 = pv.h, x1 = 0, y1 = 0;
+  for (let y = 0; y < pv.h; y++) for (let x = 0; x < pv.w; x++) if (pv.px[(y * pv.w + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 <= x0 || y1 <= y0) { x0 = 0; y0 = 0; x1 = pv.w - 1; y1 = pv.h - 1; }
+  const limbs: Puppet["limbs"] = [];
+  for (const l of rig.limbs ?? []) limbs.push({ src: await enc(l.file), x: l.x * k, y: l.y * k, r: l.r * k, baseAngle: l.baseAngle, side: l.side });
+  return {
+    w: rig.w * k, h: rig.h * k, box: { x: x0 * k, y: y0 * k, w: (x1 - x0 + 1) * k, h: (y1 - y0 + 1) * k },
+    body: await enc(rig.body), head: await enc(rig.head), neck: { x: rig.neck.x * k, y: rig.neck.y * k, r: rig.neck.r * k }, limbs,
+  };
 }
 
 export async function processAnimation(db: Db, video: Video): Promise<void> {
@@ -130,7 +172,7 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         for (let attempt = 0; attempt < 2 && !r; attempt++) {
           const raw = await chatJson<Record<string, unknown>>(cfg.script, system + (lastErr ? `\nYour last answer was refused: ${lastErr}. Fix it.` : ""), user);
           try {
-            board = normalizeFunny(raw, style);
+            board = normalizeFunny(raw, style, { allowTreasure: /treasure|buried|\bbury|\bdig|chest|pirate|\bpie\b|shovel|\bhole\b/i.test(`${topic} ${subject}`) });
             r = raw;
             title = String(raw.title ?? board.title);
             description = String(raw.description ?? "");
@@ -216,9 +258,16 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         const graph = `${filters.join(";")};${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.95[a]`;
         await run("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", graph, "-map", "[a]", "-ar", "44100", "-ac", "2", mixed]);
 
-        // "with my character": the person's own head is placed on the main character
+        // "with my character": the main character is made from the person's own pieces (head, chest, arms, hands, legs);
+        // without pieces, only the head picture is placed on the cartoon body
         if (so && so.useCharacter !== false) {
           try {
+            const puppet = await buildPuppet(db, video, dir);
+            if (puppet) board.puppet = puppet;
+          } catch (e) {
+            log(`could not build the character from its pieces: ${e instanceof Error ? e.message : e}`);
+          }
+          if (!board.puppet) try {
             let q = db.from("emotes").select("name,path").eq("user_id", video.user_id);
             if (video.channel_id) q = q.eq("channel_id", video.channel_id);
             const { data: rows } = await q.order("created_at");

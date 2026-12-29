@@ -4,7 +4,7 @@
   const NS = "http://www.w3.org/2000/svg";
   const KF = 2.5, W = 720, H = 1280, GY = 985;
   const X = (u) => 360 + (u - 50) * 6.4;
-  let svg, M, world, actorsG, propsG, fxG, bgLayers = [], actorObjs = {}, propObjs = {}, uid = 0;
+  let svg, M, world, shadowG, actorsG, propsG, fxG, bgLayers = [], actorObjs = {}, propObjs = {}, uid = 0;
   const h = (tag, attrs = {}, parent, html) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (html) e.innerHTML = html; if (parent) parent.appendChild(e); return e; };
   const rect = (p, x, y, w, hh, fill, extra = {}) => h("rect", { x, y, width: w, height: hh, fill, ...extra }, p);
   const circ = (p, cx, cy, r, fill, extra = {}) => h("circle", { cx, cy, r, fill, ...extra }, p);
@@ -20,6 +20,10 @@
       <linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6070"/><stop offset="1" stop-color="#3b3f4c"/></linearGradient>
       <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c98f55"/><stop offset="1" stop-color="#a06a38"/></linearGradient>
       <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#e8a317"/></linearGradient>
+      <radialGradient id="shd"><stop offset="0" stop-color="#101020" stop-opacity=".5"/><stop offset=".65" stop-color="#101020" stop-opacity=".24"/><stop offset="1" stop-color="#101020" stop-opacity="0"/></radialGradient>
+      <linearGradient id="bodyShade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#101030" stop-opacity=".32"/></linearGradient>
+      <radialGradient id="headShade" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#101030" stop-opacity=".25"/></radialGradient>
+      <linearGradient id="fogG" x1="0" y1="0" x2="0" y2="1"><stop offset=".42" stop-color="${c2}" stop-opacity="0"/><stop offset=".72" stop-color="${c2}" stop-opacity=".6"/><stop offset="1" stop-color="${c2}" stop-opacity=".1"/></linearGradient>
       <radialGradient id="glow"><stop offset="0" stop-color="#fff6a8"/><stop offset=".45" stop-color="#ffd54a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd54a" stop-opacity="0"/></radialGradient>`;
     rect(g, 0, 0, W, H, "url(#bgsky)");
     const layers = [];
@@ -28,6 +32,7 @@
       const sun = layer(0.02); circ(sun, 120, 170, 64, "#ffe66b"); for (let i = 0; i < 12; i++) rect(sun, -8, -118, 16, 36, "#ffe66b", { rx: 8, transform: `translate(120 170) rotate(${i * 30})` });
       layer(0.05).innerHTML = [[0, 0, 46], [48, -14, 56], [100, 0, 44], [50, 16, 50]].map(([x, y, r]) => `<circle cx="${x + 420}" cy="${y + 250}" r="${r}" fill="#fff"/>`).join("") + [[0, 0, 40], [44, -12, 50], [90, 0, 38]].map(([x, y, r]) => `<circle cx="${x + 40}" cy="${y + 330}" r="${r}" fill="#fff" opacity=".9"/>`).join("");
       h("path", { d: "M-400 800 Q 40 600 300 760 T 1100 740 L 1200 1000 L -400 1000Z", fill: "#7cd37c" }, layer(0.18));
+      rect(g, 0, 0, W, 1000, "url(#fogG)");
       h("path", { d: "M-400 860 Q 100 720 380 850 T 1100 830 L 1200 1100 L -400 1100Z", fill: "#58b85a" }, layer(0.4));
       const gr = layer(1); rect(gr, -600, 880, 2000, 600, "url(#grass)");
       for (let i = 0; i < 44; i++) { const x = rnd(i) * 1500 - 400, y = 900 + rnd(i + 50) * 330; h("path", { d: "M0 0 L-6 -22 L2 -8 L6 -26 L10 -6 L18 -18 L12 0Z", fill: "#2f8a35", transform: `translate(${x} ${y})` }, gr); }
@@ -37,6 +42,7 @@
       if (night) { const st = layer(0.02); for (let i = 0; i < 60; i++) circ(st, rnd(i) * 720, rnd(i + 5) * 600, 1.5 + rnd(i + 2) * 2, "#fff", { opacity: 0.5 + rnd(i + 8) * 0.5 }); circ(st, 560, 180, 56, "#fff6c9"); circ(st, 584, 166, 50, SKY.night[0]); }
       else { const sun = layer(0.02); circ(sun, 580, 170, 58, "#ffe66b"); layer(0.05).innerHTML = [[0, 0, 40], [44, -12, 50], [90, 0, 38]].map(([x, y, r]) => `<circle cx="${x + 80}" cy="${y + 220}" r="${r}" fill="#fff" opacity=".95"/>`).join(""); }
       const far = layer(0.2); for (let i = 0; i < 16; i++) { const w = 90 + rnd(i) * 70, hh = 240 + rnd(i + 3) * 300, x = -300 + i * 120 + rnd(i + 7) * 30; rect(far, x, 880 - hh, w, hh, night ? "#1b2150" : "#b8c9e6"); for (let r = 0; r < hh / 46; r++) for (let c = 0; c < w / 28; c++) if (rnd(i * 50 + r * 7 + c) > (night ? 0.35 : 0.8)) rect(far, x + 10 + c * 26, 880 - hh + 14 + r * 44, 14, 20, night ? "#ffd86b" : "#e6f1ff"); }
+      rect(g, 0, 0, W, 1000, "url(#fogG)");
       const mid = layer(0.45); const COLS = night ? ["#2a3170", "#352a6b", "#2b3a6e", "#3a2a5a"] : ["#ff9aa2", "#ffd166", "#7ad3c1", "#9ab6ff", "#ffb877", "#c9a7ff"];
       for (let i = 0; i < 10; i++) { const w = 150 + rnd(i + 20) * 60, hh = 300 + rnd(i + 21) * 220, x = -380 + i * 190; rect(mid, x, 900 - hh, w, hh, COLS[i % COLS.length], { rx: 6 }); rect(mid, x - 6, 900 - hh - 14, w + 12, 18, night ? "#1a1a40" : "#ffffff55", { rx: 6 }); for (let r = 0; r < hh / 70; r++) for (let c = 0; c < 3; c++) rect(mid, x + 18 + c * (w - 36) / 3, 900 - hh + 30 + r * 70, (w - 36) / 3 - 10, 40, night ? (rnd(i * 9 + r * 3 + c) > 0.4 ? "#ffd86b" : "#171b45") : "#e8f6ff", { rx: 4 }); rect(mid, x + w / 2 - 20, 900 - 56, 40, 56, "#5a3a22", { rx: 4 }); }
       const gr = layer(1); rect(gr, -600, 880, 2000, 70, night ? "#4a4a63" : "#c9c9d4"); rect(gr, -600, 940, 2000, 400, "url(#road)");
@@ -54,15 +60,15 @@
   // ---------------------------------------------------------------- characters
   function person(a) {
     const g = h("g", {}, actorsG), flip = h("g", {}, g), body = h("g", {}, flip);
-    h("ellipse", { cx: 0, cy: 4, rx: 62, ry: 12, fill: "#000", opacity: 0.18 }, g);
-    const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: a.pants }, l); h("ellipse", { cx: x + 7, cy: -4, rx: 26, ry: 13, fill: a.shoes || "#3a2a1a" }, l); l.pv = [x, -108]; return l; });
-    h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: a.shirt }, body);
+    const shadow = h("ellipse", { cx: 0, cy: 0, rx: 84, ry: 17, fill: "url(#shd)" }, shadowG);
+    const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: a.pants }, l); h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: "url(#bodyShade)" }, l); h("ellipse", { cx: x + 7, cy: -4, rx: 26, ry: 13, fill: a.shoes || "#3a2a1a" }, l); l.pv = [x, -108]; return l; });
+    h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: a.shirt }, body); h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: "url(#bodyShade)" }, body);
     h("rect", { x: -52, y: -152, width: 104, height: 12, fill: "#000", opacity: 0.18 }, body);
     const armBack = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, "stroke-linecap": "round", fill: "none" }, body), handBack = circ(body, 0, 0, 17, a.skin);
     const holdG = h("g", {}, body); // what the character holds (drawn behind the front arm so the hand grips it)
     const shovel = h("g", { opacity: 0 }, holdG); rect(shovel, -6, -90, 12, 255, "#a56f38", { rx: 6 }); rect(shovel, -24, -96, 48, 13, "#a56f38", { rx: 6 }); h("path", { d: "M-30 150 L30 150 L26 214 Q0 238 -26 214Z", fill: "#cfd8e3", stroke: "#6b7785", "stroke-width": 4 }, shovel);
     const head = h("g", {}, body);
-    circ(head, 0, -312, 68, a.skin); circ(head, -30, -296, 15, "#ff8aa0", { opacity: 0.5 }); circ(head, 30, -296, 15, "#ff8aa0", { opacity: 0.5 });
+    circ(head, 0, -312, 68, a.skin); circ(head, 0, -312, 68, "url(#headShade)"); circ(head, -30, -296, 15, "#ff8aa0", { opacity: 0.5 }); circ(head, 30, -296, 15, "#ff8aa0", { opacity: 0.5 });
     const cheeks = h("g", { opacity: 0 }, head); circ(cheeks, -52, -292, 26, a.skin); circ(cheeks, 52, -292, 26, a.skin);
     const eyes = h("g", {}, head); const eyeParts = [-26, 26].map((x) => { const e = h("g", {}, eyes); h("ellipse", { cx: x, cy: -326, rx: 12, ry: 15, fill: "#fff" }, e); const pu = circ(e, x + 3, -324, 7, "#222"); return { e, pu, x }; });
     const lids = h("g", { opacity: 0 }, head); [-26, 26].forEach((x) => h("path", { d: `M${x - 12} -324 Q${x} -314 ${x + 12} -324`, stroke: "#222", "stroke-width": 5, fill: "none", "stroke-linecap": "round" }, lids));
@@ -76,12 +82,25 @@
     if (a.glasses) { circ(head, -26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); circ(head, 26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); rect(head, -8, -330, 16, 4, "#222"); }
     const armFront = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, "stroke-linecap": "round", fill: "none" }, body), handFront = circ(body, 0, 0, 17, a.skin);
     const bubble = h("text", { x: 0, y: -420, "text-anchor": "middle", "font-size": 90, "font-weight": 800, fill: "#fff", stroke: "#222", "stroke-width": 8, "paint-order": "stroke", opacity: 0 }, g);
-    if (a.hero && M && M.face) {
+    const pup = a.hero && M && M.puppet ? buildPuppet(a, body, holdG) : null;
+    if (pup) { /* the puppet has its own face */ }
+    else if (a.hero && M && M.face) {
       // your character's head is drawn over the cartoon face
       [eyes, lids, mouth, cheeks].forEach((n) => n.setAttribute("display", "none"));
       h("image", { href: M.face, x: -84, y: -396, width: 168, height: 168, preserveAspectRatio: "xMidYMid meet" }, head);
     }
-    return { g, flip, body, legs, armBack, handBack, armFront, handFront, head, eyes, eyeParts, lids, mouth, cheeks, shovel, bubble, a };
+    return { shadow, pup, g, flip, body, legs, armBack, handBack, armFront, handFront, head, eyes, eyeParts, lids, mouth, cheeks, shovel, bubble, a };
+  }
+  // ---- the person's own character, made from their pieces; replaces the cartoon body of the hero
+  function buildPuppet(a, body, holdG) {
+    const P0 = M.puppet, bx = P0.box, kk = 440 / bx.h;
+    [...body.children].forEach((c) => { if (c !== holdG) c.setAttribute("display", "none"); });
+    const pw = h("g", {}, body);
+    const inner = h("g", { transform: `translate(${-(bx.x + bx.w / 2) * kk} ${-(bx.y + bx.h) * kk}) scale(${kk})` }, pw);
+    h("image", { href: P0.body, x: 0, y: 0, width: P0.w, height: P0.h }, inner);
+    const limbs = P0.limbs.map((l) => { const at = h("g", { transform: `translate(${l.x} ${l.y})` }, inner); const rot = h("g", {}, at); h("image", { href: l.src, x: -l.r, y: -l.r, width: l.r * 2, height: l.r * 2 }, rot); return { rot, l }; });
+    const hat = h("g", { transform: `translate(${P0.neck.x} ${P0.neck.y})` }, inner); const hr = h("g", {}, hat); h("image", { href: P0.head, x: -P0.neck.r, y: -P0.neck.r, width: P0.neck.r * 2, height: P0.neck.r * 2 }, hr);
+    return { pw, inner, limbs, hr };
   }
   function mouthPath(m, smile) { const w = 26; if (m < 0.08) return smile >= 0 ? `M${-w} -276 Q0 ${-276 + 22 * smile} ${w} -276` : `M${-w} -270 Q0 ${-270 - 18 * -smile} ${w} -270`; const hh = 6 + m * 30; return `M${-w} -280 Q0 ${-280 + hh * 1.3} ${w} -280 Q0 ${-280 + hh * 0.2} ${-w} -280Z`; }
   const SH = { x: 52, y: -228 };
@@ -93,6 +112,8 @@
     const lift = (s.y + P.hop + P.bob) * KF;
     const cr = P.crouch * 70;
     o.g.setAttribute("transform", `translate(${x} ${y - lift + cr * sc}) scale(${sc})`);
+    o.shadow.setAttribute("transform", `translate(${x} ${y + 2}) scale(${sc * (1 - Math.min(Math.max(lift, 0), 160) / 360)})`);
+    o.shadow.setAttribute("opacity", s.y > 60 ? 0.5 : 1);
     const face = s.camera ? 1 : s.facing;
     o.flip.setAttribute("transform", `scale(${face} 1)`);
     o.body.setAttribute("transform", `rotate(${P.lean + (s.camera ? 0 : 0)} 0 -108) rotate(${P.spin * (a.fallDir || 1)} 0 -60)`);
@@ -100,6 +121,11 @@
     const reachArm = (el, hand, sx) => { const vx = P.reach.x - sx, vy = P.reach.y - SH.y; const len = Math.max(60, Math.min(150, Math.hypot(vx, vy))); return armPath(el, hand, sx, (Math.atan2(vx, vy) * 180) / Math.PI, len); };
     const front = P.reach ? reachArm(o.armFront, o.handFront, SH.x) : armPath(o.armFront, o.handFront, SH.x, P.armR), back = P.reach ? reachArm(o.armBack, o.handBack, -SH.x) : armPath(o.armBack, o.handBack, -SH.x, P.armL);
     o.head.setAttribute("transform", `rotate(${P.tilt} 0 -250)`);
+    if (o.pup) {
+      o.pup.limbs.forEach(({ rot, l }) => { const th = l.side === 1 ? P.armR : P.armL; const dir = l.side === 1 ? 90 - th : 90 + th; rot.setAttribute("transform", `rotate(${dir - l.baseAngle})`); });
+      o.pup.hr.setAttribute("transform", `rotate(${P.tilt * 1.3 + P.mouth * 1.5 * Math.sin((M.t || 0) * 9)})`);
+      o.pup.pw.setAttribute("transform", `rotate(${(P.legL - P.legR) * 0.05} 0 0) scale(1 ${1 + P.mouth * 0.01 + P.bob * 0.002})`);
+    }
     o.mouth.setAttribute("d", mouthPath(P.mouth, P.smile));
     o.cheeks.setAttribute("opacity", P.mouth > 0.2 && s.act === "eat" ? 1 : 0);
     const closed = P.eyes === 1 || P.eyes === 3 || Math.sin(s.x * 0 + (M.t || 0) * 1.7 + a.phase) > 0.985;
@@ -114,8 +140,10 @@
   }
 
   // ---------------------------------------------------------------- props
+  const SHW = { tree: 130, house: 210, ladder: 60, sign: 62, balloons: 44, disco: 90, chest: 85, pc: 120, computer: 100, server: 78, router: 90, cloud: 0, globe: 70, phone: 54, bulb: 50, gear: 80, rocket: 50, book: 100, wifi: 0, chip: 70, lock: 66, folder: 96 };
   function buildProp(p) {
     const g = h("g", {}, propsG); const o = { g, p };
+    if (SHW[p.kind]) o.sh = h("ellipse", { cx: 0, cy: 0, rx: SHW[p.kind], ry: SHW[p.kind] * 0.2, fill: "url(#shd)" }, shadowG);
     if (p.kind === "tree") {
       h("path", { d: "M-40 0 C-30 -85 -34 -205 -28 -345 L28 -345 C34 -205 30 -85 45 0Z", fill: "#8a5a2b" }, g); h("path", { d: "M-8 0 C-5 -105 -6 -205 -2 -325 L6 -325 C6 -205 5 -105 12 0Z", fill: "#a56f38" }, g);
       h("path", { d: "M-30 -225 C-80 -265 -110 -285 -128 -345 L-108 -353 C-88 -305 -60 -279 -22 -255Z", fill: "#8a5a2b" }, g);
@@ -163,7 +191,7 @@
     const root = document.getElementById("s"); root.innerHTML = ""; svg = root;
     const defs = h("defs", {}, svg); defs.innerHTML = `<clipPath id="aboveGround"><rect x="-300" y="-600" width="900" height="614"/></clipPath>`;
     const bd = backdrop(story.setting || "meadow"); bgLayers = bd.layers;
-    world = h("g", {}, svg); propsG = h("g", {}, world); actorsG = h("g", {}, world); fxG = h("g", {}, world);
+    world = h("g", {}, svg); shadowG = h("g", {}, world); propsG = h("g", {}, world); actorsG = h("g", {}, world); fxG = h("g", {}, world);
     for (const p of M.props) propObjs[p.id] = buildProp(p);
     for (const a of M.actors) { a.shoes = a.shoes || "#3a2a1a"; actorObjs[a.id] = person(a); }
     M.pool = { dirt: [], crumb: [], spark: [], conf: [] };
@@ -177,9 +205,9 @@
   A.render2d = function (t) {
     M.t = t; const st = A.stateAt(M, t);
     const zoom = st.cam.zoom, fx = X(st.cam.focus);
-    const cx = 360, cy = 860;
-    world.setAttribute("transform", `translate(${cx} ${cy}) scale(${zoom}) translate(${-fx} ${-cy})`);
-    bgLayers.forEach(({ el, f }) => { const sh = -(fx - 360) * (f >= 1 ? 1 : f) * zoom; const z2 = 1 + (zoom - 1) * (f >= 1 ? 1 : 0.4 + f * 0.6); el.setAttribute("transform", `translate(${cx + (f >= 1 ? 0 : sh * 0 )} ${cy}) scale(${z2}) translate(${-cx + (f >= 1 ? -(fx - 360) : -(fx - 360) * f)} ${-cy})`); });
+    const cx = 360, cyS = 700, cyW = st.cam.fy || 860;
+    world.setAttribute("transform", `translate(${cx} ${cyS}) scale(${zoom}) translate(${-fx} ${-cyW})`);
+    bgLayers.forEach(({ el, f }) => { const ff = f >= 1 ? 1 : f; const z2 = 1 + (zoom - 1) * (f >= 1 ? 1 : 0.4 + f * 0.6); el.setAttribute("transform", `translate(${cx} ${cyS}) scale(${z2}) translate(${-(cx + (fx - 360) * ff)} ${-cyW})`); });
     // actors (draw order: far to near)
     const order = st.actors.slice().sort((p, q) => q.z - p.z);
     order.forEach((s) => actorsG.appendChild(actorObjs[s.id].g));
@@ -187,7 +215,7 @@
     // props
     const info = {};
     for (const s of st.props) {
-      const o = propObjs[s.id], p = s.p; o.g.setAttribute("opacity", s.vis ? 1 : 0); if (!s.vis) { info[s.id] = { x: X(s.x), y: GROUND_Y(s.z) }; continue; }
+      const o = propObjs[s.id], p = s.p; o.g.setAttribute("opacity", s.vis ? 1 : 0); if (o.sh) o.sh.setAttribute("opacity", 0); if (!s.vis) { info[s.id] = { x: X(s.x), y: GROUND_Y(s.z) }; continue; }
       const px = X(s.x), py = GROUND_Y(s.z), sc = (1 - s.z * 0.25) * s.scale * ({ chest: 0.78, food: 0.8, hole: 0.85 }[p.kind] || 1);
       info[s.id] = { x: px, y: py };
       let tx = px + (s.shake || 0), ty = py, ssc = sc;
@@ -220,6 +248,7 @@
         A.cablePulses(p, t).forEach((k, i) => { const e = o.pulses[i]; e.setAttribute("x", k * dx - 11); e.setAttribute("y", mid - 11); e.setAttribute("opacity", s.popAge > 0.3 ? 1 : 0); });
       }
       o.g.setAttribute("transform", `translate(${tx} ${ty}) scale(${ssc})`);
+      if (o.sh) { o.sh.setAttribute("transform", `translate(${px} ${py + 3}) scale(${ssc})`); o.sh.setAttribute("opacity", p.kind === "chest" ? s.rise : Math.min(1, s.popAge * 3)); }
     }
     // effects
     const used = { dirt: 0, crumb: 0, spark: 0, conf: 0 };
