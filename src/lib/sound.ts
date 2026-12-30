@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 // Small sound engine. Every sound is made by the browser itself (no files to download), and it obeys the person's sound setting.
-export type SoundName = "lock" | "unlock" | "claim" | "click" | "error" | "tab" | "select" | "open" | "close" | "success" | "generate" | "credit" | "config" | "jingle";
+export type SoundName = "lock" | "unlock" | "claim" | "click" | "error" | "tab" | "select" | "open" | "close" | "success" | "generate" | "credit" | "config" | "jingle" | "snowroll" | "snowpat" | "snowpop" | "crumble";
 export type SoundPrefs = { on: boolean; volume: number };
 const KEY = "autotube-sound";
 const DEFAULT: SoundPrefs = { on: true, volume: 0.6 };
@@ -122,13 +122,13 @@ function bells(c: AudioContext, at: number, out: AudioNode, n: number) {
   }
 }
 
-export function playSound(name: SoundName) {
+export function playSound(name: SoundName, level = 1) {
   const prefs = getSoundPrefs();
   if (!prefs.on || prefs.volume <= 0) return;
   const c = audio();
   if (!c || c.state !== "running") return;
   const master = c.createGain();
-  master.gain.value = prefs.volume * 0.5;
+  master.gain.value = prefs.volume * 0.5 * Math.max(0, Math.min(1.5, level));
   master.connect(c.destination);
   const t = c.currentTime + 0.01;
   if (name === "lock") {
@@ -175,6 +175,23 @@ export function playSound(name: SoundName) {
     ping(c, t + 0.05, 900, 0.08, 0.2, master, "triangle");
   } else if (name === "jingle") {
     bells(c, t, master, 6);
+  } else if (name === "snowroll") {
+    // a soft squeaky crunch of packing snow
+    noise(c, t, 0.07, 1700 + Math.random() * 900, 0.32, master);
+    noise(c, t + 0.02, 0.05, 3800, 0.12, master);
+  } else if (name === "snowpat") {
+    // a ball landing on another: a dull pat and a little crunch
+    ping(c, t, 130, 0.12, 0.35, master);
+    noise(c, t, 0.09, 900, 0.4, master);
+  } else if (name === "snowpop") {
+    ping(c, t, 520, 0.05, 0.2, master, "triangle");
+    noise(c, t, 0.05, 2400, 0.25, master);
+  } else if (name === "crumble") {
+    // a burst of crunch followed by chunks hitting the floor
+    ping(c, t, 90, 0.2, 0.5, master);
+    noise(c, t, 0.16, 1200, 0.6, master);
+    noise(c, t + 0.03, 0.12, 3200, 0.3, master);
+    for (let i = 0; i < 6; i++) noise(c, t + 0.1 + Math.random() * 0.45, 0.05, 700 + Math.random() * 1400, 0.22, master);
   } else if (name === "error") {
     ping(c, t, 190, 0.18, 0.4, master, "square");
     ping(c, t + 0.12, 150, 0.22, 0.4, master, "square");

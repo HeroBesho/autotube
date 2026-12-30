@@ -304,6 +304,7 @@ html[data-theme="christmas"] .btn-ghost,
 html[data-theme="christmas"] .panel {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 0 18px -6px rgba(255, 201, 51, 0.35);
 }
+@property --snowc { syntax: "<number>"; inherits: true; initial-value: 0.12; }
 /* Snow caps on panels, buttons and tabs. They sit on the top edge, are only decoration and ignore clicks.
    --snow-amt (set by ThemeEffects) goes from about 0.1 to 1 over ten minutes, so the snow slowly piles up. */
 html[data-theme="christmas"][data-snow="on"] .panel,
@@ -317,7 +318,7 @@ html[data-theme="christmas"][data-snow="on"] .panel::after,
 html[data-theme="christmas"][data-snow="on"] .btn-tally::after,
 html[data-theme="christmas"][data-snow="on"] .btn-ghost::after,
 html[data-theme="christmas"][data-snow="on"] nav[aria-label="Main"] a::after {
-  --sh: calc(3px + 9px * var(--snow-amt, 0.12));
+  --sh: calc(3px + 9px * var(--snowc, 0.12));
   content: "";
   position: absolute;
   left: 6%;
@@ -332,22 +333,40 @@ html[data-theme="christmas"][data-snow="on"] nav[aria-label="Main"] a::after {
     radial-gradient(circle calc(var(--sh) * 0.46) at 12px calc(var(--sh) * 0.25), rgba(232, 242, 255, 0.95) 96%, transparent) repeat-x top / 23px var(--sh);
   filter: drop-shadow(0 1px 1px rgba(0, 40, 90, 0.25));
   opacity: 0.95;
+  /* the snow creeps up smoothly instead of jumping */
+  transition: --snowc 4s linear;
 }
 html[data-theme="christmas"][data-snow="on"] .btn-tally::after,
 html[data-theme="christmas"][data-snow="on"] .btn-ghost::after,
-html[data-theme="christmas"][data-snow="on"] nav[aria-label="Main"] a::after {
-  --sh: calc(2px + 6px * var(--snow-amt, 0.12));
+html[data-theme="christmas"][data-snow="on"] nav[aria-label="Main"] a::after,
+html[data-theme="christmas"][data-snow="on"] #mobile-nav a::after {
+  --sh: calc(2px + 6px * var(--snowc, 0.12));
   left: 12%;
   right: 12%;
+}
+/* When you point at a button the snow slides off (fast), then slowly builds up again (~40 s) */
+html[data-theme="christmas"][data-snow="on"] [data-snowshake="off"]:not(#_)::after {
+  transition: --snowc 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+html[data-theme="christmas"][data-snow="on"] [data-snowshake="grow"]:not(#_)::after {
+  transition: --snowc 40s linear;
+}
+html[data-theme="christmas"][data-snow="on"] #mobile-nav a { position: relative; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="christmas"] [data-snowshake]::after, html[data-theme="christmas"] .panel::after { transition: none !important; }
 }
 /* While a snowball is under the pointer or being carried */
 html.snowball-hover, html.snowball-hover * { cursor: grab !important; }
 html.snowball-drag, html.snowball-drag * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
 
 /* ---------- Phones ---------- */
-body { overflow-x: clip; }
+/* The page must never scroll sideways. iOS ignores clip on body alone, so it is set on html as well. */
+html { overflow-x: clip; }
+html, body { max-width: 100%; overflow-x: hidden; overscroll-behavior-x: none; }
+@supports (overflow: clip) { html, body { overflow-x: clip; } }
 img, video, canvas { max-width: 100%; }
 @media (max-width: 767px) {
+  html, body { touch-action: pan-y pinch-zoom; }
   /* 16px stops iPhones zooming into a field; 44px is a comfortable fingertip */
   input, select, textarea, .field { font-size: 16px; }
   .btn-tally, .btn-ghost, .btn-ink, .btn-outline-light { min-height: 44px; }

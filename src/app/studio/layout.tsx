@@ -4,6 +4,7 @@ import ChannelSwitcher from "@/components/ChannelSwitcher";
 import { BRAND } from "@/lib/brand";
 import StudioNav, { SignOutButton } from "@/components/StudioNav";
 import MobileNav from "@/components/MobileNav";
+import ChristmasTabsDecor from "@/components/ChristmasTabsDecor";
 import StudioShell from "@/components/StudioShell";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import Script from "next/script";
@@ -73,6 +74,7 @@ export default async function StudioLayout({ children }: { children: React.React
                 </span>
               </div>
             </div>
+            <ChristmasTabsDecor />
             <StudioNav isAdmin={profile.isAdmin} hidden={profile.hiddenTabs} siteHidden={profile.siteHiddenTabs} />
             <MobileNav isAdmin={profile.isAdmin} hidden={profile.hiddenTabs} siteHidden={profile.siteHiddenTabs} />
           </div>
