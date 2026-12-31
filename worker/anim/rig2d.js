@@ -1,96 +1,70 @@
 // Flat 2D look ("AI animation"): everything is drawn as SVG shapes and moved by code, one exact frame at a time.
+// Places come from the location library (locs.js + scene2d.js), characters get thick black outlines, the picture gets a colour grade and
+// directional shadows for the time of day, and the camera (shots, tilt, roll, shake, blur) is applied to the whole picture.
 (function () {
   const A = window.AN, { clamp, lerp, ease, seg, rnd } = A;
   const NS = "http://www.w3.org/2000/svg";
   const KF = 2.5, W = 720, H = 1280, GY = 985;
   const X = (u) => 360 + (u - 50) * 6.4;
-  let svg, M, world, shadowG, actorsG, propsG, fxG, bgLayers = [], actorObjs = {}, propObjs = {}, uid = 0;
+  let svg, M, camG, world, shadowG, actorsG, propsG, fxG, locHost, fgHost, gradeMul, gradeWarm, ovG, ovOts, ovPov, ovBarT, ovBarB, locObjs = {}, actorObjs = {}, propObjs = {}, uid = 0;
+  let CAMZ = 1, LF = { dx: 0.38, len: 1.1 }, SHOP = 0.5, OUTW = 5;
   const h = (tag, attrs = {}, parent, html) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (html) e.innerHTML = html; if (parent) parent.appendChild(e); return e; };
   const rect = (p, x, y, w, hh, fill, extra = {}) => h("rect", { x, y, width: w, height: hh, fill, ...extra }, p);
   const circ = (p, cx, cy, r, fill, extra = {}) => h("circle", { cx, cy, r, fill, ...extra }, p);
+  const OL = { class: "ol" }, OL2 = { class: "ol2" };
 
-  // ---------------------------------------------------------------- backdrops
-  const SKY = { meadow: ["#4fb4ff", "#bfe8ff", "#fff4d6"], town: ["#6cc1ff", "#cfeaff", "#fff1d0"], room: ["#f6e3c4", "#f1d3a6", "#e8c08c"], night: ["#0b1030", "#1b2455", "#3a2f6b"] };
-  function backdrop(setting) {
-    const g = h("g", {}, svg);
-    const defs = h("defs", {}, g);
-    const [c1, c2, c3] = SKY[setting] || SKY.meadow;
-    defs.innerHTML = `<linearGradient id="bgsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset=".6" stop-color="${c2}"/><stop offset="1" stop-color="${c3}"/></linearGradient>
+  const SHARED_DEFS = `<clipPath id="aboveGround"><rect x="-300" y="-600" width="900" height="614"/></clipPath>
       <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd45a"/><stop offset="1" stop-color="#3f9c3a"/></linearGradient>
-      <linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6070"/><stop offset="1" stop-color="#3b3f4c"/></linearGradient>
       <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c98f55"/><stop offset="1" stop-color="#a06a38"/></linearGradient>
       <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#e8a317"/></linearGradient>
-      <radialGradient id="shd"><stop offset="0" stop-color="#101020" stop-opacity=".5"/><stop offset=".65" stop-color="#101020" stop-opacity=".24"/><stop offset="1" stop-color="#101020" stop-opacity="0"/></radialGradient>
+      <radialGradient id="shd"><stop offset="0" stop-color="#101020" stop-opacity=".62"/><stop offset=".65" stop-color="#101020" stop-opacity=".3"/><stop offset="1" stop-color="#101020" stop-opacity="0"/></radialGradient>
       <linearGradient id="bodyShade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#101030" stop-opacity=".32"/></linearGradient>
       <radialGradient id="headShade" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#101030" stop-opacity=".25"/></radialGradient>
-      <linearGradient id="fogG" x1="0" y1="0" x2="0" y2="1"><stop offset=".42" stop-color="${c2}" stop-opacity="0"/><stop offset=".72" stop-color="${c2}" stop-opacity=".6"/><stop offset="1" stop-color="${c2}" stop-opacity=".1"/></linearGradient>
-      <radialGradient id="glow"><stop offset="0" stop-color="#fff6a8"/><stop offset=".45" stop-color="#ffd54a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd54a" stop-opacity="0"/></radialGradient>`;
-    rect(g, 0, 0, W, H, "url(#bgsky)");
-    const layers = [];
-    const layer = (f) => { const l = h("g", {}, g); layers.push({ el: l, f }); return l; };
-    if (setting === "meadow") {
-      const sun = layer(0.02); circ(sun, 120, 170, 64, "#ffe66b"); for (let i = 0; i < 12; i++) rect(sun, -8, -118, 16, 36, "#ffe66b", { rx: 8, transform: `translate(120 170) rotate(${i * 30})` });
-      layer(0.05).innerHTML = [[0, 0, 46], [48, -14, 56], [100, 0, 44], [50, 16, 50]].map(([x, y, r]) => `<circle cx="${x + 420}" cy="${y + 250}" r="${r}" fill="#fff"/>`).join("") + [[0, 0, 40], [44, -12, 50], [90, 0, 38]].map(([x, y, r]) => `<circle cx="${x + 40}" cy="${y + 330}" r="${r}" fill="#fff" opacity=".9"/>`).join("");
-      h("path", { d: "M-400 800 Q 40 600 300 760 T 1100 740 L 1200 1000 L -400 1000Z", fill: "#7cd37c" }, layer(0.18));
-      rect(g, 0, 0, W, 1000, "url(#fogG)");
-      h("path", { d: "M-400 860 Q 100 720 380 850 T 1100 830 L 1200 1100 L -400 1100Z", fill: "#58b85a" }, layer(0.4));
-      const gr = layer(1); rect(gr, -600, 880, 2000, 600, "url(#grass)");
-      for (let i = 0; i < 44; i++) { const x = rnd(i) * 1500 - 400, y = 900 + rnd(i + 50) * 330; h("path", { d: "M0 0 L-6 -22 L2 -8 L6 -26 L10 -6 L18 -18 L12 0Z", fill: "#2f8a35", transform: `translate(${x} ${y})` }, gr); }
-      for (let i = 0; i < 16; i++) { const x = rnd(i + 9) * 1500 - 400, y = 1060 + rnd(i + 80) * 160; const f = h("g", { transform: `translate(${x} ${y})` }, gr); rect(f, -2, -22, 4, 22, "#2f8a35"); [0, 72, 144, 216, 288].forEach((a) => circ(f, Math.cos(a * Math.PI / 180) * 8, -24 + Math.sin(a * Math.PI / 180) * 8, 7, ["#ff6b8a", "#fff", "#ffb703"][i % 3])); circ(f, 0, -24, 5, "#ffd23f"); }
-    } else if (setting === "town" || setting === "night") {
-      const night = setting === "night";
-      if (night) { const st = layer(0.02); for (let i = 0; i < 60; i++) circ(st, rnd(i) * 720, rnd(i + 5) * 600, 1.5 + rnd(i + 2) * 2, "#fff", { opacity: 0.5 + rnd(i + 8) * 0.5 }); circ(st, 560, 180, 56, "#fff6c9"); circ(st, 584, 166, 50, SKY.night[0]); }
-      else { const sun = layer(0.02); circ(sun, 580, 170, 58, "#ffe66b"); layer(0.05).innerHTML = [[0, 0, 40], [44, -12, 50], [90, 0, 38]].map(([x, y, r]) => `<circle cx="${x + 80}" cy="${y + 220}" r="${r}" fill="#fff" opacity=".95"/>`).join(""); }
-      const far = layer(0.2); for (let i = 0; i < 16; i++) { const w = 90 + rnd(i) * 70, hh = 240 + rnd(i + 3) * 300, x = -300 + i * 120 + rnd(i + 7) * 30; rect(far, x, 880 - hh, w, hh, night ? "#1b2150" : "#b8c9e6"); for (let r = 0; r < hh / 46; r++) for (let c = 0; c < w / 28; c++) if (rnd(i * 50 + r * 7 + c) > (night ? 0.35 : 0.8)) rect(far, x + 10 + c * 26, 880 - hh + 14 + r * 44, 14, 20, night ? "#ffd86b" : "#e6f1ff"); }
-      rect(g, 0, 0, W, 1000, "url(#fogG)");
-      const mid = layer(0.45); const COLS = night ? ["#2a3170", "#352a6b", "#2b3a6e", "#3a2a5a"] : ["#ff9aa2", "#ffd166", "#7ad3c1", "#9ab6ff", "#ffb877", "#c9a7ff"];
-      for (let i = 0; i < 10; i++) { const w = 150 + rnd(i + 20) * 60, hh = 300 + rnd(i + 21) * 220, x = -380 + i * 190; rect(mid, x, 900 - hh, w, hh, COLS[i % COLS.length], { rx: 6 }); rect(mid, x - 6, 900 - hh - 14, w + 12, 18, night ? "#1a1a40" : "#ffffff55", { rx: 6 }); for (let r = 0; r < hh / 70; r++) for (let c = 0; c < 3; c++) rect(mid, x + 18 + c * (w - 36) / 3, 900 - hh + 30 + r * 70, (w - 36) / 3 - 10, 40, night ? (rnd(i * 9 + r * 3 + c) > 0.4 ? "#ffd86b" : "#171b45") : "#e8f6ff", { rx: 4 }); rect(mid, x + w / 2 - 20, 900 - 56, 40, 56, "#5a3a22", { rx: 4 }); }
-      const gr = layer(1); rect(gr, -600, 880, 2000, 70, night ? "#4a4a63" : "#c9c9d4"); rect(gr, -600, 940, 2000, 400, "url(#road)");
-      for (let i = -8; i < 24; i++) rect(gr, i * 130, 1110, 80, 12, "#f5f0c8");
-      for (let i = 0; i < 12; i++) { const x = -300 + i * 230; rect(gr, x, 780, 8, 140, night ? "#222" : "#3a3a48"); circ(gr, x + 4, 776, 16, night ? "#ffe9a0" : "#fff3c4"); if (night) circ(gr, x + 4, 776, 46, "#ffe9a0", { opacity: 0.18 }); }
-    } else if (setting === "room") {
-      const wall = layer(0.1); rect(wall, -400, 0, 1600, 940, "#f6dfb8"); for (let i = -4; i < 30; i++) rect(wall, i * 60, 0, 28, 940, "#f1d5a4", { opacity: 0.6 });
-      const win = layer(0.25); rect(win, 90, 220, 220, 260, "#9fd7ff", { rx: 10, stroke: "#8a5a2b", "stroke-width": 12 }); circ(win, 200, 320, 30, "#fff"); rect(win, 196, 220, 8, 260, "#8a5a2b"); rect(win, 90, 346, 220, 8, "#8a5a2b"); rect(win, 64, 200, 40, 300, "#d9574a", { rx: 10 }); rect(win, 296, 200, 40, 300, "#d9574a", { rx: 10 });
-      const fr = layer(0.3); rect(fr, 470, 250, 150, 110, "#fff", { stroke: "#8a5a2b", "stroke-width": 10 }); circ(fr, 520, 305, 26, "#ffd23f"); rect(fr, 540, 330, 60, 20, "#6fd45a");
-      const fl = layer(1); rect(fl, -600, 900, 2000, 500, "url(#wood)"); for (let i = -4; i < 30; i++) rect(fl, i * 110, 900, 4, 500, "#8a5a2b", { opacity: 0.5 }); rect(fl, -600, 892, 2000, 18, "#8a5a2b"); h("ellipse", { cx: 360, cy: 1090, rx: 330, ry: 70, fill: "#c0584a" }, fl); h("ellipse", { cx: 360, cy: 1090, rx: 270, ry: 52, fill: "#e8746a" }, fl);
-    }
-    return { g, layers };
-  }
+      <radialGradient id="glow"><stop offset="0" stop-color="#fff6a8"/><stop offset=".45" stop-color="#ffd54a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd54a" stop-opacity="0"/></radialGradient>
+      <linearGradient id="warmG" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb04a" stop-opacity=".95"/><stop offset=".55" stop-color="#ff7a3a" stop-opacity=".25"/><stop offset="1" stop-color="#ff7a3a" stop-opacity="0"/></linearGradient>
+      <radialGradient id="povG" cx=".5" cy=".5" r=".72"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>`;
 
   // ---------------------------------------------------------------- characters
   function person(a) {
     const g = h("g", {}, actorsG), flip = h("g", {}, g), body = h("g", {}, flip);
-    const shadow = h("ellipse", { cx: 0, cy: 0, rx: 84, ry: 17, fill: "url(#shd)" }, shadowG);
-    const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: a.pants }, l); h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: "url(#bodyShade)" }, l); h("ellipse", { cx: x + 7, cy: -4, rx: 26, ry: 13, fill: a.shoes || "#3a2a1a" }, l); l.pv = [x, -108]; return l; });
-    h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: a.shirt }, body); h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: "url(#bodyShade)" }, body);
+    const shadow = h("g", {}, shadowG), shK = h("ellipse", { cx: 0, cy: 0, rx: 70, ry: 15, fill: "#0b0a18" }, shadow), shC = h("ellipse", { cx: 0, cy: 0, rx: 84, ry: 17, fill: "url(#shd)" }, shadow);
+    const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: a.pants, ...OL }, l); h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: "url(#bodyShade)" }, l); h("ellipse", { cx: x + 7, cy: -4, rx: 26, ry: 13, fill: a.shoes || "#3a2a1a", ...OL }, l); l.pv = [x, -108]; return l; });
+    h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: a.shirt, ...OL }, body); h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: "url(#bodyShade)" }, body);
     h("rect", { x: -52, y: -152, width: 104, height: 12, fill: "#000", opacity: 0.18 }, body);
-    const armBack = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, "stroke-linecap": "round", fill: "none" }, body), handBack = circ(body, 0, 0, 17, a.skin);
+    const NSC = { "vector-effect": "non-scaling-stroke", "stroke-linecap": "round", fill: "none" };
+    const armBackO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armBack = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), handBack = circ(body, 0, 0, 17, a.skin, OL);
     const holdG = h("g", {}, body); // what the character holds (drawn behind the front arm so the hand grips it)
     const shovel = h("g", { opacity: 0 }, holdG); rect(shovel, -6, -90, 12, 255, "#a56f38", { rx: 6 }); rect(shovel, -24, -96, 48, 13, "#a56f38", { rx: 6 }); h("path", { d: "M-30 150 L30 150 L26 214 Q0 238 -26 214Z", fill: "#cfd8e3", stroke: "#6b7785", "stroke-width": 4 }, shovel);
     const head = h("g", {}, body);
-    circ(head, 0, -312, 68, a.skin); circ(head, 0, -312, 68, "url(#headShade)"); circ(head, -30, -296, 15, "#ff8aa0", { opacity: 0.5 }); circ(head, 30, -296, 15, "#ff8aa0", { opacity: 0.5 });
-    const cheeks = h("g", { opacity: 0 }, head); circ(cheeks, -52, -292, 26, a.skin); circ(cheeks, 52, -292, 26, a.skin);
-    const eyes = h("g", {}, head); const eyeParts = [-26, 26].map((x) => { const e = h("g", {}, eyes); h("ellipse", { cx: x, cy: -326, rx: 12, ry: 15, fill: "#fff" }, e); const pu = circ(e, x + 3, -324, 7, "#222"); return { e, pu, x }; });
+    circ(head, 0, -312, 68, a.skin, OL); circ(head, 0, -312, 68, "url(#headShade)"); circ(head, -30, -296, 15, "#ff8aa0", { opacity: 0.5 }); circ(head, 30, -296, 15, "#ff8aa0", { opacity: 0.5 });
+    const cheeks = h("g", { opacity: 0 }, head); circ(cheeks, -52, -292, 26, a.skin, OL); circ(cheeks, 52, -292, 26, a.skin, OL);
+    const eyes = h("g", {}, head); const eyeParts = [-26, 26].map((x) => { const e = h("g", {}, eyes); h("ellipse", { cx: x, cy: -326, rx: 12, ry: 15, fill: "#fff", ...OL2 }, e); const pu = circ(e, x + 3, -324, 7, "#222"); const hl = circ(e, x + 5, -328, 2.4, "#fff"); return { e, pu, hl, x }; });
+    const halfLids = h("g", { opacity: 0 }, head); [-26, 26].forEach((x) => { rect(halfLids, x - 13, -343, 26, 17, a.skin); h("path", { d: `M${x - 13} -326 L${x + 13} -326`, stroke: "#000", "stroke-width": 3.5, "stroke-linecap": "round" }, halfLids); });
     const lids = h("g", { opacity: 0 }, head); [-26, 26].forEach((x) => h("path", { d: `M${x - 12} -324 Q${x} -314 ${x + 12} -324`, stroke: "#222", "stroke-width": 5, fill: "none", "stroke-linecap": "round" }, lids));
+    const brows = [0, 1].map(() => h("path", { d: "", stroke: "#1a1020", "stroke-width": 7, fill: "none", "stroke-linecap": "round" }, head));
+    const tears = h("g", { opacity: 0 }, head); [-34, 34].forEach((x) => h("path", { d: `M${x} -306 Q${x + 9} -290 ${x} -282 Q${x - 9} -290 ${x} -306Z`, fill: "#7fd4ff", stroke: "#2a7fb8", "stroke-width": 2.5 }, tears));
+    const anger = h("g", { opacity: 0 }, head); h("path", { d: "M40 -372 l10 8 l12 -12 M52 -388 l8 14 l14 -6 M40 -376 l-8 -10", stroke: "#e8202a", "stroke-width": 6, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, anger); [-64, 64].forEach((x, i) => { circ(anger, x, -390, 14, "#fff", { opacity: 0.85 }); circ(anger, x + (i ? 14 : -14), -410, 9, "#fff", { opacity: 0.7 }); });
     const mouth = h("path", { d: "", fill: "#7a1f2b", stroke: "#3a0f16", "stroke-width": 4, "stroke-linejoin": "round" }, head);
     const hc = a.hairColor || "#4a2a12";
     const style = a.hero ? "bald" : a.hair || "short"; // the person's own character shows its own face and hair
-    if (style === "cap") { h("path", { d: "M-70 -330 Q-66 -396 0 -396 Q66 -396 70 -330 Z", fill: hc }, head); rect(head, -6, -338, 96, 18, hc, { rx: 9 }); }
-    else if (style === "beanie") { h("path", { d: "M-70 -334 Q-66 -400 0 -400 Q66 -400 70 -334 Z", fill: hc }, head); rect(head, -72, -346, 144, 22, "#fff", { rx: 10, opacity: 0.9 }); circ(head, 0, -404, 14, "#fff"); }
+    const hairG = h("g", {}, head);
+    if (style === "cap") { h("path", { d: "M-70 -330 Q-66 -396 0 -396 Q66 -396 70 -330 Z", fill: hc, ...OL }, hairG); rect(hairG, -6, -338, 96, 18, hc, { rx: 9, ...OL }); }
+    else if (style === "beanie") { h("path", { d: "M-70 -334 Q-66 -400 0 -400 Q66 -400 70 -334 Z", fill: hc, ...OL }, hairG); rect(hairG, -72, -346, 144, 22, "#fff", { rx: 10, ...OL }); circ(hairG, 0, -404, 14, "#fff", OL); }
     else if (style === "bald") { /* nothing */ }
-    else { h("path", { d: "M-70 -320 Q-74 -396 0 -392 Q76 -396 70 -320 Q50 -350 0 -352 Q-50 -350 -70 -320Z", fill: hc }, head); if (style === "pony") { h("path", { d: "M60 -350 Q130 -340 118 -270 Q100 -300 66 -318Z", fill: hc }, head); rect(head, 50, -352, 18, 14, "#ff4f9a", { rx: 6 }); } if (style === "long") { h("path", { d: "M-72 -330 Q-92 -260 -70 -220 L-52 -240 L-60 -320Z M72 -330 Q92 -260 70 -220 L52 -240 L60 -320Z", fill: hc }, head); } }
+    else { h("path", { d: "M-70 -320 Q-74 -396 0 -392 Q76 -396 70 -320 Q50 -350 0 -352 Q-50 -350 -70 -320Z", fill: hc, ...OL }, hairG); if (style === "pony") { h("path", { d: "M60 -350 Q130 -340 118 -270 Q100 -300 66 -318Z", fill: hc, ...OL }, hairG); rect(hairG, 50, -352, 18, 14, "#ff4f9a", { rx: 6, ...OL2 }); } if (style === "long") { h("path", { d: "M-72 -330 Q-92 -260 -70 -220 L-52 -240 L-60 -320Z M72 -330 Q92 -260 70 -220 L52 -240 L60 -320Z", fill: hc, ...OL }, hairG); } }
     if (a.glasses) { circ(head, -26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); circ(head, 26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); rect(head, -8, -330, 16, 4, "#222"); }
-    const armFront = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, "stroke-linecap": "round", fill: "none" }, body), handFront = circ(body, 0, 0, 17, a.skin);
+    const armFrontO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armFront = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), handFront = circ(body, 0, 0, 17, a.skin, OL);
     const bubble = h("text", { x: 0, y: -420, "text-anchor": "middle", "font-size": 90, "font-weight": 800, fill: "#fff", stroke: "#222", "stroke-width": 8, "paint-order": "stroke", opacity: 0 }, g);
     const pup = a.hero && M && M.puppet ? buildPuppet(a, body, holdG) : null;
-    if (pup) { /* the puppet has its own face */ }
+    if (pup) { /* the puppet has its own face and is not outlined */ }
     else if (a.hero && M && M.face) {
       // your character's head is drawn over the cartoon face
-      [eyes, lids, mouth, cheeks].forEach((n) => n.setAttribute("display", "none"));
+      [eyes, lids, mouth, cheeks, brows[0], brows[1], halfLids].forEach((n) => n.setAttribute("display", "none"));
       h("image", { href: M.face, x: -84, y: -396, width: 168, height: 168, preserveAspectRatio: "xMidYMid meet" }, head);
     }
-    return { shadow, pup, g, flip, body, legs, armBack, handBack, armFront, handFront, head, eyes, eyeParts, lids, mouth, cheeks, shovel, bubble, a };
+    return { shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
   }
+
   // ---- the person's own character, made from their pieces; replaces the cartoon body of the hero
   function buildPuppet(a, body, holdG) {
     const P0 = M.puppet, bx = P0.box, kk = 440 / bx.h;
@@ -106,32 +80,48 @@
   const SH = { x: 52, y: -228 };
   function armPath(el, hand, sx, θ, len = 115) { const r = (θ * Math.PI) / 180, dx = Math.sin(r), dy = Math.cos(r), hx = sx + dx * len, hy = SH.y + dy * len, mx = (sx + hx) / 2 - dy * 10, my = (SH.y + hy) / 2 + dx * 10; el.setAttribute("d", `M${sx} ${SH.y} Q${mx} ${my} ${hx} ${hy}`); hand.setAttribute("cx", hx); hand.setAttribute("cy", hy); return { x: hx, y: hy }; }
   function applyPose(o, s) {
-    const P = s.pose, a = o.a;
+    const P = s.pose, a = o.a, T = M.t || 0;
     const sc = (1 - s.z * 0.25) * (a.scale || (a.crowd ? 0.56 : 0.74));
-    const x = X(s.x), y = GY - s.z * 90 - (s.y + P.hop + P.bob) * KF * 0.0 - 0;
+    const x = X(s.x), y = GY - s.z * 90;
     const lift = (s.y + P.hop + P.bob) * KF;
     const cr = P.crouch * 70;
     o.g.setAttribute("transform", `translate(${x} ${y - lift + cr * sc}) scale(${sc})`);
-    o.shadow.setAttribute("transform", `translate(${x} ${y + 2}) scale(${sc * (1 - Math.min(Math.max(lift, 0), 160) / 360)})`);
+    // two shadows: a soft dark patch right under the feet and a longer one that leans away from the light
+    const air = 1 - Math.min(Math.max(lift, 0), 160) / 360;
+    o.shC.setAttribute("transform", "scale(0.78)");
+    o.shK.setAttribute("transform", `translate(${LF.dx * 44 * LF.len} 0) scale(${1 + Math.abs(LF.dx) * 0.9 * LF.len} 1)`);
+    o.shK.setAttribute("opacity", SHOP * 0.5);
+    o.shadow.setAttribute("transform", `translate(${x} ${y + 2}) scale(${sc * air})`);
     o.shadow.setAttribute("opacity", s.y > 60 ? 0.5 : 1);
     const face = s.camera ? 1 : s.facing;
-    o.flip.setAttribute("transform", `scale(${face} 1)`);
-    o.body.setAttribute("transform", `rotate(${P.lean + (s.camera ? 0 : 0)} 0 -108) rotate(${P.spin * (a.fallDir || 1)} 0 -60)`);
+    o.flip.setAttribute("transform", `scale(${face * P.sx} ${P.sy})`);
+    o.body.setAttribute("transform", `rotate(${P.lean} 0 -108) rotate(${P.spin * (a.fallDir || 1)} 0 -60)`);
     o.legs.forEach((l, i) => { const ang = i ? P.legR : P.legL; l.setAttribute("transform", `rotate(${-ang} ${l.pv[0]} ${l.pv[1]})`); });
     const reachArm = (el, hand, sx) => { const vx = P.reach.x - sx, vy = P.reach.y - SH.y; const len = Math.max(60, Math.min(150, Math.hypot(vx, vy))); return armPath(el, hand, sx, (Math.atan2(vx, vy) * 180) / Math.PI, len); };
     const front = P.reach ? reachArm(o.armFront, o.handFront, SH.x) : armPath(o.armFront, o.handFront, SH.x, P.armR), back = P.reach ? reachArm(o.armBack, o.handBack, -SH.x) : armPath(o.armBack, o.handBack, -SH.x, P.armL);
+    // the outline of an arm is a wider black stroke under it, drawn in screen pixels so it keeps the same thickness at every zoom
+    const wpx = 30 * sc * CAMZ * Math.abs(P.sx);
+    o.armFront.setAttribute("stroke-width", wpx); o.armBack.setAttribute("stroke-width", wpx);
+    o.armFrontO.setAttribute("d", o.armFront.getAttribute("d")); o.armBackO.setAttribute("d", o.armBack.getAttribute("d"));
+    o.armFrontO.setAttribute("stroke-width", wpx + OUTW); o.armBackO.setAttribute("stroke-width", wpx + OUTW);
     o.head.setAttribute("transform", `rotate(${P.tilt} 0 -250)`);
+    o.hairG.setAttribute("transform", `rotate(${P.hair || 0} 0 -380)`);
     if (o.pup) {
       o.pup.limbs.forEach(({ rot, l }) => { const th = l.side === 1 ? P.armR : P.armL; const dir = l.side === 1 ? 90 - th : 90 + th; rot.setAttribute("transform", `rotate(${dir - l.baseAngle})`); });
-      o.pup.hr.setAttribute("transform", `rotate(${P.tilt * 1.3 + P.mouth * 1.5 * Math.sin((M.t || 0) * 9)})`);
+      o.pup.hr.setAttribute("transform", `rotate(${P.tilt * 1.3 + P.mouth * 1.5 * Math.sin(T * 9)})`);
       o.pup.pw.setAttribute("transform", `rotate(${(P.legL - P.legR) * 0.05} 0 0) scale(1 ${1 + P.mouth * 0.01 + P.bob * 0.002})`);
     }
     o.mouth.setAttribute("d", mouthPath(P.mouth, P.smile));
     o.cheeks.setAttribute("opacity", P.mouth > 0.2 && s.act === "eat" ? 1 : 0);
-    const closed = P.eyes === 1 || P.eyes === 3 || Math.sin(s.x * 0 + (M.t || 0) * 1.7 + a.phase) > 0.985;
+    const closed = P.eyes === 1 || P.eyes === 3 || Math.sin(T * 1.7 + a.phase) > 0.985;
     o.lids.setAttribute("opacity", closed ? 1 : 0); o.eyes.setAttribute("opacity", closed ? 0 : 1);
-    o.eyeParts.forEach((e) => { e.pu.setAttribute("r", P.eyes === 2 ? 4 : 7); });
-    o.bubble.textContent = P.bubble; o.bubble.setAttribute("opacity", P.bubble ? 1 : 0); o.bubble.setAttribute("transform", `translate(${s.camera ? 0 : 0} ${Math.sin((M.t || 0) * 10) * -5})`);
+    o.halfLids.setAttribute("opacity", P.eyes === 4 && !closed ? 1 : 0);
+    o.eyeParts.forEach((e) => { e.pu.setAttribute("r", P.eyes === 2 ? 4 : 7); e.pu.setAttribute("cx", e.x + 3 + (P.pupX || 0)); e.pu.setAttribute("cy", -324 + (P.pupY || 0)); e.hl.setAttribute("cx", e.x + 5 + (P.pupX || 0)); e.hl.setAttribute("cy", -328 + (P.pupY || 0)); });
+    // eyebrows: browA slants them (positive = angry, negative = worried), browY lifts both, browR lifts the right one
+    [0, 1].forEach((i) => { const sd = i ? 1 : -1, xo = sd * 38, xi = sd * 10, up = (P.browY || 0) + (i ? P.browR || 0 : 0), A2 = P.browA || 0; const yo = -352 + up - A2 * 0.35, yi = -352 + up + A2 * 0.6; o.brows[i].setAttribute("d", `M${xo} ${yo} Q${(xo + xi) / 2} ${(yo + yi) / 2 - 7} ${xi} ${yi}`); });
+    o.tears.setAttribute("opacity", P.tears ? 1 : 0); if (P.tears) o.tears.setAttribute("transform", `translate(0 ${((T * 40) % 24) - 6})`);
+    o.anger.setAttribute("opacity", P.anger ? 0.6 + 0.4 * Math.sin(T * 26) : 0);
+    o.bubble.textContent = P.bubble; o.bubble.setAttribute("opacity", P.bubble ? 1 : 0); o.bubble.setAttribute("transform", `translate(0 ${Math.sin(T * 10) * -5})`);
     // shovel is gripped at the front hand and points along shovelPhi (0 = straight down, positive = forward)
     const sv = P.hold === "shovel" && P.shovelPhi !== undefined;
     o.shovel.setAttribute("opacity", sv ? 1 : 0);
@@ -188,10 +178,23 @@
   // ---------------------------------------------------------------- scene
   A.init2d = function (story) {
     M = A.build(story);
-    const root = document.getElementById("s"); root.innerHTML = ""; svg = root;
-    const defs = h("defs", {}, svg); defs.innerHTML = `<clipPath id="aboveGround"><rect x="-300" y="-600" width="900" height="614"/></clipPath>`;
-    const bd = backdrop(story.setting || "meadow"); bgLayers = bd.layers;
-    world = h("g", {}, svg); shadowG = h("g", {}, world); propsG = h("g", {}, world); actorsG = h("g", {}, world); fxG = h("g", {}, world);
+    const root = document.getElementById("s"); root.innerHTML = ""; svg = root; locObjs = {}; actorObjs = {}; propObjs = {};
+    h("defs", {}, svg, SHARED_DEFS + `<filter id="camblur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur id="camblurS" stdDeviation="0 0"/></filter>`);
+    camG = h("g", {}, svg);
+    locHost = h("g", {}, camG);
+    for (const b of M.beats) {
+      const key = b.loc + "|" + b.tod;
+      if (!locObjs[key]) { const lo = A.makeLocation(locHost, A.locOf(b.loc, story.setting), b.tod); lo.g.setAttribute("display", "none"); locObjs[key] = lo; }
+    }
+    world = h("g", {}, camG); shadowG = h("g", {}, world); propsG = h("g", {}, world); actorsG = h("g", {}, world); fxG = h("g", {}, world);
+    fgHost = h("g", {}, camG);
+    for (const k in locObjs) for (const f of locObjs[k].fg) { fgHost.appendChild(f.el); f.el.setAttribute("display", "none"); }
+    gradeMul = rect(camG, -600, -600, 1920, 2600, "#ffffff", { style: "mix-blend-mode:multiply" });
+    gradeWarm = rect(camG, -600, -600, 1920, 2600, "url(#warmG)", { style: "mix-blend-mode:screen", opacity: 0 });
+    ovG = h("g", {}, svg);
+    ovPov = rect(ovG, 0, 0, W, H, "url(#povG)", { opacity: 0 });
+    ovBarT = rect(ovG, 0, 0, W, 0, "#000"); ovBarB = rect(ovG, 0, H, W, 0, "#000");
+    ovOts = h("g", { opacity: 0 }, ovG);
     for (const p of M.props) propObjs[p.id] = buildProp(p);
     for (const a of M.actors) { a.shoes = a.shoes || "#3a2a1a"; actorObjs[a.id] = person(a); }
     M.pool = { dirt: [], crumb: [], spark: [], conf: [] };
@@ -199,20 +202,42 @@
     for (let i = 0; i < 60; i++) M.pool.crumb.push(circ(fxG, 0, 0, 4 + rnd(i) * 4, "#e9a317", { opacity: 0 }));
     for (let i = 0; i < 24; i++) M.pool.spark.push(h("path", { d: "M0 -16 L4 -4 L16 0 L4 4 L0 16 L-4 4 L-16 0 L-4 -4Z", fill: "#fff7a8", opacity: 0 }, fxG));
     for (let i = 0; i < 50; i++) M.pool.conf.push(rect(fxG, 0, 0, 14, 8, ["#ff4f9a", "#ffd23f", "#3fd0ff", "#7bff6b", "#fff"][i % 5], { opacity: 0 }));
+    shownKey = null;
+    if (window.OV) window.OV.init(M);
     return M;
   };
   const GROUND_Y = (z) => GY - z * 90;
-  A.render2d = function (t) {
-    M.t = t; const st = A.stateAt(M, t);
-    const zoom = st.cam.zoom, fx = X(st.cam.focus);
-    const cx = 360, cyS = 700, cyW = st.cam.fy || 860;
+  let shownKey = null;
+  A.render2d = function (tReal) {
+    const t = A.visT(M, tReal), tv = t; // a freeze frame holds the picture while time goes on
+    M.t = tv; const st = A.stateAt(M, tv);
+    const cam = st.cam, zoom = cam.zoom, fx = X(cam.focus);
+    CAMZ = zoom; M.zoom = zoom;
+    const cx = 360, cyS = 700, cyW = cam.fy || 860;
+    // the place of this beat
+    const key = st.loc + "|" + st.tod, lo = locObjs[key];
+    if (key !== shownKey) { for (const k in locObjs) { const on = k === key; locObjs[k].g.setAttribute("display", on ? "" : "none"); locObjs[k].fg.forEach((f) => f.el.setAttribute("display", on ? "" : "none")); } shownKey = key; }
+    const lf = lo ? A.lightFor(lo.L, st.tod) : { mult: "#fff", warm: 0, dx: 0.38, len: 1.1 };
+    LF = lf; SHOP = st.tod === "night" ? 0.45 : st.tod === "storm" ? 0.5 : lo && !lo.L.o ? 0.7 : 1;
+    OUTW = clamp(3.4 + zoom * 1.3, 4.6, 7.6); actorsG.style.strokeWidth = OUTW + "px";
+    gradeMul.setAttribute("fill", lf.mult); gradeWarm.setAttribute("opacity", lf.warm);
+    // camera on the whole picture: tilt (looking up or down), roll (dutch angle), shake, blur; a little overscan hides the corners
+    const os = 1 + Math.min(0.28, Math.abs(cam.roll) * 0.014 + (Math.abs(cam.shx) + Math.abs(cam.shy)) * 0.0035);
+    camG.setAttribute("transform", `translate(${360 + cam.shx} ${640 + cam.shy}) rotate(${cam.roll}) scale(${os} ${os * (cam.tilt || 1)}) translate(-360 -640)`);
+    if (cam.blur > 0.4) { document.getElementById("camblurS").setAttribute("stdDeviation", `${cam.blur} 0`); camG.setAttribute("filter", "url(#camblur)"); } else camG.removeAttribute("filter");
     world.setAttribute("transform", `translate(${cx} ${cyS}) scale(${zoom}) translate(${-fx} ${-cyW})`);
-    bgLayers.forEach(({ el, f }) => { const ff = f >= 1 ? 1 : f; const z2 = 1 + (zoom - 1) * (f >= 1 ? 1 : 0.4 + f * 0.6); el.setAttribute("transform", `translate(${cx} ${cyS}) scale(${z2}) translate(${-(cx + (fx - 360) * ff)} ${-cyW})`); });
+    if (lo) {
+      lo.layers.forEach(({ el, f }) => { const ff = Math.min(f, 1), z2 = 1 + (zoom - 1) * (f >= 1 ? 1 : 0.4 + f * 0.6), bx = (cam.bgShift || 0) * (1 - ff); el.setAttribute("transform", `translate(${cx} ${cyS}) scale(${z2}) translate(${-(cx + (fx - 360) * ff) + bx} ${-cyW})`); });
+      lo.fg.forEach(({ el, f }) => { const z2 = 1 + (zoom - 1) * 1.2; el.setAttribute("transform", `translate(${cx} ${cyS}) scale(${z2}) translate(${-(cx + (fx - 360) * f) - (cam.bgShift || 0) * 0.6} ${-cyW})`); });
+      lo.tick(tv);
+    }
     // actors (draw order: far to near)
     const order = st.actors.slice().sort((p, q) => q.z - p.z);
     order.forEach((s) => actorsG.appendChild(actorObjs[s.id].g));
-    for (const s of st.actors) { const r = applyPose(actorObjs[s.id], s); r.front = r.front; const sc = r.sc; const dir = s.camera ? 1 : s.facing; const f = r.P; s.hand = { x: r.x + dir * r.front.x * sc, y: r.y + r.front.y * sc }; s.px = r.x; s.py = r.y; }
-    // props
+    const scr = (wx, wy) => { const px = cx + (wx - fx) * zoom, py = cyS + (wy - cyW) * zoom; const dx = (px - 360) * os, dy = (py - 640) * os * (cam.tilt || 1); const r = (cam.roll * Math.PI) / 180, c = Math.cos(r), s2 = Math.sin(r); return { x: 360 + cam.shx + dx * c - dy * s2, y: 640 + cam.shy + dx * s2 + dy * c }; };
+    const anchors = {};
+    for (const s of st.actors) { const r = applyPose(actorObjs[s.id], s); const sc = r.sc; const dir = s.camera ? 1 : s.facing; s.hand = { x: r.x + dir * r.front.x * sc, y: r.y + r.front.y * sc }; s.px = r.x; s.py = r.y; if (!s.a.crowd) { const hd = scr(r.x, r.y - 312 * sc * r.P.sy), ft = scr(r.x, r.y); anchors[s.id] = { x: ft.x, y: ft.y, hx: hd.x, hy: hd.y, r: 68 * sc * zoom * os, top: hd.y - 70 * sc * zoom * os }; } }
+    window.ANCHORS = anchors;
     const info = {};
     for (const s of st.props) {
       const o = propObjs[s.id], p = s.p; o.g.setAttribute("opacity", s.vis ? 1 : 0); if (o.sh) o.sh.setAttribute("opacity", 0); if (!s.vis) { info[s.id] = { x: X(s.x), y: GROUND_Y(s.z) }; continue; }
@@ -260,10 +285,23 @@
       if (f.kind === "confetti") { const i = used.conf++; if (i >= 50) continue; const el = M.pool.conf[i]; const x = rnd(f.seed + 2) * 720 / zoom + (fx - 360 / zoom) + Math.sin(f.age * 4 + f.seed) * 30; const y = 860 - 860 / zoom - 30 + f.age * (280 + rnd(f.seed + 5) * 200); el.setAttribute("transform", `translate(${x} ${y}) rotate(${f.age * 300 * (f.seed % 2 ? 1 : -1) + f.seed * 20})`); el.setAttribute("opacity", f.age < 2.8 ? 1 : 0); }
     }
     for (const k of Object.keys(used)) for (let i = used[k]; i < M.pool[k].length; i++) M.pool[k][i].setAttribute("opacity", 0);
+    // overlays that belong to the camera: over-the-shoulder, point of view, reveal curtain
+    ovPov.setAttribute("opacity", cam.pov ? 1 : 0);
+    const cv = cam.cover || 0; ovBarT.setAttribute("height", cv * 640); ovBarB.setAttribute("y", H - cv * 640); ovBarB.setAttribute("height", cv * 640);
+    if (cam.ots) {
+      const o2 = cam.ots, sd = o2.side; ovOts.setAttribute("opacity", 1); ovOts.innerHTML = "";
+      const bx = sd < 0 ? 40 : 680;
+      rect(ovOts, bx - 190, 1060, 380, 320, o2.shirt, { rx: 120, stroke: "#000", "stroke-width": 7 });
+      circ(ovOts, bx + sd * 10, 960, 128, o2.skin, { stroke: "#000", "stroke-width": 7 });
+      h("path", { d: `M${bx - 128 + sd * 10} 950 Q${bx + sd * 10} 790 ${bx + 128 + sd * 10} 950 Q${bx + sd * 10} 1010 ${bx - 128 + sd * 10} 950Z`, fill: o2.hair, stroke: "#000", "stroke-width": 6 }, ovOts);
+    } else ovOts.setAttribute("opacity", 0);
     return st;
   };
-  window.render = (t) => { const st = A.render2d(t); const cp = document.getElementById("cap"); if (cp.textContent !== st.caption) cp.textContent = st.caption; return 0; };
+  window.render = (t) => {
+    const st = A.render2d(t);
+    if (window.OV) window.OV.update(t, st, M);
+    const tl = document.getElementById("title"); tl.style.opacity = String(Math.max(0, Math.min(1, t * 3)) * (1 - A.seg(t, (window.TITLE_T || 2.6) - 0.5, window.TITLE_T || 2.6)));
+    return 0;
+  };
   window.start = (story) => { A.init2d(story); document.getElementById("title").textContent = story.title || ""; window.TITLE_T = story.titleUntil ?? 2.6; };
-  const _r = window.render; window.render = (t) => { _r(t); const tl = document.getElementById("title"); tl.style.opacity = String(Math.max(0, Math.min(1, t * 3)) * (1 - A.seg(t, (window.TITLE_T || 2.6) - 0.5, window.TITLE_T || 2.6))); };
 })();
-window.setCaptions = (on) => { document.getElementById("cap").style.display = on ? "" : "none"; };

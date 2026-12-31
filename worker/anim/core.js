@@ -13,8 +13,23 @@
   const CROWD_PANTS = ["#2f5fb3", "#2b2b57", "#3a3a3a", "#6b4a2a", "#1d6b4a", "#5a2d82"];
   const SKINS = ["#f2b98a", "#e9a77a", "#c98b5e", "#8d5a3b", "#ffd2b0", "#b9794f"];
   const HAIRS = ["cap", "pony", "short", "long", "bald", "beanie"];
-  const SPEC = { idle: 1, walk: 1, run: 1, wave: 1, jump: 1, dance: 1, cheer: 1, clap: 1, laugh: 1, surprised: 1, scared: 1, think: 1, point: 1, sad: 1, shrug: 1, dig: 1, eat: 1, lift: 1, carry: 1, climb: 1, fall: 1, sit: 1, give: 1, drop: 1, face: 1, grow: 1, open: 1, rise: 1, appear: 1, vanish: 1, shake: 1, confetti: 1, hold: 1 };
+  const SPEC = { idle: 1, walk: 1, run: 1, wave: 1, jump: 1, dance: 1, cheer: 1, clap: 1, laugh: 1, surprised: 1, scared: 1, think: 1, point: 1, sad: 1, shrug: 1, dig: 1, eat: 1, lift: 1, carry: 1, climb: 1, fall: 1, sit: 1, give: 1, drop: 1, face: 1, grow: 1, open: 1, rise: 1, appear: 1, vanish: 1, shake: 1, confetti: 1, hold: 1, cry: 1, look: 1, angry: 1, smug: 1, tilt: 1 };
   A.ACTIONS = Object.keys(SPEC);
+  A.LEGACY = { meadow: "meadow", town: "city_street", night: "city_street", room: "living_room" };
+  A.FXDUR = { zoom: 1.1, shake: 0.55, freeze: 0.6, sweat: 1.3, question: 1.4, shock: 0.9, impact: 0.8, circle: 1.7, meanwhile: 1.8, speed: 1.0, flash: 0.25, bw: 0.8, anger: 1.2 };
+  // The camera shot library: zoom, height (fy), tilt (looking up or down), roll (dutch angle) at the start and the end of a shot.
+  A.SHOTS = {
+    extreme_close: { z: [2.9, 3.3], fy: [748, 748] }, close: { z: [1.9, 2.0], fy: [775, 775] }, medium: { z: [1.45, 1.5], fy: [830, 830] },
+    medium_wide: { z: [1.28, 1.33], fy: [860, 860] }, wide: { z: [1.1, 1.15], fy: [880, 880] }, extreme_wide: { z: [0.9, 0.86], fy: [900, 900] },
+    low: { z: [1.45, 1.6], fy: [905, 885], tilt: [1.12, 1.14] }, high: { z: [1.25, 1.3], fy: [900, 930], tilt: [0.88, 0.86] },
+    birds_eye: { z: [1.05, 1.1], fy: [1110, 1120], tilt: [0.56, 0.52] }, aerial: { z: [0.84, 1.18], fy: [1040, 885], tilt: [0.62, 1] },
+    dutch: { z: [1.4, 1.5], fy: [830, 830], roll: [-11, -8] }, over_shoulder: { z: [1.55, 1.6], fy: [800, 800], ots: 1 }, pov: { z: [1.5, 1.65], fy: [820, 810], pov: 1 },
+    tracking: { z: [1.4, 1.4], fy: [840, 840], track: 1 }, dolly_in: { z: [1.1, 1.75], fy: [860, 800] }, dolly_out: { z: [1.85, 1.1], fy: [800, 870] },
+    whip_pan: { z: [1.3, 1.35], fy: [850, 850], whip: 1 }, orbit: { z: [1.5, 1.55], fy: [830, 830], orbit: 1 }, crane: { z: [1.2, 1.4], fy: [1000, 790] }, reveal: { z: [1.7, 1.15], fy: [820, 875], cover: 1 },
+  };
+  A.SHOT_IDS = Object.keys(A.SHOTS);
+  // freeze frames hold the picture for a moment (the sound goes on)
+  A.visT = (M, t) => { for (const f of M.freezes || []) if (t >= f.t && t < f.t + f.dur) return f.t; return t; };
 
   A.build = function (S) {
     const M = { S, beats: S.beats.map((b, i) => ({ ...b, i, dur: b.t1 - b.t0 })), actors: [], props: [], total: S.total || S.beats[S.beats.length - 1].t1 };
@@ -29,6 +44,15 @@
       }
     }
     for (const a of M.actors) { a.acts = []; a.moves = []; }
+    // where and when every beat takes place (a beat keeps the place of the one before it unless it names a new one)
+    let curLoc = S.loc || A.LEGACY[S.setting] || "meadow", curTod = S.tod || (S.setting === "night" ? "night" : "day");
+    for (const b of M.beats) { if (b.loc) curLoc = b.loc; if (b.tod) curTod = b.tod; b.loc = curLoc; b.tod = curTod; b.vt = b.vt || { a: b.t0 + 0.3, b: b.t1 - 0.45 }; }
+    // comedy effects and the times at which they happen
+    M.fx = []; M.freezes = [];
+    for (const b of M.beats) for (const f of b.fx || []) {
+      const e = { ...f, t: b.t0 + clamp(f.at ?? 0.5, 0, 0.95) * b.dur, dur: A.FXDUR[f.k] || 1, beat: b.i };
+      M.fx.push(e); if (e.k === "freeze") M.freezes.push(e);
+    }
     M.props = S.props.map((p) => ({ ...p, acts: [], x: p.x ?? 50, z: p.z ?? 0.1 }));
     const byId = (id) => M.actors.find((a) => a.id === id) || M.props.find((p) => p.id === id);
     const stageActs = [];
@@ -98,14 +122,24 @@
   // the pose of one actor (everything the rigs need to draw it) at time t
   function poseOf(a, act, t, M, speaking) {
     const ph0 = a.phase;
-    const P = { legL: Math.sin(t * 0.9 + ph0) * 1.5, legR: -Math.sin(t * 0.9 + ph0) * 1.5, armL: 9 + Math.sin(t * 1.3 + ph0) * 5, armR: 9 + Math.sin(t * 1.1 + ph0 + 1) * 5, bob: Math.sin(t * 2 + ph0) * 1.1, hop: 0, lean: Math.sin(t * 0.8 + ph0) * 1.8, tilt: Math.sin(t * 0.6 + ph0 * 1.3) * 2.2, mouth: 0, smile: 1, eyes: 0, crouch: 0, flat: 0, spin: 0, bubble: "", hold: null, shovelAng: null, y: 0, mood: "" };
+    const P = { legL: Math.sin(t * 0.9 + ph0) * 1.5, legR: -Math.sin(t * 0.9 + ph0) * 1.5, armL: 9 + Math.sin(t * 1.3 + ph0) * 5, armR: 9 + Math.sin(t * 1.1 + ph0 + 1) * 5, bob: Math.sin(t * 2 + ph0) * 1.1, hop: 0, lean: Math.sin(t * 0.8 + ph0) * 1.8, tilt: Math.sin(t * 0.6 + ph0 * 1.3) * 2.2, mouth: 0, smile: 1, eyes: 0, crouch: 0, flat: 0, spin: 0, bubble: "", hold: null, shovelAng: null, y: 0, mood: "", browA: 0, browY: 0, browR: 0, sy: 1, sx: 1, hair: 0, pupX: 0, pupY: 0, tears: 0, anger: 0 };
+    // a personality shows in how somebody stands and looks even when nothing special happens
+    const tr = a.trait;
+    if (tr === "nervous") { P.armL += Math.sin(t * 17 + ph0) * 5; P.tilt += Math.sin(t * 5 + ph0) * 1.6; P.pupX = Math.sin(t * 2.6 + ph0) * 5; P.browA = -9; P.smile = -0.15; P.bob += Math.sin(t * 9) * 0.3; }
+    else if (tr === "overconfident") { P.lean -= 4; P.browR = -7; P.smile = 1.25; P.tilt += 3; P.armL = 20; }
+    else if (tr === "serious") { P.smile = 0; P.armL = P.armR = 7; P.bob *= 0.4; P.browA = 8; P.tilt *= 0.4; }
+    else if (tr === "dumb") { P.tilt += 9; P.mouth = 0.2; P.pupX = 3; P.pupY = -2; P.smile = 0.8; }
+    else if (tr === "sarcastic") { P.browR = -9; P.smile = 0.45; P.eyes = 4; P.tilt += 4; }
+    else if (tr === "dramatic") { P.armL += Math.max(0, Math.sin(t * 1.5 + ph0)) * 10; P.browY = -4; }
     const speak = () => {
       if (!speaking) return;
+      if (tr === "dramatic") { P.armR += 18; P.armL += 12; }
       const e = Math.abs(Math.sin(t * 10.5 + ph0)) * (0.55 + 0.45 * Math.sin(t * 3.1));
       if (P.mouth < 0.15) P.mouth = 0.18 + 0.55 * e;
       P.tilt += Math.sin(t * 4.2) * 2.5; P.bob += Math.abs(Math.sin(t * 2.1)) * 1.6;
     };
     if (!act) {
+      P.hair = -P.tilt * 0.6 - P.lean * 0.4 + Math.sin(t * 3.2 + ph0) * 2;
       if (speaking) { speak(); P.armR = 14 + 46 * Math.max(0, Math.sin(t * 2.1 + ph0)); P.armL = 14 + 38 * Math.max(0, Math.sin(t * 1.7 + 1.5 + ph0)); P.lean += Math.sin(t * 1.4) * 2; }
       return P;
     }
@@ -122,16 +156,21 @@
       if (ty === "carry") { P.reach = { x: 64, y: -150 }; P.hold = "front"; }
       P.mouth = 0; P.smile = 1;
     } else if (ty === "wave") { P.armR = 150 + Math.sin(t * 12) * 18; P.mouth = 0.35; P.tilt = Math.sin(t * 3) * 4; }
-    else if (ty === "jump") { P.hop = Math.abs(Math.sin(τ * 5.2)) * 34; P.armL = P.armR = 170; P.mouth = 0.9; P.legL = P.legR = 12; }
+    else if (ty === "jump") {
+      const ant = clamp(τ / 0.16);
+      if (τ < 0.16) { P.crouch = 0.55 * ant; P.sy = 1 - 0.14 * ant; P.sx = 1 + 0.1 * ant; P.armL = P.armR = -10 * ant; }
+      else { const jt = τ - 0.16; P.hop = Math.abs(Math.sin(jt * 5.2)) * 34; P.armL = P.armR = 150 + 20 * Math.min(1, jt * 5); P.legL = P.legR = 12; const h2 = P.hop; P.sy = h2 > 4 ? 1 + 0.09 * Math.min(1, h2 / 20) : 0.9; P.sx = 2 - P.sy - 0.02; P.browY = -8; }
+      P.mouth = 0.9;
+    }
     else if (ty === "cheer") { P.hop = Math.abs(Math.sin(τ * 6 + ph)) * 20; P.armL = 165 + Math.sin(t * 9) * 12; P.armR = 165 - Math.sin(t * 9) * 12; P.mouth = 0.9; }
     else if (ty === "dance") { const s2 = Math.sin(τ * 8 + ph); P.hop = Math.abs(s2) * 10; P.armL = 105 + s2 * 70; P.armR = 105 - s2 * 70; P.legL = s2 * 28; P.legR = -s2 * 28; P.tilt = s2 * 9; P.lean = Math.sin(τ * 4 + ph) * 6; P.mouth = 0.5; P.bob = Math.abs(s2) * 3; }
     else if (ty === "clap") { P.armL = P.armR = 82 + Math.sin(t * 14 + ph) * 14; P.mouth = 0.5; P.hop = Math.abs(Math.sin(t * 7 + ph)) * 5; }
-    else if (ty === "laugh") { P.tilt = -12 + Math.sin(t * 22) * 4; P.lean = -8; P.mouth = 0.7 + Math.sin(t * 20) * 0.25; P.bob = Math.sin(t * 22) * 1.6; P.armL = P.armR = 48; P.eyes = 1; }
-    else if (ty === "surprised") { P.eyes = 2; P.mouth = 0.85; P.armL = P.armR = 125; P.hop = Math.sin(Math.min(τ / 0.3, 1) * Math.PI) * 14; P.lean = -6; P.bubble = "!"; }
-    else if (ty === "scared") { P.eyes = 2; P.mouth = 0.8; P.armL = P.armR = 150; P.tilt = Math.sin(t * 38) * 4; P.legL = Math.sin(t * 40) * 6; P.legR = -P.legL; P.lean = -8; P.bubble = "!"; P.smile = -1; }
-    else if (ty === "think") { P.armR = 104; P.tilt = 9; P.mouth = 0.1; P.bubble = "?"; P.lean = 3; }
+    else if (ty === "laugh") { P.browY = -5; P.tilt = -12 + Math.sin(t * 22) * 4; P.lean = -8; P.mouth = 0.7 + Math.sin(t * 20) * 0.25; P.bob = Math.sin(t * 22) * 1.6; P.armL = P.armR = 48; P.eyes = 1; }
+    else if (ty === "surprised") { P.browY = -14; P.eyes = 2; P.mouth = 0.85; P.armL = P.armR = 125; P.hop = Math.sin(Math.min(τ / 0.3, 1) * Math.PI) * 14; P.lean = -6; P.bubble = "!"; }
+    else if (ty === "scared") { P.browA = -13; P.browY = -10; P.eyes = 2; P.mouth = 0.8; P.armL = P.armR = 150; P.tilt = Math.sin(t * 38) * 4; P.legL = Math.sin(t * 40) * 6; P.legR = -P.legL; P.lean = -8; P.bubble = "!"; P.smile = -1; }
+    else if (ty === "think") { P.browR = -10; P.pupX = 5; P.pupY = -4; P.armR = 104; P.tilt = 9; P.mouth = 0.1; P.bubble = "?"; P.lean = 3; }
     else if (ty === "point") { P.armR = 88; P.mouth = 0.3; P.lean = 3; }
-    else if (ty === "sad") { P.tilt = 15; P.lean = 9; P.armL = P.armR = 4; P.smile = -1; P.mouth = 0; P.bob = Math.sin(t * 1.5) * 1.2; P.eyes = 3; }
+    else if (ty === "sad") { P.browA = -14; P.tilt = 15; P.lean = 9; P.armL = P.armR = 4; P.smile = -1; P.mouth = 0; P.bob = Math.sin(t * 1.5) * 1.2; P.eyes = 3; }
     else if (ty === "shrug") { P.armL = P.armR = 60; P.smile = -0.4; P.tilt = Math.sin(t * 3) * 5; P.bob = Math.abs(Math.sin(t * 4)) * 3; }
     else if (ty === "sit") { P.crouch = 1; P.legL = P.legR = 86; P.armL = P.armR = 20; P.smile = a.mood === "sad" ? -1 : 1; if (act.mood === "sad") { P.smile = -1; P.tilt = 12; } }
     else if (ty === "dig") {
@@ -150,8 +189,14 @@
     else if (ty === "climb") { const s = Math.sin(t * 8 + a.phase); P.legL = 28 + s * 32; P.legR = 28 - s * 32; P.armL = 150 + s * 26; P.armR = 150 - s * 26; P.bob = Math.abs(s) * 1.5; P.mouth = 0.2; }
     else if (ty === "fall") { const k = ease(seg(t, act.t0, act.t0 + 0.35)); P.spin = k * 95 * (a.fallDir || 1); P.armL = P.armR = 170 - k * 100; P.flat = k; P.mouth = 0.9; P.eyes = 2; P.bubble = "!"; }
     else if (ty === "give") { P.armR = 90; P.mouth = 0.3; }
+    else if (ty === "cry") { P.browA = -15; P.tilt = 14; P.lean = 8; P.eyes = 1; P.smile = -1; P.mouth = 0.45 + Math.sin(t * 18) * 0.2; P.bob = Math.sin(t * 14) * 1.8; P.armR = 118; P.armL = 40; P.tears = 1; }
+    else if (ty === "look") { P.tilt = Math.sin(t * 1.5 + ph0) * 11; P.pupX = Math.sin(t * 1.5 + ph0) * 8; P.lean = Math.sin(t * 1.5 + ph0) * 3; P.browY = -4; }
+    else if (ty === "angry") { P.browA = 17; P.lean = 9; P.smile = -1; P.mouth = 0.25; P.armL = P.armR = 28; P.bob = Math.sin(t * 22) * 1.3; P.anger = 1; P.tilt = Math.sin(t * 23) * 1.5; }
+    else if (ty === "smug") { P.browR = -12; P.browA = 5; P.eyes = 4; P.smile = 1.3; P.lean = -5; P.tilt = 7; P.armL = P.armR = 18; }
+    else if (ty === "tilt") { P.tilt = 17 * Math.min(1, τ * 3); P.browR = -9; P.bubble = "?"; P.pupX = 4; P.smile = -0.2; P.mouth = 0.1; }
     if (speaking && ["point", "think", "face", "shrug", "wave", "give", "surprised", "sad"].includes(ty)) { speak(); if (ty === "point") P.armL = 14 + 40 * Math.max(0, Math.sin(t * 2.3 + ph0)); }
     else if (speaking && ["walk", "run"].includes(ty)) speak();
+    P.hair = -P.tilt * 0.6 - P.lean * 0.4 + Math.sin(t * 3.2 + ph0) * 2 - P.hop * 0.12;
     return P;
   }
 
@@ -165,11 +210,12 @@
     st.beat = beat; st.caption = beat.caption ?? beat.line ?? "";
     // actors
     const casts = M.actors.filter((q) => !q.crowd);
-    const spkId = (() => { const c = beat.cam || {}; if (typeof c.focus === "string" && casts.some((q) => q.id === c.focus)) return c.focus; return casts.length ? casts[(casts.length > 1 && typeof c.focus !== "string" ? beat.i : 0) % casts.length].id : null; })();
+    const spkId = (() => { if (beat.speaker && casts.some((q) => q.id === beat.speaker)) return beat.speaker; const c = beat.cam || {}; if (typeof c.focus === "string" && casts.some((q) => q.id === c.focus)) return c.focus; return casts.length ? casts[(casts.length > 1 && typeof c.focus !== "string" ? beat.i : 0) % casts.length].id : null; })();
+    st.speaker = spkId; const inVoice = t >= beat.vt.a - 0.05 && t <= beat.vt.b + 0.1;
     for (const a of M.actors) {
       let act = activeAct(a, t);
       const x = A.xAtActor(a, t), fc = facingAt(a, t);
-      const pose = poseOf(a, act, t, M, !a.crowd && a.id === spkId);
+      const pose = poseOf(a, act, t, M, !a.crowd && a.id === spkId && inVoice);
       // climbing / falling height
       let y = 0;
       for (const c of a.acts) {
@@ -226,34 +272,68 @@
     }
     for (const s of st.props) if (s.kind === "chest" && s.glow > 0) for (let i = 0; i < 9; i++) { const ph = (((t - 12) * 1.2 + i * 0.11) % 1 + 1) % 1; st.fx.push({ kind: "spark", at: s.id, age: ph, seed: i, strength: s.glow }); }
     for (const c of M.stageActs) if (c.type === "confetti" && t >= c.t0 && t < c.t1 + 2.5) for (let i = 0; i < 46; i++) { const age = t - c.t0 - A.rnd(i) * 0.6; if (age >= 0 && age < 3) st.fx.push({ kind: "confetti", age, seed: i }); }
-    // camera: every beat has its own slow move (push in, drift sideways, pull out), blended smoothly from the last beat, plus a little handheld sway
-    const focusOf = (b, tt) => {
-      const c = b.cam || {};
-      if (typeof c.focus === "number") return c.focus;
-      if (c.focus && c.focus !== "all") {
-        const a = M.actors.find((q) => q.id === c.focus);
+    // ------------------------------------------------------------ camera
+    // Every beat names a shot from the library (A.SHOTS), may add a move (push, pull, pan, tilt), a speed and an easing, and may cut to a second shot (a reaction).
+    const focusOf = (b, tt, id) => {
+      const c = b.cam || {}, f = id !== undefined ? id : c.focus;
+      if (typeof f === "number") return f;
+      if (f && f !== "all") {
+        const a = M.actors.find((q) => q.id === f);
         if (a) return A.xAtActor(a, tt);
-        const pr = M.props.find((q) => q.id === c.focus);
+        const pr = M.props.find((q) => q.id === f);
         if (pr) return pr.x;
       }
       const cs = M.actors.filter((q) => !q.crowd);
-      if (b.cam && b.cam.shot === "wide" && S.crowd) return 50;
+      if (b.cam && (b.cam.shot === "wide" || b.cam.shot === "extreme_wide") && S.crowd) return 50;
       return cs.length ? cs.reduce((s2, q) => s2 + A.xAtActor(q, tt), 0) / cs.length : 50;
     };
+    const otherCast = (id, tt) => { const me = M.actors.find((q) => q.id === id); const others = M.actors.filter((q) => !q.crowd && q.id !== id); if (!me || !others.length) return null; const mx = A.xAtActor(me, tt); return others.sort((p, q) => Math.abs(A.xAtActor(p, tt) - mx) - Math.abs(A.xAtActor(q, tt) - mx))[0]; };
     const camAt = (b, tt) => {
       tt = clamp(tt, b.t0, b.t1);
-      const c = b.cam || {}, shot = c.shot === "close" ? 2 : c.shot === "medium" ? 1 : 0;
-      const q = ease(seg(tt, b.t0, b.t1)), mode = b.i % 4, dir = b.i % 2 ? -1 : 1;
-      let z = [1.1, 1.45, 1.9][shot], df = 0, yaw = 0;
-      if (mode === 0) { z *= 1 + 0.15 * q; yaw = -6 + 8 * q; }
-      else if (mode === 1) { z *= 1.1 - 0.04 * q; df = 8 * dir * (q - 0.5); yaw = 6 * dir * (q - 0.5) * 2; }
-      else if (mode === 2) { z *= 1.16 - 0.16 * q; yaw = 5 - 9 * q; }
-      else { z *= 1 + 0.08 * q; df = -7 * dir * (q - 0.5); yaw = -4 * dir * (q - 0.5) * 2; }
-      const f = clamp(focusOf(b, tt) + df, 22, 78);
-      return { f, z, fy: [880, 845, 800][shot], yaw };
+      const c = b.cam || {};
+      let spec = c, t0 = b.t0, t1 = b.t1;
+      if (c.then) { const tc = b.t0 + clamp(c.then.at ?? 0.6, 0.25, 0.85) * b.dur; if (tt >= tc) { spec = { ...c.then, move: c.then.move || "none", ease: c.ease }; t0 = tc; } else t1 = tc; }
+      const shot = A.SHOTS[spec.shot] || A.SHOTS.medium;
+      const dur = Math.max(0.3, t1 - t0), raw = clamp((tt - t0) / dur), speed = clamp(spec.speed || 1, 0.3, 3);
+      const q = spec.ease === "abrupt" ? 1 - Math.pow(1 - raw, 4) : spec.ease === "linear" ? raw : ease(raw);
+      let z = lerp(shot.z[0], shot.z[1], q), fy = lerp(shot.fy[0], shot.fy[1], q);
+      const tilt = shot.tilt ? lerp(shot.tilt[0], shot.tilt[1], q) : 1;
+      let roll = shot.roll ? lerp(shot.roll[0], shot.roll[1], q) * (b.i % 2 ? -1 : 1) : 0;
+      const out = { f: 0, z, fy, tilt, roll, blur: 0, bgShift: 0, ots: null, pov: 0, cover: 0 };
+      // optional move on top of the shot
+      let mv = spec.move || "";
+      if (!mv && shot.z[0] === shot.z[1]) mv = ["push", "drift", "pull", "drift"][b.i % 4];
+      let dfoc = 0;
+      if (mv === "push") z *= 1 + 0.16 * speed * q; else if (mv === "pull") z *= 1 + 0.16 * speed * (1 - q);
+      else if (mv === "pan_left") dfoc = (0.5 - q) * 18 * speed; else if (mv === "pan_right") dfoc = (q - 0.5) * 18 * speed;
+      else if (mv === "tilt_up") fy += lerp(40, -40, q) * speed; else if (mv === "tilt_down") fy += lerp(-40, 40, q) * speed;
+      else if (mv === "drift") dfoc = 8 * (b.i % 2 ? -1 : 1) * (q - 0.5);
+      let fid = spec.focus, base = focusOf(b, tt, fid);
+      const focId = typeof fid === "string" ? fid : null;
+      if (shot.ots && focId) { const o = otherCast(focId, tt); const me = M.actors.find((x) => x.id === focId); if (o && me) { const ox = A.xAtActor(o, tt), mx = A.xAtActor(me, tt); base = ox + (mx - ox) * 0.18; out.ots = { side: mx < ox ? -1 : 1, shirt: me.shirt, hair: me.hairColor || "#3a2412", skin: me.skin }; } }
+      if (shot.track && focId) { const a = M.actors.find((x) => x.id === focId); if (a) { const mvg = a.moves.find((m2) => m2.t0 <= tt && tt <= m2.t1 + 0.3); if (mvg) base += Math.sign(mvg.xTo - mvg.xFrom) * 6; } }
+      if (shot.whip) { const k = seg(tt, b.t0, b.t0 + 0.4), dir = b.i % 2 ? 1 : -1; dfoc += dir * 34 * (1 - ease(k)); out.blur = 16 * Math.sin(Math.PI * Math.min(1, k * 1.15)) * (k < 1 ? 1 : 0); }
+      if (shot.orbit) { const ang = lerp(-1, 1, q); out.bgShift = ang * 110; roll += ang * 2.2; }
+      if (shot.pov) { out.pov = 1; roll += Math.sin(tt * 4.3) * 0.7; dfoc += Math.sin(tt * 1.9) * 0.8; }
+      if (shot.cover) out.cover = 1 - ease(seg(raw, 0.05, 0.6));
+      out.f = clamp(base + dfoc, 20, 80); out.z = z; out.fy = fy; out.roll = roll;
+      return out;
     };
-    const cur = camAt(beat, t), prev = beat.i > 0 ? camAt(M.beats[beat.i - 1], M.beats[beat.i - 1].t1) : cur, k = ease(seg(t, beat.t0, beat.t0 + 0.9));
-    st.cam = { focus: lerp(prev.f, cur.f, k) + Math.sin(t * 0.7) * 0.6, zoom: lerp(prev.z, cur.z, k) * (1 + 0.012 * Math.sin(t * 0.9)), fy: lerp(prev.fy, cur.fy, k), yaw: lerp(prev.yaw, cur.yaw, k) + 2.5 * Math.sin(t * 0.45) };
+    const cur = camAt(beat, t), pb = beat.i > 0 ? M.beats[beat.i - 1] : null, prev = pb ? camAt(pb, pb.t1) : cur;
+    const thenCut = beat.cam && beat.cam.then && t >= beat.t0 + clamp(beat.cam.then.at ?? 0.6, 0.25, 0.85) * beat.dur;
+    const glide = !thenCut && (!beat.trans || beat.trans === "cut") && !(beat.cam && beat.cam.ease === "abrupt") ? ease(seg(t, beat.t0, beat.t0 + 0.7)) : 1;
+    const cam = { focus: lerp(prev.f, cur.f, glide), zoom: lerp(prev.z, cur.z, glide), fy: lerp(prev.fy, cur.fy, glide), tilt: lerp(prev.tilt, cur.tilt, glide), roll: lerp(prev.roll, cur.roll, glide), blur: cur.blur, bgShift: cur.bgShift, ots: cur.ots, pov: cur.pov, cover: cur.cover, shx: 0, shy: 0 };
+    cam.focus += Math.sin(t * 0.7) * 0.6; cam.zoom *= 1 + 0.012 * Math.sin(t * 0.9); cam.yaw = Math.sin(t * 0.45) * 2.5 + (cur.f - 50) * 0.05; cam.roll += 0.5 * Math.sin(t * 0.6);
+    // comedy effects that move the camera: a sudden zoom and shaking
+    for (const f of M.fx) {
+      const age = t - f.t;
+      if (age < 0 || age > f.dur + 0.4) continue;
+      if (f.k === "zoom" || f.k === "shock") cam.zoom *= 1 + (f.k === "shock" ? 0.3 : 0.4) * (1 - Math.pow(1 - clamp(age / 0.1), 3)) * (1 - ease(seg(age, f.dur * 0.7, f.dur + 0.3)));
+      if (f.k === "shake" || f.k === "impact" || f.k === "shock") { const p = clamp(age / f.dur); if (p < 1) { const amp = (f.k === "shake" ? 16 : 11) * (1 - p), n = Math.floor(t * 34); cam.shx += (rnd(n) - 0.5) * 2 * amp; cam.shy += (rnd(n + 77) - 0.5) * 2 * amp; } }
+    }
+    st.cam = cam;
+    st.loc = beat.loc; st.tod = beat.tod;
+    st.fxList = M.fx.filter((f) => t >= f.t && t < f.t + f.dur).map((f) => ({ ...f, age: t - f.t, p: (t - f.t) / f.dur }));
     return st;
   };
 

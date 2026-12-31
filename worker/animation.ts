@@ -11,10 +11,10 @@ import { ProviderError, chatJson, safetyCheck, youtubeAccessToken, youtubeThumbn
 import { loadConfig } from "./config";
 import { STEP_LABEL, blocked, clean, makeThumbnail, makeVoice, probeSeconds, pruneRenders, setStatus, type Db, type Video } from "./pipeline";
 import { failOrPause } from "./limits";
-import { STORYBOARD_GUIDE, buildTown, normalizeFunny, type Board, type Puppet } from "./animplan";
+import { MOOD_IDS, STORYBOARD_GUIDE, buildTown, normalizeFunny, qualityReport, type Board, type Puppet } from "./animplan";
 import { buildPartsRig, readRgba } from "./rig";
 import { PART_KEYS, type PartKey } from "./parts-layout";
-import { makeSoundtrack, writeWav } from "./animsound";
+import { makeSoundtrack, writeWav, type Mood } from "./animsound";
 import { renderAnimation } from "./animrender";
 import { languageFor, TONES } from "../src/lib/languages";
 import { chosenOptions, normCat } from "../src/lib/categories";
@@ -54,6 +54,15 @@ export function decide(video: Job, chPrefs: unknown): { style: "ai" | "roblox"; 
 
 
 /** Your character in separate pieces (head, chest, arms, hands, legs) becomes a puppet the animation can move. Null when the pieces are not there. */
+/** Higher or lower voice for another character: change the speed of the samples, then put the speed back with atempo. */
+async function pitchShift(file: string, factor: number): Promise<string> {
+  const { stdout } = await run("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", file]);
+  const sr = parseInt(String(stdout).trim(), 10) || 24000;
+  const out = file.replace(/\.mp3$/, "-p.mp3");
+  await run("ffmpeg", ["-y", "-loglevel", "error", "-i", file, "-filter:a", `asetrate=${Math.round(sr * factor)},aresample=${sr},atempo=${(1 / factor).toFixed(4)}`, out]);
+  return out;
+}
+
 export async function buildPuppet(db: Db, video: Video, dir: string): Promise<Puppet | null> {
   let q = db.from("emotes").select("name,path").eq("user_id", video.user_id);
   if (video.channel_id) q = q.eq("channel_id", video.channel_id);
@@ -161,11 +170,11 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         ].filter(Boolean).join("\n");
         const idea = await chatJson<Record<string, unknown>>(cfg.script, ideaSystem, ideaUser, 1);
         const subject = `${String(idea.title ?? "")}: ${String(idea.idea ?? "")}${idea.learn ? ` Teach this: ${String(idea.learn)}` : ""}${Array.isArray(idea.show) ? ` Show: ${idea.show.map(String).join("; ")}.` : ""}`.trim();
-        const beatsN = Math.max(4, Math.min(8, Math.round(secs / 5)));
+        const beatsN = Math.max(5, Math.min(10, Math.round(secs / 4)));
         const system =
           `You write short animated films for a YouTube Short, played on a stage by code in a ${style === "roblox" ? "blocky Roblox-style 3D world" : "flat 2D cartoon look"} and narrated aloud. Reply with JSON only, in exactly this shape: ` +
-          `{"title": string (max 80), "description": string (2 sentences), "tags": string[] (5-8), "setting": "meadow|town|night|room", "cast": [...], "crowd": null or {"count": n}, "props": [...], "beats": [{"line": string (spoken, 8-20 words), "caption": string (max 40 chars), "cam": {...}, "acts": [...]}]}. ` +
-          `Use ${beatsN} beats, about ${words} words of spoken lines in total. The first beat is a hook that makes people keep watching, the last beat is a payoff.\n${STORYBOARD_GUIDE}\n${rules}`;
+          `{"title": string (max 80), "description": string (2 sentences), "tags": string[] (5-8), "mood": "happy|party|comedy|suspense|dramatic|calm|action", "loc": place id, "tod": "day|sunset|night|storm", "cast": [...], "crowd": null or {"count": n}, "props": [...], "beats": [{"line": string (spoken, 6-16 words), "caption": string (max 40 chars), "speaker": cast id, "loc": place id, "tod": string, "cam": {...}, "trans": string, "capAnim": string, "fx": [...], "acts": [...]}]}. ` +
+          `Use ${beatsN} beats, about ${words} words of spoken lines in total. The first beat is a hook that makes people keep watching (never a greeting), the last beat is a payoff.\n${STORYBOARD_GUIDE}\n${rules}`;
         const user = [`Make a storyboard for exactly this idea (do not change the idea, and make what is on stage match the narration): ${subject}`, pickd.label && pickd.label !== "Funny story" ? `Kind of video: ${pickd.label}.` : "", avoid ? `Earlier titles, do not repeat: ${avoid}` : ""].filter(Boolean).join("\n");
         let r: Record<string, unknown> | null = null;
         let lastErr = "";
@@ -177,12 +186,26 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
             title = String(raw.title ?? board.title);
             description = String(raw.description ?? "");
             tags = Array.isArray(raw.tags) ? raw.tags.map(String) : [];
-            plan = { kind: "animation", style, title: title || "A funny story", description, tags, board, trend: pickd.label };
           } catch (e) {
             lastErr = e instanceof Error ? e.message : "unusable";
           }
         }
         if (!r) throw new ProviderError(`The writer did not return a usable storyboard. ${lastErr}`);
+        // Quality control: plain rules score the script (hook, places, shots, dialogue, effects, captions, rhythm). A weak one is sent back once with the problems listed.
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        const q1 = qualityReport(board!);
+        log(`script quality ${q1.score}/100 (${Object.entries(q1.parts).map(([k, v]) => `${k} ${v}`).join(", ")})`);
+        if (q1.score < 78 && q1.issues.length) {
+          try {
+            const revised = await chatJson<Record<string, unknown>>(cfg.script, `${system}\nYou are REVISING your own storyboard. Keep the same idea and characters, fix these problems, and keep everything that already works:\n- ${q1.issues.join("\n- ")}`, `${user}\nYour previous storyboard (JSON):\n${JSON.stringify(r).slice(0, 9000)}`);
+            const b2 = normalizeFunny(revised, style, { allowTreasure: /treasure|buried|\bbury|\bdig|chest|pirate|\bpie\b|shovel|\bhole\b/i.test(`${topic} ${subject}`) });
+            const q2 = qualityReport(b2);
+            log(`revised script quality ${q2.score}/100`);
+            if (q2.score > q1.score) { board = b2; title = String(revised.title ?? b2.title); description = String(revised.description ?? description); tags = Array.isArray(revised.tags) ? revised.tags.map(String) : tags; }
+          } catch (e) { log(`revision skipped: ${e instanceof Error ? e.message : "failed"}`); }
+        }
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        plan = { kind: "animation", style, title: title! || "A funny story", description: description!, tags: tags!, board: board!, trend: pickd.label };
         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
         return await finishPlan(plan!);
       }
@@ -217,9 +240,13 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         step = "voicing";
         await setStatus(db, video.id, "voicing");
         const voices: { file: string; sec: number }[] = [];
+        // every character gets a voice of its own: the same speaker voice, lower or higher
+        const PITCH = [1, 1.14, 0.87];
         for (let i = 0; i < board.beats.length; i++) {
-          const mp3 = join(dir, `v${i}.mp3`);
+          let mp3 = join(dir, `v${i}.mp3`);
           await writeFile(mp3, await makeVoice(cfg.voice, board.beats[i].line, lang.voice, lang.code));
+          const k = Math.max(0, board.cast.findIndex((c) => c.id === board.beats[i].speaker));
+          if (board.cast.length > 1 && k > 0) { try { mp3 = await pitchShift(mp3, PITCH[k % PITCH.length]); } catch (e) { log(`voice pitch skipped: ${e instanceof Error ? e.message : "failed"}`); } }
           voices.push({ file: mp3, sec: await probeSeconds(mp3) });
         }
         const LEAD = 0.3, GAP = 0.5, TAIL = 1.1;
@@ -234,6 +261,7 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
           const lead = i === 0 ? LEAD : 0.08;
           const dur = Math.max(2.3, voices[i].sec + GAP + (i === 0 ? LEAD - 0.08 : 0)) + (i === board.beats.length - 1 ? TAIL : 0);
           board.beats[i].t0 = t; board.beats[i].t1 = t + dur;
+          board.beats[i].vt = { a: t + lead, b: t + lead + voices[i].sec }; // when the voice is speaking: captions and mouths follow it
           const wav = join(dir, `b${i}.wav`);
           await run("ffmpeg", ["-y", "-loglevel", "error", "-i", voices[i].file, "-af", `adelay=${Math.round(lead * 1000)}:all=1,apad=whole_dur=${dur.toFixed(3)}`, "-ar", "44100", "-ac", "2", "-t", dur.toFixed(3), wav]);
           parts.push(wav);
@@ -247,15 +275,16 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         // Music and sound effects follow the story.
         const musicOn = !so || so.music !== "none";
         const vol = !so ? 0.4 : so.musicVolume === "high" ? 0.75 : so.musicVolume === "medium" ? 0.5 : 0.3;
-        const mood = board.setting === "night" ? "party" : "happy";
-        const filters: string[] = ["[0:a]volume=1.0[v]"];
+        const mood = (MOOD_IDS.includes(String(board.mood)) ? board.mood : board.setting === "night" ? "party" : "happy") as Mood;
+        // the voice always comes first: the music (and the background) dip a little while somebody talks, then the whole mix is levelled
+        const filters: string[] = [musicOn ? "[0:a]volume=1.0,asplit=2[v][vs]" : "[0:a]volume=1.0[v]"];
         const inputs = ["-i", join(dir, "voice.wav")];
         let n = 1;
         const labels = ["[v]"];
-        if (musicOn) { await writeWav(join(dir, "music.wav"), makeSoundtrack(board, t, { music: true, sfx: false, mood })); inputs.push("-i", join(dir, "music.wav")); filters.push(`[${n}:a]volume=${vol}[m]`); labels.push("[m]"); n++; }
+        if (musicOn) { await writeWav(join(dir, "music.wav"), makeSoundtrack(board, t, { music: true, sfx: false, mood })); inputs.push("-i", join(dir, "music.wav")); filters.push(`[${n}:a]volume=${vol}[m0];[m0][vs]sidechaincompress=threshold=0.03:ratio=9:attack=15:release=400[m]`); labels.push("[m]"); n++; }
         if (!so || so.sfx !== false) { await writeWav(join(dir, "sfx.wav"), makeSoundtrack(board, t, { music: false, sfx: true })); inputs.push("-i", join(dir, "sfx.wav")); filters.push(`[${n}:a]volume=0.8[s]`); labels.push("[s]"); n++; }
         const mixed = join(dir, "audio.wav");
-        const graph = `${filters.join(";")};${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.95[a]`;
+        const graph = `${filters.join(";")};${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95[a]`;
         await run("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", graph, "-map", "[a]", "-ar", "44100", "-ac", "2", mixed]);
 
         // "with my character": the main character is made from the person's own pieces (head, chest, arms, hands, legs);

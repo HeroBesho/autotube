@@ -21,7 +21,7 @@
 
   // ---------------------------------------------------------------- backdrops
   function backdrop(setting) {
-    const sky = document.getElementById("stage");
+    const sky = document.getElementById("scenewrap");
     const SK = { meadow: "linear-gradient(#3da5f4 0%,#8fd0ff 48%,#d9f1ff 62%)", town: "linear-gradient(#5db6ff 0%,#a8dcff 50%,#e6f6ff 62%)", night: "linear-gradient(#070b24 0%,#161e52 55%,#33306b 64%)", room: "linear-gradient(#f4dcae,#e8c58f)" };
     sky.style.background = SK[setting] || SK.meadow;
     const night = setting === "night";
@@ -133,15 +133,18 @@
     pool.crumb = mk(30, () => { const b = B(world, 4, 4, 4, "#e9a317"); b.style.display = "none"; return b; });
     pool.spark = mk(26, (i) => { const b = B(world, 6, 6, 6, i % 3 ? "#fff7a8" : "#ffd23f", { noLines: 1 }); b.style.display = "none"; return b; });
     pool.conf = mk(50, (i) => { const b = B(world, 8, 4, 1, ["#ff4f9a", "#ffd23f", "#3fd0ff", "#7bff6b", "#fff"][i % 5], { noLines: 1 }); b.style.display = "none"; return b; });
+    if (window.OV) window.OV.init(M);
     return M;
   };
 
   const FW = (ry) => [Math.sin((ry * Math.PI) / 180), Math.cos((ry * Math.PI) / 180)];
-  A.render3d = function (t) {
+  A.render3d = function (tReal) {
+    const t = A.visT(M, tReal); // a freeze frame holds the picture
     M.t = t; const st = A.stateAt(M, t);
     const zoomK = 2.0, z = st.cam.zoom * zoomK, fx = X3(st.cam.focus);
     const ry = -20 + st.cam.yaw * 1.5;
-    world.style.transform = `translate3d(0,0,-560px) scale3d(${z},${z},${z}) rotateX(-17deg) rotateY(${ry}deg) translate3d(${-fx}px,${-(880 - (st.cam.fy || 880)) * 0.5}px,0)`;
+    world.style.transform = `translate3d(0,0,-560px) scale3d(${z},${z},${z}) rotateX(${(-17 + (1 - (st.cam.tilt || 1)) * 40).toFixed(2)}deg) rotateY(${ry}deg) translate3d(${-fx}px,${-(880 - (st.cam.fy || 880)) * 0.5}px,0)`;
+    { const sc = document.getElementById("scene"), os = 1 + Math.min(0.28, Math.abs(st.cam.roll) * 0.014 + (Math.abs(st.cam.shx) + Math.abs(st.cam.shy)) * 0.0035); sc.style.transform = `translate(${st.cam.shx.toFixed(1)}px,${st.cam.shy.toFixed(1)}px) rotate(${st.cam.roll.toFixed(2)}deg) scale(${os.toFixed(3)})`; sc.style.filter = st.cam.blur > 0.4 ? `blur(${(st.cam.blur * 0.6).toFixed(1)}px)` : ""; }
     document.querySelectorAll(".cl").forEach((c, i) => { c.style.left = (((t * (10 + i * 6) + i * 300) % 1000) - 250) + "px"; });
     const bb = (p, x, y, zz, yaw) => { T(p, x, y, zz, 0, -ry - 0 * yaw, 0); p.style.transform = `translate3d(${x}px,${y}px,${zz}px) rotateY(${-ry}deg) rotateX(17deg) translate(-50%,-50%)`; };
     // ---- actors
@@ -224,7 +227,6 @@
     for (const k of Object.keys(used)) for (let i = used[k]; i < pool[k].length; i++) pool[k][i].style.display = "none";
     return st;
   };
-  window.render = (t) => { const st = A.render3d(t); const cp = document.getElementById("cap"); if (cp.textContent !== st.caption) cp.textContent = st.caption; const tl = document.getElementById("title"); const tt = window.TITLE_T || 2.6; tl.style.opacity = String(Math.max(0, Math.min(1, t * 3)) * (1 - A.seg(t, tt - 0.5, tt))); return 0; };
+  window.render = (t) => { const st = A.render3d(t); if (window.OV) window.OV.update(t, st, M); const tl = document.getElementById("title"); const tt = window.TITLE_T || 2.6; tl.style.opacity = String(Math.max(0, Math.min(1, t * 3)) * (1 - A.seg(t, tt - 0.5, tt))); return 0; };
   window.start = (story) => { A.init3d(story); document.getElementById("title").textContent = story.title || ""; window.TITLE_T = story.titleUntil ?? 2.6; };
 })();
-window.setCaptions = (on) => { document.getElementById("cap").style.display = on ? "" : "none"; };

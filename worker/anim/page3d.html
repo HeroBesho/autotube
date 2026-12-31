@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;background:#000;overflow:hidden}
-#stage{width:720px;height:1280px;position:relative;overflow:hidden;font-family:"Open Sans",Inter,"DejaVu Sans",sans-serif;background:linear-gradient(#3da5f4 0%,#8fd0ff 48%,#d9f1ff 62%)}
+#stage{width:720px;height:1280px;position:relative;overflow:hidden;font-family:"Open Sans",Inter,"DejaVu Sans",sans-serif;background:#000}
+#scenewrap{background:linear-gradient(#3da5f4 0%,#8fd0ff 48%,#d9f1ff 62%)}
 #scene{position:absolute;inset:0;perspective:1000px;perspective-origin:50% 52%}
 #world{position:absolute;left:360px;top:830px;width:0;height:0;transform-style:preserve-3d}
 .g{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
@@ -13,8 +14,8 @@ html,body{margin:0;background:#000;overflow:hidden}
 #cap{position:absolute;left:30px;right:30px;bottom:96px;text-align:center;font-weight:800;font-size:54px;line-height:1.1;color:#fff;-webkit-text-stroke:10px #1b1630;paint-order:stroke fill}
 #title{position:absolute;left:20px;right:20px;top:120px;text-align:center;font-weight:800;font-size:52px;color:#fff;-webkit-text-stroke:11px #1b1630;paint-order:stroke fill;letter-spacing:1px;line-height:1.05}
 .q{position:absolute;font-weight:800;color:#fff;-webkit-text-stroke:8px #111;paint-order:stroke fill;font-size:50px;white-space:nowrap}
-</style></head><body><div id="stage">
+</style></head><body><div id="stage"><div id="scenewrap">
 <div id="stars"></div><div id="sunb"></div><div id="moon"></div><div class="cl" style="width:150px;top:260px"></div><div class="cl" style="width:200px;top:170px"></div><div class="cl" style="width:120px;top:360px"></div>
 <div id="scene"><div id="world"></div></div>
-<div id="vig"></div><div id="title"></div><div id="cap"></div></div>
-<script src="core.js"></script><script src="rig3d.js"></script></body></html>
+<div id="vig"></div></div><div id="title"></div></div>
+<script src="core.js"></script><script src="rig3d.js"></script><script src="overlay.js"></script></body></html>
