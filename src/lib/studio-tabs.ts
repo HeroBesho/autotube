@@ -8,6 +8,7 @@ export const ALL_TABS: StudioTab[] = [
   { href: "/studio/character", label: "Character" },
   { href: "/studio/training", label: "Training" },
   { href: "/studio/library", label: "Library" },
+  { href: "/studio/sounds", label: "Sounds" },
   { href: "/studio/upload", label: "Upload" },
   { href: "/studio/keys", label: "API keys" },
   { href: "/studio/plan", label: "Plan" },

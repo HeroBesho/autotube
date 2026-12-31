@@ -15,6 +15,7 @@ import { MOOD_IDS, STORYBOARD_GUIDE, buildTown, normalizeFunny, qualityReport, t
 import { buildPartsRig, readRgba } from "./rig";
 import { PART_KEYS, type PartKey } from "./parts-layout";
 import { makeSoundtrack, writeWav, type Mood } from "./animsound";
+import { castVoices } from "./animvoices";
 import { renderAnimation } from "./animrender";
 import { languageFor, TONES } from "../src/lib/languages";
 import { chosenOptions, normCat } from "../src/lib/categories";
@@ -240,13 +241,23 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         step = "voicing";
         await setStatus(db, video.id, "voicing");
         const voices: { file: string; sec: number }[] = [];
-        // every character gets a voice of its own: the same speaker voice, lower or higher
-        const PITCH = [1, 1.14, 0.87];
+        // every character gets a voice of its own: a different real voice where the voice service has several (the free voices have many),
+        // and the same voice at another pitch where it has only one
+        const cv = castVoices(board.cast, cfg.voice, lang.code, lang.voice);
+        log(`voices: ${board.cast.map((c, i) => `${c.id} = ${cv[i].cfg.kind === "elevenlabs" ? "ElevenLabs" : (cv[i].cfg as { voice: string }).voice}${cv[i].pitch !== 1 ? ` x${cv[i].pitch}` : ""}`).join(", ")}`);
         for (let i = 0; i < board.beats.length; i++) {
           let mp3 = join(dir, `v${i}.mp3`);
-          await writeFile(mp3, await makeVoice(cfg.voice, board.beats[i].line, lang.voice, lang.code));
-          const k = Math.max(0, board.cast.findIndex((c) => c.id === board.beats[i].speaker));
-          if (board.cast.length > 1 && k > 0) { try { mp3 = await pitchShift(mp3, PITCH[k % PITCH.length]); } catch (e) { log(`voice pitch skipped: ${e instanceof Error ? e.message : "failed"}`); } }
+          const k = Math.max(0, board.cast.findIndex((c) => c.id === board.beats[i].speaker)), who = cv[k] ?? cv[0];
+          let pitch = who.pitch;
+          try {
+            await writeFile(mp3, await makeVoice(who.cfg, board.beats[i].line, lang.voice, lang.code));
+          } catch (e) {
+            // that special voice is not available right now: the main voice at another pitch
+            log(`voice for ${board.beats[i].speaker} failed (${e instanceof Error ? e.message.slice(0, 80) : "error"}), using the main voice`);
+            await writeFile(mp3, await makeVoice(cfg.voice, board.beats[i].line, lang.voice, lang.code));
+            pitch = k > 0 ? [1, 1.12, 0.88][k % 3] : 1;
+          }
+          if (pitch !== 1) { try { mp3 = await pitchShift(mp3, pitch); } catch (e) { log(`voice pitch skipped: ${e instanceof Error ? e.message : "failed"}`); } }
           voices.push({ file: mp3, sec: await probeSeconds(mp3) });
         }
         const LEAD = 0.3, GAP = 0.5, TAIL = 1.1;

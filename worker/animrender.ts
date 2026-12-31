@@ -40,7 +40,17 @@ export async function renderAnimation(board: Board, opts: { audio: string; out: 
     const closed = new Promise<number>((res) => ff.on("close", (c) => res(c ?? 1)));
     ff.stdin.on("error", () => undefined);
     const started = Date.now();
+    // real cross-fades: around the start of a beat with trans "crossfade" the other beat is photographed and laid over the picture
+    const XW = 0.25;
+    const xfAt = board.beats.filter((b, k) => k > 0 && b.trans === "crossfade" && typeof b.t0 === "number").map((b) => b.t0 as number);
     for (let i = 0; i < frames; i++) {
+      const tt = i / FPS, x0 = xfAt.find((c) => Math.abs(tt - c) < XW);
+      if (x0 !== undefined) {
+        const before = tt < x0, u = (tt - (x0 - XW)) / (2 * XW);
+        await page.evaluate((t) => (window as unknown as { render: (t: number) => void }).render(t), before ? x0 : x0 - 1 / FPS);
+        const other = await page.screenshot({ type: "jpeg", quality: 85 });
+        await page.evaluate(([url, a]) => (window as unknown as { OV: { setXfade: (u: string | null, a: number) => Promise<void> } }).OV.setXfade(url as string, a as number), ["data:image/jpeg;base64," + other.toString("base64"), before ? u : 1 - u] as const);
+      } else await page.evaluate(() => (window as unknown as { OV: { setXfade: (u: string | null, a: number) => Promise<void> } }).OV.setXfade(null, 0));
       await page.evaluate((t) => (window as unknown as { render: (t: number) => void }).render(t), i / FPS);
       const jpg = await page.screenshot({ type: "jpeg", quality: 90 });
       if (!ff.stdin.write(jpg)) await new Promise<void>((r) => ff.stdin.once("drain", () => r()));

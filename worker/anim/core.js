@@ -16,7 +16,7 @@
   const SPEC = { idle: 1, walk: 1, run: 1, wave: 1, jump: 1, dance: 1, cheer: 1, clap: 1, laugh: 1, surprised: 1, scared: 1, think: 1, point: 1, sad: 1, shrug: 1, dig: 1, eat: 1, lift: 1, carry: 1, climb: 1, fall: 1, sit: 1, give: 1, drop: 1, face: 1, grow: 1, open: 1, rise: 1, appear: 1, vanish: 1, shake: 1, confetti: 1, hold: 1, cry: 1, look: 1, angry: 1, smug: 1, tilt: 1 };
   A.ACTIONS = Object.keys(SPEC);
   A.LEGACY = { meadow: "meadow", town: "city_street", night: "city_street", room: "living_room" };
-  A.FXDUR = { zoom: 1.1, shake: 0.55, freeze: 0.6, sweat: 1.3, question: 1.4, shock: 0.9, impact: 0.8, circle: 1.7, meanwhile: 1.8, speed: 1.0, flash: 0.25, bw: 0.8, anger: 1.2 };
+  A.FXDUR = { zoom: 1.1, shake: 0.55, freeze: 0.6, sweat: 1.3, question: 1.4, shock: 0.9, impact: 0.8, circle: 1.7, meanwhile: 1.8, speed: 1.0, flash: 0.25, bw: 0.8, anger: 1.2, slow: 1.0 };
   // The camera shot library: zoom, height (fy), tilt (looking up or down), roll (dutch angle) at the start and the end of a shot.
   A.SHOTS = {
     extreme_close: { z: [2.9, 3.3], fy: [748, 748] }, close: { z: [1.9, 2.0], fy: [775, 775] }, medium: { z: [1.45, 1.5], fy: [830, 830] },
@@ -29,7 +29,12 @@
   };
   A.SHOT_IDS = Object.keys(A.SHOTS);
   // freeze frames hold the picture for a moment (the sound goes on)
-  A.visT = (M, t) => { for (const f of M.freezes || []) if (t >= f.t && t < f.t + f.dur) return f.t; return t; };
+  // slow motion: the picture runs at a fraction of the speed for a moment and stays a little behind until the beat ends (a cut hides the jump)
+  A.visT = (M, t) => {
+    for (const f of M.freezes || []) if (t >= f.t && t < f.t + f.dur) return f.t;
+    for (const f of M.slows || []) if (t >= f.t && t < f.end) return t - (t < f.t + f.dur ? (t - f.t) : f.dur) * (1 - f.rate);
+    return t;
+  };
 
   A.build = function (S) {
     const M = { S, beats: S.beats.map((b, i) => ({ ...b, i, dur: b.t1 - b.t0 })), actors: [], props: [], total: S.total || S.beats[S.beats.length - 1].t1 };
@@ -48,9 +53,15 @@
     let curLoc = S.loc || A.LEGACY[S.setting] || "meadow", curTod = S.tod || (S.setting === "night" ? "night" : "day");
     for (const b of M.beats) { if (b.loc) curLoc = b.loc; if (b.tod) curTod = b.tod; b.loc = curLoc; b.tod = curTod; b.vt = b.vt || { a: b.t0 + 0.3, b: b.t1 - 0.45 }; }
     // comedy effects and the times at which they happen
-    M.fx = []; M.freezes = [];
+    M.fx = []; M.freezes = []; M.slows = [];
     for (const b of M.beats) for (const f of b.fx || []) {
       const e = { ...f, t: b.t0 + clamp(f.at ?? 0.5, 0, 0.95) * b.dur, dur: A.FXDUR[f.k] || 1, beat: b.i };
+      if (e.k === "slow") {
+        // only after the voice has finished, and inside the beat
+        e.t = Math.max(e.t, b.vt.b - 0.05); e.end = b.t1; e.dur = Math.min(e.dur, b.t1 - 0.03 - e.t); e.rate = 0.3;
+        if (e.dur < 0.25) continue;
+        M.slows.push(e);
+      }
       M.fx.push(e); if (e.k === "freeze") M.freezes.push(e);
     }
     M.props = S.props.map((p) => ({ ...p, acts: [], x: p.x ?? 50, z: p.z ?? 0.1 }));

@@ -23,8 +23,8 @@ export const HAIRS = ["cap", "pony", "short", "long", "bald", "beanie"];
 export const ACTOR_ACTS = ["walk", "run", "wave", "jump", "dance", "cheer", "clap", "laugh", "surprised", "scared", "think", "point", "sad", "shrug", "sit", "dig", "eat", "climb", "fall", "face", "cry", "look", "angry", "smug", "tilt"];
 export const PROP_ACTS = ["appear", "vanish", "open", "rise", "grow", "shake"];
 export const TODS = ["day", "sunset", "night", "storm"];
-export const TRANS = ["cut", "fade_black", "fade", "swipe", "slide", "zoom", "whip", "blur", "glitch", "match", "reveal"];
-export const FX_KINDS = ["zoom", "shake", "freeze", "sweat", "question", "shock", "impact", "circle", "meanwhile", "speed", "flash", "bw", "anger"];
+export const TRANS = ["cut", "fade_black", "fade", "crossfade", "swipe", "slide", "zoom", "whip", "blur", "glitch", "match", "reveal"];
+export const FX_KINDS = ["zoom", "shake", "freeze", "sweat", "question", "shock", "impact", "circle", "meanwhile", "speed", "flash", "bw", "anger", "slow"];
 export const CAM_MOVES = ["none", "push", "pull", "pan_left", "pan_right", "tilt_up", "tilt_down", "drift"];
 export const CAP_ANIMS = ["pop", "fade", "typewriter", "words", "bounce", "shake", "slide"];
 export const TRAITS = ["nervous", "overconfident", "serious", "dumb", "sarcastic", "dramatic"];
@@ -230,7 +230,7 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox", opts: { all
 // ---------------------------------------------------------------- editing: variety, reactions, effects
 const SHOT_POOL = ["medium", "close", "low", "over_shoulder", "high", "dolly_in", "tracking", "dutch", "medium_wide", "extreme_close", "orbit", "crane", "pov", "dolly_out", "birds_eye", "wide"];
 const NEED_FOCUS = ["over_shoulder", "pov", "tracking", "orbit"];
-const CHANGE_TRANS = ["fade_black", "swipe", "slide", "whip", "zoom", "reveal", "blur", "glitch", "fade"];
+const CHANGE_TRANS = ["crossfade", "fade_black", "swipe", "slide", "whip", "zoom", "reveal", "blur", "glitch", "fade"];
 const REACTIONS = ["look", "think", "smug", "shrug", "tilt", "surprised", "laugh", "look"];
 const wordsOf = (t: string) => t.trim().split(/\s+/).filter(Boolean);
 
@@ -282,7 +282,7 @@ export function repairBoard(b: Board): Board {
   // not enough transitions for a story this long: use quick ones inside a place as well
   const want = Math.max(2, Math.floor((n - 1) / 3));
   let have = b.beats.filter((x, i) => i > 0 && x.trans && x.trans !== "cut").length;
-  const inside = ["match", "zoom", "whip", "blur"];
+  const inside = ["match", "crossfade", "zoom", "whip", "blur"];
   for (let i = 2; i < n && have < want; i += 2) { const x = b.beats[i]; if (x.trans === "cut") { x.trans = inside.find((t) => t !== b.beats[i - 1].trans) ?? "match"; have++; } }
   // comedy effects: at least one for every three beats, at most two in a beat, not the same kind twice in a row
   const need = Math.max(1, Math.floor(n / 3));
@@ -299,6 +299,8 @@ export function repairBoard(b: Board): Board {
     bt.fx = [...(bt.fx ?? []), { k: pick.k, who: bt.speaker, at: pick.k === "impact" || pick.k === "shock" ? 0.45 : 0.3, ...(pick.text ? { text: pick.text } : {}) }];
     total++;
   });
+  // slow motion for the payoff (once), unless the writer already used it
+  if (n >= 4 && !b.beats.some((x) => x.fx?.some((f) => f.k === "slow"))) { const lb = b.beats[n - 1]; if ((lb.fx?.length ?? 0) < 2) lb.fx = [...(lb.fx ?? []), { k: "slow", who: lb.speaker, at: 0.8 }]; }
   for (const bt of b.beats) for (const f of bt.fx ?? []) { if (!f.who || !casts.includes(f.who)) f.who = bt.speaker; if (f.k === "meanwhile" && !f.text) f.text = "MEANWHILE..."; }
   return b;
 }
@@ -435,8 +437,8 @@ function guide(): string {
  2. SETUP (beats 2-3): who is there and what do they want. 3. DEVELOPMENT: it gets worse, funnier or more interesting; each beat adds something NEW. 4. PAYOFF: the punchline or the answer. 5. ENDING: a short last line that lands (max 10 words).
  DIALOGUE: short and punchy (6-16 words), natural speech, each person has their own voice and trait (the nervous one stammers and worries, the overconfident one brags and is wrong, the serious one is dry, the dumb one misunderstands, the sarcastic one jokes, the dramatic one exaggerates). Set "speaker" on every beat to the cast id of whoever talks. Never repeat a line or an idea.
  PICTURE: every beat changes something you can SEE (a new place, a new shot, an action, a reaction). Make the cast react with faces and actions (surprised, scared, laugh, cry, angry, smug, tilt, look, shrug), never stand still.
- COMEDY EFFECTS (up to 2 per beat in "fx", about one per 2-3 beats, vary them): {"k": zoom (sudden zoom on a face) | shake (camera shake) | freeze (freeze frame with a record scratch) | sweat (sweat drops) | question (big ?) | shock (shock lines and !) | impact (starburst, "text": BAM!) | circle (red circle and arrow around a person, "text") | meanwhile (a title card, "text": MEANWHILE...) | speed (speed lines) | flash | bw (black and white) | anger, "who": cast id, "at": 0-0.95 (when inside the beat)}.
- TRANSITIONS ("trans" = how the story moves INTO this beat): cut | fade_black (time passes) | fade | swipe | slide | zoom | whip (fast, energetic) | blur (dream) | glitch (technology or chaos) | match | reveal (iris). Use a transition other than cut whenever the place changes, vary them and use at least 2 different ones.
+ COMEDY EFFECTS (up to 2 per beat in "fx", about one per 2-3 beats, vary them): {"k": zoom (sudden zoom on a face) | shake (camera shake) | freeze (freeze frame with a record scratch) | sweat (sweat drops) | question (big ?) | shock (shock lines and !) | impact (starburst, "text": BAM!) | circle (red circle and arrow around a person, "text") | meanwhile (a title card, "text": MEANWHILE...) | speed (speed lines) | slow (slow motion for the last moment of a beat, after the line was spoken: use it for the payoff, a fall or a catch, once per story) | flash | bw (black and white) | anger, "who": cast id, "at": 0-0.95 (when inside the beat)}.
+ TRANSITIONS ("trans" = how the story moves INTO this beat): cut | fade_black (time passes) | crossfade (the two pictures melt into each other: time passing, memories, calm) | fade (dip to white) | swipe | slide | zoom | whip (fast, energetic) | blur (dream) | glitch (technology or chaos) | match | reveal (iris). Use a transition other than cut whenever the place changes, vary them and use at least 2 different ones.
  CAPTION STYLE ("capAnim"): pop | fade | typewriter | words (word by word) | bounce | shake (for shouting) | slide; vary them. CAPTION = the key words only (4-7 words, max 40 chars), written in CAPITALS only for the one word to emphasise.
  MOOD of the music ("mood"): happy | party | comedy | suspense | dramatic | calm | action.`;
   return BASE_GUIDE.replace("@@LOCATIONS@@", locations).replace("@@CAMERA@@", camera).replace("@@STORY@@", story);

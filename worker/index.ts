@@ -11,6 +11,7 @@ import { processStory } from "./story";
 import { processFootage } from "./footage";
 import { processAnimation } from "./animation";
 import { syncChannelStats } from "./learn";
+import { buildSoundLibrary } from "./soundlib";
 
 // Long-running process. Run it on a server that stays on (see README): `npm run worker`.
 // It does three things on a loop: start autopilot videos, pick up queued videos, clean up stuck ones.
@@ -210,10 +211,26 @@ async function failStuck() {
 
 let lastCleanup = 0;
 
+// The owner presses "Build / refresh" on the Sounds tab; this adds the missing sounds to the library. Runs when no video is being made.
+let building = false;
+async function maybeBuildSounds() {
+  if (building || running > 0) return;
+  const { data, error } = await db.from("site_settings").select("sound_build_requested_at").eq("id", 1).maybeSingle();
+  if (error || !(data as { sound_build_requested_at?: string | null } | null)?.sound_build_requested_at) return;
+  building = true;
+  busyAt = Date.now();
+  console.log("Building the sound library...");
+  void buildSoundLibrary(db, { minutes: 25 })
+    .then((s) => console.log("Sound library:", JSON.stringify(s)))
+    .catch((e) => console.error("Sound library failed", e))
+    .finally(() => { building = false; busyAt = Date.now(); });
+}
+
 async function tick() {
   try {
     await runAutopilot();
     await pickUpJobs();
+    await maybeBuildSounds();
     void syncChannelStats(db).catch(() => undefined);
     if (Date.now() - lastCleanup > 5 * 60 * 1000) {
       lastCleanup = Date.now();
@@ -236,12 +253,12 @@ const timer = setInterval(async () => {
   if (RUN_MS && Date.now() - startedAt > RUN_MS) {
     clearInterval(timer);
     console.log("Time is up, waiting for running videos to finish...");
-    while (running > 0) await new Promise((r) => setTimeout(r, 3000));
+    while (running > 0 || building) await new Promise((r) => setTimeout(r, 3000));
     console.log("Done.");
     process.exit(0);
   }
   await tick();
-  if (IDLE_EXIT && running === 0 && Date.now() - busyAt > 60 * 1000) {
+  if (IDLE_EXIT && running === 0 && !building && Date.now() - busyAt > 60 * 1000) {
     clearInterval(timer);
     console.log("Nothing is waiting, stopping early. The next run starts on the schedule.");
     process.exit(0);

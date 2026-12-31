@@ -143,6 +143,7 @@
         case "flash": s += `<rect width="720" height="1280" fill="#fff" opacity="${(1 - p).toFixed(2)}"/>`; break;
         case "freeze": if (age < 0.14) s += `<rect width="720" height="1280" fill="#fff" opacity="${(0.5 * (1 - age / 0.14)).toFixed(2)}"/>`; s += `<rect x="14" y="14" width="692" height="1252" rx="26" fill="none" stroke="#fff" stroke-width="5" opacity=".55"/>`; break;
         case "bw": bw = true; break;
+        case "slow": { const k = Math.sin(Math.PI * Math.min(1, p * 1.15)); s += `<defs><radialGradient id="slowG" cx=".5" cy=".5" r=".75"><stop offset=".5" stop-color="#0a1840" stop-opacity="0"/><stop offset="1" stop-color="#0a1840" stop-opacity=".75"/></radialGradient></defs><rect width="720" height="1280" fill="url(#slowG)" opacity="${k.toFixed(2)}"/><rect width="720" height="${(70 * k).toFixed(0)}" fill="#000"/><rect y="${(1280 - 70 * k).toFixed(0)}" width="720" height="${(70 * k).toFixed(0)}" fill="#000"/>`; break; }
         case "anger": { const pu = 0.5 + 0.5 * Math.sin(age * 22); s += `<rect width="720" height="1280" fill="#ff1f1f" opacity="${(0.16 * pu * Math.sin(Math.PI * p)).toFixed(3)}"/><g transform="translate(${(an.hx + r * 1.15).toFixed(1)} ${(an.top + r * 0.2).toFixed(1)}) scale(${(S * (0.9 + 0.2 * pu)).toFixed(2)})"><path d="M-30 -30 Q-8 -8 -30 14 M30 -30 Q8 -8 30 14 M-30 -30 Q-8 -8 30 -30 M-30 14 Q-8 -8 30 14" stroke="#e8202a" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M-30 -30 Q-8 -8 -30 14 M30 -30 Q8 -8 30 14 M-30 -30 Q-8 -8 30 -30 M-30 14 Q-8 -8 30 14" stroke="#000" stroke-width="3" fill="none" stroke-linecap="round" opacity=".0"/></g>`; break; }
         default: break;
       }
@@ -161,6 +162,14 @@
       drawTransition(t, fl);
     },
     setCaptions(on) { capOn = !!on; },
+    // a real cross-fade: the worker takes a picture of the other beat and lays it over the scene with this opacity
+    async setXfade(url, alpha) {
+      let im = $("xf");
+      if (!im) { im = document.createElement("img"); im.id = "xf"; im.style.cssText = "position:absolute;left:0;top:0;width:720px;height:1280px;z-index:3;pointer-events:none;opacity:0"; $("stage").insertBefore(im, $("fxs")); }
+      if (!url) { if (im._u) { im.style.opacity = "0"; im._u = ""; } return; }
+      if (im._u !== url) { im.src = url; im._u = url; try { await im.decode(); } catch (e) { /* the picture is drawn when it is ready */ } }
+      im.style.opacity = String(Math.max(0, Math.min(1, alpha)));
+    },
   };
   window.setCaptions = (on) => window.OV.setCaptions(on);
 })();

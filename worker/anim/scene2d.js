@@ -21,10 +21,26 @@
   // colour grade over the whole picture, the light direction for shadows, and how bright the lamps are
   A.lightFor = (L, tod) => {
     const dark = L.dark ? 1 : 0;
-    if (tod === "sunset") return { mult: dark ? "#ffffff" : "#ffcf9f", warm: dark ? 0 : 0.3, dx: 0.9, len: 1.7, lamps: 0.6 };
-    if (tod === "night") return { mult: dark ? "#ffffff" : "#8f9bdc", warm: 0, dx: 0.05, len: 0.9, lamps: 1 };
-    if (tod === "storm") return { mult: dark ? "#ffffff" : "#b5bfce", warm: 0, dx: 0, len: 0.8, lamps: 0.8 };
-    return { mult: "#ffffff", warm: 0.06, dx: 0.38, len: 1.1, lamps: dark ? 1 : 0.12 };
+    // rim: the coloured edge light on the people. c1/k1 on the side the light comes from (the left of the picture), c2/k2 on the other side
+    const light = L.light || "sun";
+    let rim;
+    if (light === "neon") rim = { c1: "#18f2ff", k1: 0.9, c2: "#ff3bd8", k2: 0.8 };
+    else if (light === "screen") rim = { c1: "#8fd0ff", k1: 0.7, c2: "#6aa0ff", k2: 0.3 };
+    else if (light === "fire") rim = { c1: "#ff9a4a", k1: 0.85, c2: "#ff6a2a", k2: 0.25 };
+    else if (light === "magic") rim = { c1: "#d49bff", k1: 0.8, c2: "#58e6ff", k2: 0.5 };
+    else if (light === "lamp") rim = { c1: "#ffd9a0", k1: 0.7, c2: "#ffb870", k2: 0.2 };
+    else if (light === "window") rim = { c1: "#e6f2ff", k1: 0.6, c2: "#9fb4ff", k2: 0.15 };
+    else rim = { c1: "#fff4c8", k1: 0.45, c2: "#9fc4ff", k2: 0.2 };
+    if (L.o) {
+      if (tod === "sunset") rim = { c1: "#ffb057", k1: 0.95, c2: "#8aa8ff", k2: 0.35 };
+      else if (tod === "night") rim = light === "neon" ? rim : { c1: "#a9bcff", k1: 0.5, c2: "#ffd9a0", k2: 0.3 };
+      else if (tod === "storm") rim = { c1: "#d6e0ff", k1: 0.4, c2: "#b5c2e0", k2: 0.15 };
+    }
+    const base = tod === "sunset" ? { mult: dark ? "#ffffff" : "#ffcf9f", warm: dark ? 0 : 0.3, dx: 0.9, len: 1.7, lamps: 0.6 }
+      : tod === "night" ? { mult: dark ? "#ffffff" : "#8f9bdc", warm: 0, dx: 0.05, len: 0.9, lamps: 1 }
+      : tod === "storm" ? { mult: dark ? "#ffffff" : "#b5bfce", warm: 0, dx: 0, len: 0.8, lamps: 0.8 }
+      : { mult: "#ffffff", warm: 0.06, dx: 0.38, len: 1.1, lamps: dark ? 1 : 0.12 };
+    return { ...base, rim };
   };
 
   // ------------------------------------------------------------------ small drawings (origin: bottom centre unless said)

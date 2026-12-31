@@ -7,7 +7,7 @@
   const KF = 2.5, W = 720, H = 1280, GY = 985;
   const X = (u) => 360 + (u - 50) * 6.4;
   let svg, M, camG, world, shadowG, actorsG, propsG, fxG, locHost, fgHost, gradeMul, gradeWarm, ovG, ovOts, ovPov, ovBarT, ovBarB, locObjs = {}, actorObjs = {}, propObjs = {}, uid = 0;
-  let CAMZ = 1, LF = { dx: 0.38, len: 1.1 }, SHOP = 0.5, OUTW = 5;
+  let RIM = { c1: "#fff4c8", k1: 0.4, c2: "#9fc4ff", k2: 0.2 }, CAMZ = 1, LF = { dx: 0.38, len: 1.1 }, SHOP = 0.5, OUTW = 5;
   const h = (tag, attrs = {}, parent, html) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (html) e.innerHTML = html; if (parent) parent.appendChild(e); return e; };
   const rect = (p, x, y, w, hh, fill, extra = {}) => h("rect", { x, y, width: w, height: hh, fill, ...extra }, p);
   const circ = (p, cx, cy, r, fill, extra = {}) => h("circle", { cx, cy, r, fill, ...extra }, p);
@@ -24,6 +24,11 @@
       <linearGradient id="warmG" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb04a" stop-opacity=".95"/><stop offset=".55" stop-color="#ff7a3a" stop-opacity=".25"/><stop offset="1" stop-color="#ff7a3a" stop-opacity="0"/></linearGradient>
       <radialGradient id="povG" cx=".5" cy=".5" r=".72"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>`;
 
+  // thin edge light on one side of the body: drawn inside the outline, coloured by the light of the place
+  const RIM_BODY = '<path d="M46 -222 Q50 -190 46 -132" fill="none"/><path d="M-1 -100 Q3 -60 0 -18" fill="none" transform="translate(25 0)"/>';
+  const RIM_HEAD = '<path d="M26 -366 A62 62 0 0 1 55 -280" fill="none"/>';
+  function rimPair(parent, inner) { const g1 = h("g", { "stroke-width": 6, "stroke-linecap": "round", opacity: 0 }, parent, inner), g2 = h("g", { "stroke-width": 6, "stroke-linecap": "round", opacity: 0 }, parent, inner); return [g1, g2]; }
+
   // ---------------------------------------------------------------- characters
   function person(a) {
     const g = h("g", {}, actorsG), flip = h("g", {}, g), body = h("g", {}, flip);
@@ -31,6 +36,7 @@
     const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: a.pants, ...OL }, l); h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: "url(#bodyShade)" }, l); h("ellipse", { cx: x + 7, cy: -4, rx: 26, ry: 13, fill: a.shoes || "#3a2a1a", ...OL }, l); l.pv = [x, -108]; return l; });
     h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: a.shirt, ...OL }, body); h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: "url(#bodyShade)" }, body);
     h("rect", { x: -52, y: -152, width: 104, height: 12, fill: "#000", opacity: 0.18 }, body);
+    const rimBody = rimPair(body, RIM_BODY);
     const NSC = { "vector-effect": "non-scaling-stroke", "stroke-linecap": "round", fill: "none" };
     const armBackO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armBack = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), handBack = circ(body, 0, 0, 17, a.skin, OL);
     const holdG = h("g", {}, body); // what the character holds (drawn behind the front arm so the hand grips it)
@@ -52,6 +58,7 @@
     else if (style === "beanie") { h("path", { d: "M-70 -334 Q-66 -400 0 -400 Q66 -400 70 -334 Z", fill: hc, ...OL }, hairG); rect(hairG, -72, -346, 144, 22, "#fff", { rx: 10, ...OL }); circ(hairG, 0, -404, 14, "#fff", OL); }
     else if (style === "bald") { /* nothing */ }
     else { h("path", { d: "M-70 -320 Q-74 -396 0 -392 Q76 -396 70 -320 Q50 -350 0 -352 Q-50 -350 -70 -320Z", fill: hc, ...OL }, hairG); if (style === "pony") { h("path", { d: "M60 -350 Q130 -340 118 -270 Q100 -300 66 -318Z", fill: hc, ...OL }, hairG); rect(hairG, 50, -352, 18, 14, "#ff4f9a", { rx: 6, ...OL2 }); } if (style === "long") { h("path", { d: "M-72 -330 Q-92 -260 -70 -220 L-52 -240 L-60 -320Z M72 -330 Q92 -260 70 -220 L52 -240 L60 -320Z", fill: hc, ...OL }, hairG); } }
+    const rimHead = rimPair(head, RIM_HEAD);
     if (a.glasses) { circ(head, -26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); circ(head, 26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); rect(head, -8, -330, 16, 4, "#222"); }
     const armFrontO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armFront = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), handFront = circ(body, 0, 0, 17, a.skin, OL);
     const bubble = h("text", { x: 0, y: -420, "text-anchor": "middle", "font-size": 90, "font-weight": 800, fill: "#fff", stroke: "#222", "stroke-width": 8, "paint-order": "stroke", opacity: 0 }, g);
@@ -62,7 +69,7 @@
       [eyes, lids, mouth, cheeks, brows[0], brows[1], halfLids].forEach((n) => n.setAttribute("display", "none"));
       h("image", { href: M.face, x: -84, y: -396, width: 168, height: 168, preserveAspectRatio: "xMidYMid meet" }, head);
     }
-    return { shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
+    return { rimBody, rimHead, shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
   }
 
   // ---- the person's own character, made from their pieces; replaces the cartoon body of the hero
@@ -104,6 +111,8 @@
     o.armFront.setAttribute("stroke-width", wpx); o.armBack.setAttribute("stroke-width", wpx);
     o.armFrontO.setAttribute("d", o.armFront.getAttribute("d")); o.armBackO.setAttribute("d", o.armBack.getAttribute("d"));
     o.armFrontO.setAttribute("stroke-width", wpx + OUTW); o.armBackO.setAttribute("stroke-width", wpx + OUTW);
+    // rim light: the colour of the place on the side the light comes from (mirrored with the way the person faces)
+    { const ls = -1 * face * (P.sx < 0 ? -1 : 1), on = !o.pup; [[o.rimBody, o.rimHead]].forEach(([b, hd]) => { [[b[0], hd[0], RIM.c1, RIM.k1, ls], [b[1], hd[1], RIM.c2, RIM.k2, -ls]].forEach(([g1, g2, c, k, sg]) => { for (const g of [g1, g2]) { g.setAttribute("stroke", c); g.setAttribute("opacity", on ? k : 0); g.setAttribute("transform", `scale(${sg} 1)`); } }); }); }
     o.head.setAttribute("transform", `rotate(${P.tilt} 0 -250)`);
     o.hairG.setAttribute("transform", `rotate(${P.hair || 0} 0 -380)`);
     if (o.pup) {
@@ -218,7 +227,7 @@
     const key = st.loc + "|" + st.tod, lo = locObjs[key];
     if (key !== shownKey) { for (const k in locObjs) { const on = k === key; locObjs[k].g.setAttribute("display", on ? "" : "none"); locObjs[k].fg.forEach((f) => f.el.setAttribute("display", on ? "" : "none")); } shownKey = key; }
     const lf = lo ? A.lightFor(lo.L, st.tod) : { mult: "#fff", warm: 0, dx: 0.38, len: 1.1 };
-    LF = lf; SHOP = st.tod === "night" ? 0.45 : st.tod === "storm" ? 0.5 : lo && !lo.L.o ? 0.7 : 1;
+    RIM = lf.rim || RIM; LF = lf; SHOP = st.tod === "night" ? 0.45 : st.tod === "storm" ? 0.5 : lo && !lo.L.o ? 0.7 : 1;
     OUTW = clamp(3.4 + zoom * 1.3, 4.6, 7.6); actorsG.style.strokeWidth = OUTW + "px";
     gradeMul.setAttribute("fill", lf.mult); gradeWarm.setAttribute("opacity", lf.warm);
     // camera on the whole picture: tilt (looking up or down), roll (dutch angle), shake, blur; a little overscan hides the corners
