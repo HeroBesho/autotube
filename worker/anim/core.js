@@ -133,7 +133,7 @@
   // the pose of one actor (everything the rigs need to draw it) at time t
   function poseOf(a, act, t, M, speaking) {
     const ph0 = a.phase;
-    const P = { legL: Math.sin(t * 0.9 + ph0) * 1.5, legR: -Math.sin(t * 0.9 + ph0) * 1.5, armL: 9 + Math.sin(t * 1.3 + ph0) * 5, armR: 9 + Math.sin(t * 1.1 + ph0 + 1) * 5, bob: Math.sin(t * 2 + ph0) * 1.1, hop: 0, lean: Math.sin(t * 0.8 + ph0) * 1.8, tilt: Math.sin(t * 0.6 + ph0 * 1.3) * 2.2, mouth: 0, smile: 1, eyes: 0, crouch: 0, flat: 0, spin: 0, bubble: "", hold: null, shovelAng: null, y: 0, mood: "", browA: 0, browY: 0, browR: 0, sy: 1, sx: 1, hair: 0, pupX: 0, pupY: 0, tears: 0, anger: 0 };
+    const P = { legL: Math.sin(t * 0.9 + ph0) * 1.5, legR: -Math.sin(t * 0.9 + ph0) * 1.5, armL: 9 + Math.sin(t * 1.3 + ph0) * 5, armR: 9 + Math.sin(t * 1.1 + ph0 + 1) * 5, bob: Math.sin(t * 2 + ph0) * 1.1, hop: 0, lean: Math.sin(t * 0.8 + ph0) * 1.8, tilt: Math.sin(t * 0.6 + ph0 * 1.3) * 2.2, mouth: 0, smile: 1, eyes: 0, crouch: 0, flat: 0, spin: 0, bubble: "", hold: null, shovelAng: null, y: 0, mood: "", browA: 0, browY: 0, browR: 0, sy: 1, sx: 1, hair: 0, pupX: 0, pupY: 0, tears: 0, anger: 0, lid: 0, eyeH: 1, cheek: 0, vis: null };
     // a personality shows in how somebody stands and looks even when nothing special happens
     const tr = a.trait;
     if (tr === "nervous") { P.armL += Math.sin(t * 17 + ph0) * 5; P.tilt += Math.sin(t * 5 + ph0) * 1.6; P.pupX = Math.sin(t * 2.6 + ph0) * 5; P.browA = -9; P.smile = -0.15; P.bob += Math.sin(t * 9) * 0.3; }
@@ -142,9 +142,25 @@
     else if (tr === "dumb") { P.tilt += 9; P.mouth = 0.2; P.pupX = 3; P.pupY = -2; P.smile = 0.8; }
     else if (tr === "sarcastic") { P.browR = -9; P.smile = 0.45; P.eyes = 4; P.tilt += 4; }
     else if (tr === "dramatic") { P.armL += Math.max(0, Math.sin(t * 1.5 + ph0)) * 10; P.browY = -4; }
+    { // facial expression of this moment (the actions below still win when they set the face themselves)
+      const ex = A.exprAt(M, a, t);
+      if (ex) {
+        P.browA += ex.browA; P.browY += ex.browY; P.browR += ex.browR; P.smile = ex.smile === 0 && tr ? P.smile : ex.smile; P.lid = ex.lid; P.eyeH = ex.eyeH; P.cheek = ex.cheek;
+        P.pupX += ex.pupX; P.pupY += ex.pupY; P.tilt += ex.tilt; P.lean += ex.lean; P.tears = Math.max(P.tears, ex.tears); P.anger = Math.max(P.anger, ex.anger);
+        if (ex.mouth > 0.02 && P.mouth < ex.mouth) P.mouth = ex.mouth;
+        if (ex.eyes) P.eyes = ex.eyes;
+      }
+    }
     const speak = () => {
       if (!speaking) return;
       if (tr === "dramatic") { P.armR += 18; P.armL += 12; }
+      const lip = A.lipAt(M.curBeat, t);
+      if (lip) {
+        // real lip sync: the shape comes from the words and the audio; silence means a closed mouth
+        if (P.mouth < 0.15) { P.mouth = lip.open; P.vis = lip; }
+        P.browY -= lip.emph * 3; P.tilt += Math.sin(t * 3.4 + ph0) * 1.4 + lip.emph * 1.5; P.bob += lip.open * 1.2;
+        return;
+      }
       const e = Math.abs(Math.sin(t * 10.5 + ph0)) * (0.55 + 0.45 * Math.sin(t * 3.1));
       if (P.mouth < 0.15) P.mouth = 0.18 + 0.55 * e;
       P.tilt += Math.sin(t * 4.2) * 2.5; P.bob += Math.abs(Math.sin(t * 2.1)) * 1.6;
@@ -213,12 +229,79 @@
 
   A.biteTimes = (act) => { const out = []; const n = act.bites || 4; for (let k = 0; k < n; k++) out.push(act.t0 + 0.7 + k * (Math.max(0.9, (act.t1 - act.t0 - 1.0) / n))); return out; };
 
+
+  // ---------------------------------------------------------------- mouth shapes (lip sync) and facial expressions
+  // one row per viseme, in the order of worker/animlip.ts (X A E I O U M F L T S R W): [width, height, teeth, tongue]
+  A.VIS = [[1, 0, 0, 0], [0.95, 1, 0, 0.5], [1.15, 0.5, 0.6, 0.2], [1.2, 0.3, 1, 0], [0.55, 0.9, 0, 0.3], [0.42, 0.6, 0, 0.2], [0.9, 0, 0, 0], [1, 0.25, 1, 0], [0.95, 0.55, 0.5, 1], [1, 0.35, 0.7, 0.8], [1.05, 0.2, 1, 0], [0.6, 0.45, 0, 0.2], [0.38, 0.4, 0, 0]];
+  // the mouth of a speaking beat at time t: blends from the previous shape to the current one in about 60 ms
+  A.lipAt = function (beat, t) {
+    const L = beat && beat.lip;
+    if (!L || !L.length || !beat.vt) return null;
+    const tt = t - beat.vt.a;
+    if (tt < -0.05 || tt > beat.vt.b - beat.vt.a + 0.2) return { w: 1, h: 0, teeth: 0, tongue: 0, open: 0, rest: true, emph: 0 };
+    let lo = 0, hi = L.length - 1, i = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (L[mid][0] <= tt) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+    const shape = (k) => { if (!k) return [1, 0, 0, 0]; const v = A.VIS[k[1]] || A.VIS[0]; return [v[0], v[1] * k[2], v[2], v[3]]; };
+    const cur = i >= 0 ? L[i] : null, prev = i > 0 ? L[i - 1] : null;
+    const b = cur ? ease(seg(tt, cur[0] - 0.015, cur[0] + 0.055)) : 1;
+    const c = shape(cur), pv = shape(prev);
+    const m = c.map((x, j) => lerp(pv[j], x, b));
+    return { w: m[0], h: m[1], teeth: m[2], tongue: m[3], open: clamp(m[1] * 1.1), rest: !cur || cur[1] === 0, emph: cur && cur[2] > 0.85 ? 1 : 0 };
+  };
+  // face settings of every expression: brows (A slant, Y lift, R one brow), eyes (0 normal, 1 closed, 2 wide, 3 happy-closed), lid (upper lid down),
+  // eyeH (eye height), smile, mouth (open), cheek (blush), pupil direction, head tilt, lean
+  A.EXPR_NAMES = ["neutral", "happy", "very_happy", "sad", "angry", "furious", "confused", "curious", "surprised", "shocked", "scared", "nervous", "embarrassed", "suspicious", "disgusted", "laughing", "crying", "thinking", "bored", "sleepy", "excited", "sarcastic", "smug", "unimpressed"];
+  A.EXPR = {
+    neutral: {},
+    happy: { smile: 1, browY: -3, cheek: 0.5 },
+    very_happy: { smile: 1.3, browY: -6, mouth: 0.3, cheek: 1, lean: -2, eyeH: 1.05 },
+    sad: { smile: -1, browA: -13, browY: -2, tilt: 9, lean: 5, lid: 0.25, eyeH: 0.92 },
+    angry: { browA: 14, smile: -0.7, lid: 0.3, lean: 4 },
+    furious: { browA: 19, smile: -1, lid: 0.4, lean: 8, mouth: 0.3, anger: 1 },
+    confused: { browR: -11, browA: -4, smile: -0.2, tilt: 10, pupX: 4, pupY: -1 },
+    curious: { browY: -6, browR: -4, tilt: 7, smile: 0.3, pupX: 4, eyeH: 1.1 },
+    surprised: { browY: -14, eyes: 2, mouth: 0.6, lean: -4, eyeH: 1.2 },
+    shocked: { browY: -18, eyes: 2, mouth: 0.95, lean: -8, eyeH: 1.3, tilt: -3 },
+    scared: { browA: -14, browY: -10, eyes: 2, mouth: 0.5, smile: -0.6, tilt: -3, eyeH: 1.15 },
+    nervous: { browA: -9, smile: -0.15, pupX: 5, lid: 0.1 },
+    embarrassed: { browA: -8, smile: 0.35, tilt: 8, cheek: 1, pupX: -5, pupY: 4, lean: 4 },
+    suspicious: { browA: 6, browR: -6, lid: 0.45, smile: -0.1, pupX: 6, eyeH: 0.85 },
+    disgusted: { browA: 8, browY: 2, smile: -0.8, lid: 0.25, mouth: 0.12, tilt: -5, lean: -4 },
+    laughing: { smile: 1.3, mouth: 0.7, eyes: 3, browY: -5, cheek: 1, lean: -5 },
+    crying: { smile: -1, browA: -15, eyes: 1, mouth: 0.45, tears: 1, tilt: 12 },
+    thinking: { browR: -9, pupX: 5, pupY: -4, tilt: 8, smile: -0.05 },
+    bored: { lid: 0.55, smile: -0.2, browY: 3, tilt: 6, pupX: -3, eyeH: 0.8 },
+    sleepy: { lid: 0.75, smile: 0, tilt: 10, lean: 5, eyeH: 0.75, browY: 3 },
+    excited: { smile: 1.3, browY: -9, eyeH: 1.15, mouth: 0.3, cheek: 0.8, lean: -3 },
+    sarcastic: { browR: -9, lid: 0.3, smile: 0.5, tilt: 5, pupX: -3 },
+    smug: { lid: 0.35, smile: 0.9, browR: -5, tilt: 5, lean: -4 },
+    unimpressed: { lid: 0.5, smile: -0.05, browY: 2, eyeH: 0.8 },
+  };
+  const EX_KEYS = ["browA", "browY", "browR", "smile", "mouth", "lid", "eyeH", "cheek", "pupX", "pupY", "tilt", "lean", "tears", "anger", "eyes"];
+  const EX_DEF = { eyeH: 1, smile: 0.6 };
+  // where the expression of one actor is at time t: it changes at the start of the beat that names it and slides over 0.25 s
+  A.exprAt = function (M, a, t) {
+    let cur = null, prev = null;
+    for (const b of M.beats) {
+      const e = b.emo && b.emo[a.id];
+      if (!e || !A.EXPR[e]) continue;
+      const t0 = b.t0 + 0.04;
+      if (t0 <= t) { prev = cur; cur = { name: e, t0 }; } else break;
+    }
+    if (!cur) return null;
+    const cv = A.EXPR[cur.name], pv = prev ? A.EXPR[prev.name] : A.EXPR.neutral;
+    const k = ease(seg(t, cur.t0, cur.t0 + 0.25));
+    const out = {};
+    for (const key of EX_KEYS) { const d = EX_DEF[key] ?? 0; const x = pv[key] ?? d, y = cv[key] ?? d; out[key] = key === "eyes" ? (k > 0.5 ? y : x) : lerp(x, y, k); }
+    return out;
+  };
+
   A.stateAt = function (M, t) {
     CUR = M;
     const S = M.S;
     const st = { t, actors: [], props: [], fx: [], bubble: [], cam: null, caption: "", beat: null };
     const beat = M.beats.find((b) => t >= b.t0 && t < b.t1) || M.beats[M.beats.length - 1];
-    st.beat = beat; st.caption = beat.caption ?? beat.line ?? "";
+    M.curBeat = beat; st.beat = beat; st.caption = beat.caption ?? beat.line ?? "";
     // actors
     const casts = M.actors.filter((q) => !q.crowd);
     const spkId = (() => { if (beat.speaker && casts.some((q) => q.id === beat.speaker)) return beat.speaker; const c = beat.cam || {}; if (typeof c.focus === "string" && casts.some((q) => q.id === c.focus)) return c.focus; return casts.length ? casts[(casts.length > 1 && typeof c.focus !== "string" ? beat.i : 0) % casts.length].id : null; })();

@@ -42,15 +42,18 @@
     const holdG = h("g", {}, body); // what the character holds (drawn behind the front arm so the hand grips it)
     const shovel = h("g", { opacity: 0 }, holdG); rect(shovel, -6, -90, 12, 255, "#a56f38", { rx: 6 }); rect(shovel, -24, -96, 48, 13, "#a56f38", { rx: 6 }); h("path", { d: "M-30 150 L30 150 L26 214 Q0 238 -26 214Z", fill: "#cfd8e3", stroke: "#6b7785", "stroke-width": 4 }, shovel);
     const head = h("g", {}, body);
-    circ(head, 0, -312, 68, a.skin, OL); circ(head, 0, -312, 68, "url(#headShade)"); circ(head, -30, -296, 15, "#ff8aa0", { opacity: 0.5 }); circ(head, 30, -296, 15, "#ff8aa0", { opacity: 0.5 });
+    circ(head, 0, -312, 68, a.skin, OL); circ(head, 0, -312, 68, "url(#headShade)"); const blush = [circ(head, -30, -296, 15, "#ff8aa0", { opacity: 0.5 }), circ(head, 30, -296, 15, "#ff8aa0", { opacity: 0.5 })];
+    const nose = h("path", { d: "M-5 -304 Q1 -296 8 -303", fill: "none", stroke: "#000", "stroke-width": 3.2, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0.38 }, head);
     const cheeks = h("g", { opacity: 0 }, head); circ(cheeks, -52, -292, 26, a.skin, OL); circ(cheeks, 52, -292, 26, a.skin, OL);
     const eyes = h("g", {}, head); const eyeParts = [-26, 26].map((x) => { const e = h("g", {}, eyes); h("ellipse", { cx: x, cy: -326, rx: 12, ry: 15, fill: "#fff", ...OL2 }, e); const pu = circ(e, x + 3, -324, 7, "#222"); const hl = circ(e, x + 5, -328, 2.4, "#fff"); return { e, pu, hl, x }; });
     const halfLids = h("g", { opacity: 0 }, head); [-26, 26].forEach((x) => { rect(halfLids, x - 13, -343, 26, 17, a.skin); h("path", { d: `M${x - 13} -326 L${x + 13} -326`, stroke: "#000", "stroke-width": 3.5, "stroke-linecap": "round" }, halfLids); });
+    const topLids = [-26, 26].map((x) => { const g2 = h("g", { opacity: 0 }, head); const r = rect(g2, x - 14, -342, 28, 0, a.skin); const ln = h("path", { d: `M${x - 14} -342 L${x + 14} -342`, stroke: "#000", "stroke-width": 3.5, "stroke-linecap": "round" }, g2); return { g: g2, r, ln, x }; });
     const lids = h("g", { opacity: 0 }, head); [-26, 26].forEach((x) => h("path", { d: `M${x - 12} -324 Q${x} -314 ${x + 12} -324`, stroke: "#222", "stroke-width": 5, fill: "none", "stroke-linecap": "round" }, lids));
     const brows = [0, 1].map(() => h("path", { d: "", stroke: "#1a1020", "stroke-width": 7, fill: "none", "stroke-linecap": "round" }, head));
     const tears = h("g", { opacity: 0 }, head); [-34, 34].forEach((x) => h("path", { d: `M${x} -306 Q${x + 9} -290 ${x} -282 Q${x - 9} -290 ${x} -306Z`, fill: "#7fd4ff", stroke: "#2a7fb8", "stroke-width": 2.5 }, tears));
     const anger = h("g", { opacity: 0 }, head); h("path", { d: "M40 -372 l10 8 l12 -12 M52 -388 l8 14 l14 -6 M40 -376 l-8 -10", stroke: "#e8202a", "stroke-width": 6, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, anger); [-64, 64].forEach((x, i) => { circ(anger, x, -390, 14, "#fff", { opacity: 0.85 }); circ(anger, x + (i ? 14 : -14), -410, 9, "#fff", { opacity: 0.7 }); });
     const mouth = h("path", { d: "", fill: "#7a1f2b", stroke: "#3a0f16", "stroke-width": 4, "stroke-linejoin": "round" }, head);
+    const tongue = h("path", { d: "", fill: "#ff7f8e", opacity: 0 }, head), teeth = h("path", { d: "", fill: "#fff", opacity: 0 }, head), lipLine = h("path", { d: "", fill: "none", stroke: "#3a0f16", "stroke-width": 4, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0 }, head);
     const hc = a.hairColor || "#4a2a12";
     const style = a.hero ? "bald" : a.hair || "short"; // the person's own character shows its own face and hair
     const hairG = h("g", {}, head);
@@ -66,10 +69,10 @@
     if (pup) { /* the puppet has its own face and is not outlined */ }
     else if (a.hero && M && M.face) {
       // your character's head is drawn over the cartoon face
-      [eyes, lids, mouth, cheeks, brows[0], brows[1], halfLids].forEach((n) => n.setAttribute("display", "none"));
+      [eyes, lids, mouth, tongue, teeth, lipLine, nose, cheeks, brows[0], brows[1], halfLids, ...topLids.map((q) => q.g), ...blush].forEach((n) => n.setAttribute("display", "none"));
       h("image", { href: M.face, x: -84, y: -396, width: 168, height: 168, preserveAspectRatio: "xMidYMid meet" }, head);
     }
-    return { rimBody, rimHead, shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
+    return { blush, nose, topLids, tongue, teeth, lipLine, rimBody, rimHead, shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
   }
 
   // ---- the person's own character, made from their pieces; replaces the cartoon body of the hero
@@ -84,6 +87,29 @@
     return { pw, inner, limbs, hr };
   }
   function mouthPath(m, smile) { const w = 26; if (m < 0.08) return smile >= 0 ? `M${-w} -276 Q0 ${-276 + 22 * smile} ${w} -276` : `M${-w} -270 Q0 ${-270 - 18 * -smile} ${w} -270`; const hh = 6 + m * 30; return `M${-w} -280 Q0 ${-280 + hh * 1.3} ${w} -280 Q0 ${-280 + hh * 0.2} ${-w} -280Z`; }
+  // the mouth: with lip sync the shape comes from the viseme (width, height, teeth, tongue); otherwise the simple open/closed mouth
+  function drawMouth(o, P) {
+    const V = P.vis;
+    if (!V) { o.mouth.setAttribute("d", mouthPath(P.mouth, P.smile)); o.teeth.setAttribute("opacity", 0); o.tongue.setAttribute("opacity", 0); o.lipLine.setAttribute("opacity", 0); return; }
+    const cy = -278, sm = clamp(P.smile, -1, 1.4), w = 26 * V.w * (1 + Math.max(0, sm) * 0.08), hh = V.h * 36;
+    const cr = cy - sm * 5;
+    if (hh < 2.4) {
+      // closed lips (rest, M, B, P): a line that is pressed flat for the lip sounds and curved by the smile at rest
+      const rest = V.rest ? 1 : 0.25;
+      o.mouth.setAttribute("d", ""); o.teeth.setAttribute("opacity", 0); o.tongue.setAttribute("opacity", 0);
+      const dip = 2 + sm * 9 * rest;
+      o.lipLine.setAttribute("d", `M${-w} ${cr + 3} Q0 ${cy + dip + 6} ${w} ${cr + 3}`); o.lipLine.setAttribute("opacity", 1);
+      return;
+    }
+    o.lipLine.setAttribute("opacity", 0);
+    o.mouth.setAttribute("d", `M${-w} ${cr} Q0 ${cy - hh * 0.28 - 3} ${w} ${cr} Q0 ${cy + hh * 1.3} ${-w} ${cr}Z`);
+    const yU = cy - hh * 0.07 - 1.5, th = Math.min(11, 3 + hh * 0.34) * (V.teeth > 0.05 ? 1 : 0);
+    o.teeth.setAttribute("d", `M${-w * 0.74} ${yU - 1} Q0 ${yU - 5} ${w * 0.74} ${yU - 1} L${w * 0.66} ${yU + th} Q0 ${yU + th + 2} ${-w * 0.66} ${yU + th}Z`);
+    o.teeth.setAttribute("opacity", V.teeth > 0.05 ? Math.min(1, 0.4 + V.teeth) : 0);
+    const tg = V.tongue * Math.min(1, hh / 14);
+    o.tongue.setAttribute("d", `M${-w * 0.5} ${cy + hh * 0.5} Q0 ${cy + hh * (0.18 + 0.5 * (1 - V.tongue * 0.6))} ${w * 0.5} ${cy + hh * 0.5} Q0 ${cy + hh * 0.78} ${-w * 0.5} ${cy + hh * 0.5}Z`);
+    o.tongue.setAttribute("opacity", tg > 0.08 ? 0.95 : 0);
+  }
   const SH = { x: 52, y: -228 };
   function armPath(el, hand, sx, θ, len = 115) { const r = (θ * Math.PI) / 180, dx = Math.sin(r), dy = Math.cos(r), hx = sx + dx * len, hy = SH.y + dy * len, mx = (sx + hx) / 2 - dy * 10, my = (SH.y + hy) / 2 + dx * 10; el.setAttribute("d", `M${sx} ${SH.y} Q${mx} ${my} ${hx} ${hy}`); hand.setAttribute("cx", hx); hand.setAttribute("cy", hy); return { x: hx, y: hy }; }
   function applyPose(o, s) {
@@ -120,11 +146,15 @@
       o.pup.hr.setAttribute("transform", `rotate(${P.tilt * 1.3 + P.mouth * 1.5 * Math.sin(T * 9)})`);
       o.pup.pw.setAttribute("transform", `rotate(${(P.legL - P.legR) * 0.05} 0 0) scale(1 ${1 + P.mouth * 0.01 + P.bob * 0.002})`);
     }
-    o.mouth.setAttribute("d", mouthPath(P.mouth, P.smile));
+    drawMouth(o, P);
     o.cheeks.setAttribute("opacity", P.mouth > 0.2 && s.act === "eat" ? 1 : 0);
     const closed = P.eyes === 1 || P.eyes === 3 || Math.sin(T * 1.7 + a.phase) > 0.985;
     o.lids.setAttribute("opacity", closed ? 1 : 0); o.eyes.setAttribute("opacity", closed ? 0 : 1);
     o.halfLids.setAttribute("opacity", P.eyes === 4 && !closed ? 1 : 0);
+    // expression details: upper lid coming down, taller or flatter eyes, blush
+    o.topLids.forEach((q) => { const hgt = clamp(P.lid || 0, 0, 1) * 25; q.r.setAttribute("height", hgt); q.ln.setAttribute("d", `M${q.x - 14} ${-342 + hgt} L${q.x + 14} ${-342 + hgt}`); q.g.setAttribute("opacity", hgt > 1 && !closed ? 1 : 0); });
+    o.eyeParts.forEach((e) => { const k = P.eyeH || 1; e.e.setAttribute("transform", k === 1 ? "" : `translate(0 ${-326 * (1 - k)}) scale(1 ${k})`); });
+    o.blush.forEach((b) => b.setAttribute("opacity", 0.5 + 0.45 * clamp(P.cheek || 0, 0, 1) + (P.smile > 1 ? 0.1 : 0)));
     o.eyeParts.forEach((e) => { e.pu.setAttribute("r", P.eyes === 2 ? 4 : 7); e.pu.setAttribute("cx", e.x + 3 + (P.pupX || 0)); e.pu.setAttribute("cy", -324 + (P.pupY || 0)); e.hl.setAttribute("cx", e.x + 5 + (P.pupX || 0)); e.hl.setAttribute("cy", -328 + (P.pupY || 0)); });
     // eyebrows: browA slants them (positive = angry, negative = worried), browY lifts both, browR lifts the right one
     [0, 1].forEach((i) => { const sd = i ? 1 : -1, xo = sd * 38, xi = sd * 10, up = (P.browY || 0) + (i ? P.browR || 0 : 0), A2 = P.browA || 0; const yo = -352 + up - A2 * 0.35, yi = -352 + up + A2 * 0.6; o.brows[i].setAttribute("d", `M${xo} ${yo} Q${(xo + xi) / 2} ${(yo + yi) / 2 - 7} ${xi} ${yi}`); });

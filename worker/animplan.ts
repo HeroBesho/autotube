@@ -10,7 +10,7 @@ export type Act = { gap?: number; who: string; do: string; to?: number | string;
 export type CamThen = { shot: string; focus?: string | number; at?: number; move?: string };
 export type Cam = { shot: string; focus: string | number; move?: string; speed?: number; ease?: string; then?: CamThen };
 export type Fx = { k: string; who?: string; at?: number; text?: string };
-export type Beat = { line: string; caption: string; cam: Cam; acts: Act[]; t0?: number; t1?: number; speaker?: string; loc?: string; tod?: string; fx?: Fx[]; trans?: string; capAnim?: string; vt?: { a: number; b: number } };
+export type Beat = { line: string; caption: string; cam: Cam; acts: Act[]; t0?: number; t1?: number; speaker?: string; loc?: string; tod?: string; fx?: Fx[]; trans?: string; capAnim?: string; vt?: { a: number; b: number }; emo?: Record<string, string>; lip?: number[][] };
 export type Puppet = { w: number; h: number; box: { x: number; y: number; w: number; h: number }; body: string; head: string; neck: { x: number; y: number; r: number }; limbs: { src: string; x: number; y: number; r: number; baseAngle: number; side: 1 | -1 }[] };
 export type Board = { puppet?: Puppet; title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number; face?: string; loc?: string; tod?: string; mood?: string };
 
@@ -27,6 +27,29 @@ export const TRANS = ["cut", "fade_black", "fade", "crossfade", "swipe", "slide"
 export const FX_KINDS = ["zoom", "shake", "freeze", "sweat", "question", "shock", "impact", "circle", "meanwhile", "speed", "flash", "bw", "anger", "slow"];
 export const CAM_MOVES = ["none", "push", "pull", "pan_left", "pan_right", "tilt_up", "tilt_down", "drift"];
 export const CAP_ANIMS = ["pop", "fade", "typewriter", "words", "bounce", "shake", "slide"];
+/** The 24 faces the rig can draw (worker/anim/core.js A.EXPR); a beat says which one each person wears. */
+export const EXPRESSIONS = ["neutral", "happy", "very_happy", "sad", "angry", "furious", "confused", "curious", "surprised", "shocked", "scared", "nervous", "embarrassed", "suspicious", "disgusted", "laughing", "crying", "thinking", "bored", "sleepy", "excited", "sarcastic", "smug", "unimpressed"];
+const EXPR_ALIAS: Record<string, string> = { joy: "happy", smile: "happy", glad: "happy", delighted: "very_happy", ecstatic: "very_happy", upset: "sad", mad: "angry", rage: "furious", enraged: "furious", puzzled: "confused", interested: "curious", amazed: "surprised", stunned: "shocked", afraid: "scared", frightened: "scared", worried: "nervous", anxious: "nervous", shy: "embarrassed", ashamed: "embarrassed", doubtful: "suspicious", yuck: "disgusted", gross: "disgusted", laugh: "laughing", cry: "crying", tears: "crying", think: "thinking", tired: "sleepy", smirk: "smug", proud: "smug", deadpan: "unimpressed", meh: "unimpressed", sarcasm: "sarcastic" };
+export const exprOf = (v: unknown): string | null => { const k = String(v ?? "").toLowerCase().trim().replace(/[\s-]+/g, "_"); return EXPRESSIONS.includes(k) ? k : EXPR_ALIAS[k] ?? null; };
+/** A face that fits a line and the comedy around it, used when the writer did not choose one. */
+function moodFace(line: string, acts: string[], fx: string[], trait?: string): string {
+  const l = line.toLowerCase();
+  if (acts.includes("cry")) return "crying";
+  if (acts.includes("laugh") || /\b(ha ?ha|lol|hilarious)\b/.test(l)) return "laughing";
+  if (acts.includes("angry") || fx.includes("anger")) return /!{2,}|\b(furious|hate|never|stop)\b/.test(l) ? "furious" : "angry";
+  if (acts.includes("scared") || /\b(scared|afraid|help|run|danger|monster)\b/.test(l)) return trait === "nervous" ? "nervous" : "scared";
+  if (/\b(no way|impossible|can't be|cannot be|what\?!|oh no)\b/.test(l)) return "shocked";
+  if (acts.includes("surprised") || fx.includes("shock") || fx.includes("zoom")) return /\b(no way|impossible|what)\b/.test(l) ? "shocked" : "surprised";
+  if (acts.includes("smug")) return "smug";
+  if (acts.includes("sad") || /\b(sad|lost|missed|sorry|alone|gone)\b/.test(l)) return "sad";
+  if (acts.includes("think") || acts.includes("look")) return "thinking";
+  if (acts.includes("shrug") || acts.includes("tilt")) return "confused";
+  if (/\b(why|how|what is|what if|imagine|did you know|ever wonder)\b|\?/.test(l)) return /\bdid you know|ever wonder|imagine\b/.test(l) ? "curious" : "confused";
+  if (/\b(wow|amazing|awesome|incredible|yes|finally|won|love)\b|!/.test(l)) return "excited";
+  if (/\b(really|sure|obviously|of course)\b/.test(l) || trait === "sarcastic") return "sarcastic";
+  if (/\b(secret|weird|strange|suspicious|hmm)\b/.test(l)) return "suspicious";
+  return /\b(good|great|nice|fun|happy|thanks|friend)\b/.test(l) ? "happy" : "neutral";
+}
 export const TRAITS = ["nervous", "overconfident", "serious", "dumb", "sarcastic", "dramatic"];
 export const MOOD_IDS = ["happy", "party", "comedy", "suspense", "dramatic", "calm", "action"];
 // shots come from the camera library of the engine itself (worker/anim/core.js), so the writer can never name one that does not exist
@@ -199,6 +222,11 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox", opts: { all
     const td = todOf(o.tod); if (td) beat.tod = td;
     if (TRANS.includes(String(o.trans))) beat.trans = String(o.trans);
     if (CAP_ANIMS.includes(String(o.capAnim))) beat.capAnim = String(o.capAnim);
+    if (o.emo && typeof o.emo === "object") {
+      const em: Record<string, string> = {};
+      for (const [k, v] of Object.entries(o.emo as Record<string, unknown>)) { const who = resolveWho(k), ex = exprOf(v); if (who && castIds.includes(who) && ex) em[who] = ex; }
+      if (Object.keys(em).length) beat.emo = em;
+    }
     const fxs: Fx[] = [];
     for (const f of (Array.isArray(o.fx) ? o.fx : []).slice(0, 2)) { const fo = (f ?? {}) as Record<string, unknown>; const k = String(fo.k ?? fo.kind ?? ""); if (!FX_KINDS.includes(k)) continue; const who = resolveWho(fo.who); fxs.push({ k, ...(who && castIds.includes(who) ? { who } : {}), at: num(fo.at, 0.5, 0, 0.95), ...(fo.text ? { text: text(fo.text, 14).toUpperCase() } : {}) }); }
     if (fxs.length) beat.fx = fxs;
@@ -278,6 +306,22 @@ export function repairBoard(b: Board): Board {
     if (!bt.acts.some((a) => a.who === "all")) {
       casts.forEach((id, k) => { if (id !== bt.speaker && !bt.acts.some((a) => a.who === id)) { const trait = b.cast[k]?.trait; const r = trait === "nervous" ? "scared" : trait === "dumb" ? "tilt" : trait === "sarcastic" ? "smug" : REACTIONS[(i + k) % REACTIONS.length]; bt.acts.push({ who: id, do: r, from: 0, until: 1 }); } });
     }
+  });
+  // faces: the speaker wears what the line says, everybody else reacts to it (a writer's own choice is kept)
+  b.beats.forEach((bt, i) => {
+    const em = { ...(bt.emo ?? {}) };
+    b.cast.forEach((c, k) => {
+      if (em[c.id]) return;
+      const mine = bt.acts.filter((a) => a.who === c.id || a.who === "all").map((a) => a.do);
+      const fx = (bt.fx ?? []).filter((f) => !f.who || f.who === c.id).map((f) => f.k);
+      if (c.id === bt.speaker) em[c.id] = moodFace(bt.line, mine, fx, c.trait);
+      else {
+        const said = moodFace(bt.line, [], [], undefined);
+        const react = moodFace("", mine, fx, c.trait);
+        em[c.id] = react !== "neutral" ? react : said === "laughing" || said === "excited" || said === "happy" ? "happy" : said === "sad" || said === "crying" ? "sad" : said === "angry" || said === "furious" ? "scared" : said === "neutral" ? (i + k) % 3 === 0 ? "curious" : "neutral" : "curious";
+      }
+    });
+    bt.emo = em;
   });
   // not enough transitions for a story this long: use quick ones inside a place as well
   const want = Math.max(2, Math.floor((n - 1) / 3));
@@ -439,6 +483,7 @@ function guide(): string {
  PICTURE: every beat changes something you can SEE (a new place, a new shot, an action, a reaction). Make the cast react with faces and actions (surprised, scared, laugh, cry, angry, smug, tilt, look, shrug), never stand still.
  COMEDY EFFECTS (up to 2 per beat in "fx", about one per 2-3 beats, vary them): {"k": zoom (sudden zoom on a face) | shake (camera shake) | freeze (freeze frame with a record scratch) | sweat (sweat drops) | question (big ?) | shock (shock lines and !) | impact (starburst, "text": BAM!) | circle (red circle and arrow around a person, "text") | meanwhile (a title card, "text": MEANWHILE...) | speed (speed lines) | slow (slow motion for the last moment of a beat, after the line was spoken: use it for the payoff, a fall or a catch, once per story) | flash | bw (black and white) | anger, "who": cast id, "at": 0-0.95 (when inside the beat)}.
  TRANSITIONS ("trans" = how the story moves INTO this beat): cut | fade_black (time passes) | crossfade (the two pictures melt into each other: time passing, memories, calm) | fade (dip to white) | swipe | slide | zoom | whip (fast, energetic) | blur (dream) | glitch (technology or chaos) | match | reveal (iris). Use a transition other than cut whenever the place changes, vary them and use at least 2 different ones.
+ FACES ("emo": {"<cast id>": "<face>"}, the face each person wears in that beat, it changes from beat to beat): neutral | happy | very_happy | sad | angry | furious | confused | curious | surprised | shocked | scared | nervous | embarrassed | suspicious | disgusted | laughing | crying | thinking | bored | sleepy | excited | sarcastic | smug | unimpressed. The face must match the line and the story moment; the listener reacts with a face too.
  CAPTION STYLE ("capAnim"): pop | fade | typewriter | words (word by word) | bounce | shake (for shouting) | slide; vary them. CAPTION = the key words only (4-7 words, max 40 chars), written in CAPITALS only for the one word to emphasise.
  MOOD of the music ("mood"): happy | party | comedy | suspense | dramatic | calm | action.`;
   return BASE_GUIDE.replace("@@LOCATIONS@@", locations).replace("@@CAMERA@@", camera).replace("@@STORY@@", story);

@@ -16,6 +16,7 @@ import { buildPartsRig, readRgba } from "./rig";
 import { PART_KEYS, type PartKey } from "./parts-layout";
 import { makeSoundtrack, writeWav, type Mood } from "./animsound";
 import { castVoices } from "./animvoices";
+import { lipFor } from "./animlip";
 import { renderAnimation } from "./animrender";
 import { languageFor, TONES } from "../src/lib/languages";
 import { chosenOptions, normCat } from "../src/lib/categories";
@@ -278,6 +279,13 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
           parts.push(wav);
           t += dur;
         }
+        // mouth shapes that follow the real audio of every line (timing measured from the voice file)
+        let lipOk = 0;
+        for (let i = 0; i < board.beats.length; i++) {
+          try { const L = await lipFor(voices[i].file, board.beats[i].line, lang.code); if (L.keys.length) { board.beats[i].lip = L.keys; lipOk++; } }
+          catch (e) { console.log(`[animation] lip sync for beat ${i + 1} failed, that line uses the simple mouth: ${e instanceof Error ? e.message : e}`); }
+        }
+        console.log(`[animation] lip sync: ${lipOk}/${board.beats.length} lines`);
         if (t > 59.5) throw new ProviderError("The story is too long for a Short. Try again.");
         board.total = t;
         await writeFile(join(dir, "list.txt"), parts.map((x) => `file '${x}'`).join("\n"));
