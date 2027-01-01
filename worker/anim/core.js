@@ -13,7 +13,7 @@
   const CROWD_PANTS = ["#2f5fb3", "#2b2b57", "#3a3a3a", "#6b4a2a", "#1d6b4a", "#5a2d82"];
   const SKINS = ["#f2b98a", "#e9a77a", "#c98b5e", "#8d5a3b", "#ffd2b0", "#b9794f"];
   const HAIRS = ["cap", "pony", "short", "long", "bald", "beanie"];
-  const SPEC = { idle: 1, walk: 1, run: 1, wave: 1, jump: 1, dance: 1, cheer: 1, clap: 1, laugh: 1, surprised: 1, scared: 1, think: 1, point: 1, sad: 1, shrug: 1, dig: 1, eat: 1, lift: 1, carry: 1, climb: 1, fall: 1, sit: 1, give: 1, drop: 1, face: 1, grow: 1, open: 1, rise: 1, appear: 1, vanish: 1, shake: 1, confetti: 1, hold: 1, cry: 1, look: 1, angry: 1, smug: 1, tilt: 1 };
+  const SPEC = { idle: 1, walk: 1, run: 1, wave: 1, jump: 1, dance: 1, cheer: 1, clap: 1, laugh: 1, surprised: 1, scared: 1, think: 1, point: 1, sad: 1, shrug: 1, dig: 1, eat: 1, lift: 1, carry: 1, climb: 1, fall: 1, sit: 1, give: 1, drop: 1, face: 1, grow: 1, open: 1, rise: 1, appear: 1, vanish: 1, shake: 1, confetti: 1, hold: 1, cry: 1, look: 1, angry: 1, smug: 1, tilt: 1, take: 1, put: 1, vibrate: 1 };
   A.ACTIONS = Object.keys(SPEC);
   A.LEGACY = { meadow: "meadow", town: "city_street", night: "city_street", room: "living_room" };
   A.FXDUR = { zoom: 1.1, shake: 0.55, freeze: 0.6, sweat: 1.3, question: 1.4, shock: 0.9, impact: 0.8, circle: 1.7, meanwhile: 1.8, speed: 1.0, flash: 0.25, bw: 0.8, anger: 1.2, slow: 1.0 };
@@ -296,6 +296,46 @@
     return out;
   };
 
+
+  // ---------------------------------------------------------------- objects in the hand (phone, cup, book), on tables, vibration
+  // A handy object has a state that only depends on the actions that name it: "take" (reach, grab, lift), "hold", "put" (lower it onto a table or the floor).
+  A.HANDY = ["mobile", "cup", "book"];
+  A.REAL_KINDS = ["mobile", "cup", "table"];
+  A.handy = function (M, p, t) {
+    let last = null;
+    for (const a of M.actors) for (const c of a.acts) if (c.prop === p.id && (c.type === "take" || c.type === "hold" || c.type === "put") && c.t0 <= t && (!last || c.t0 >= last.c.t0)) last = { a, c };
+    const rest = { table: p.on || null, x: p.x, z: p.z };
+    if (!last) return { by: null, mode: null, k: 0, rest, actor: null };
+    const { a, c } = last, ty = c.type;
+    if (ty === "take") { const k = seg(t, c.t0, c.t0 + 0.75); return { by: k >= 0.55 ? a.id : null, actor: a.id, mode: "take", k, rest }; }
+    if (ty === "hold") return { by: a.id, actor: a.id, mode: "hold", k: seg(t, c.t0, c.t0 + 0.35), rest };
+    const k = seg(t, c.t0, c.t0 + 0.8);
+    if (k < 0.6) return { by: a.id, actor: a.id, mode: "put", k, rest };
+    const tb = c.target && M.props.find((q) => q.id === c.target && q.kind === "table") ? c.target : null;
+    const fc = A.xAtActor(a, t);
+    return { by: null, actor: t < c.t0 + 1.1 ? a.id : null, mode: "put", k, rest: { table: tb, x: tb ? M.props.find((q) => q.id === tb).x : fc + 7, z: tb ? M.props.find((q) => q.id === tb).z : a.z } };
+  };
+  // the arm of the person who reaches for, carries or puts down an object
+  A.heldPose = function (P, a, t, M) {
+    for (const p of M.props) {
+      if (!A.HANDY.includes(p.kind)) continue;
+      const H = A.handy(M, p, t);
+      if (H.actor !== a.id) continue;
+      if (H.mode === "take") {
+        const e = seg(H.k, 0, 0.55), g = ease(seg(H.k, 0.55, 1));
+        P.reachF = { x: lerp(lerp(70, 128, ease(e)), 100, g), y: lerp(lerp(-150, -122, ease(e)), -190, g) }; P.lean += 7 * e * (1 - g);
+      } else if (H.mode === "hold" && H.by === a.id) {
+        P.reachF = { x: 100, y: lerp(-150, -190, ease(H.k)) };
+        if (p.kind === "mobile") { P.pupY = Math.max(P.pupY || 0, 0.6); P.tilt += 4; }
+      } else if (H.mode === "put") {
+        const k = ease(seg(H.k, 0, 0.6));
+        if (H.by === a.id) { P.reachF = { x: lerp(100, 128, k), y: lerp(-190, -120, k) }; P.lean += 6 * k; }
+        else P.reachF = { x: 128, y: -120 };
+      } else if (H.by === a.id) { P.reachF = { x: 100, y: -190 }; }
+    }
+    return P;
+  };
+
   A.stateAt = function (M, t) {
     CUR = M;
     const S = M.S;
@@ -305,11 +345,12 @@
     // actors
     const casts = M.actors.filter((q) => !q.crowd);
     const spkId = (() => { if (beat.speaker && casts.some((q) => q.id === beat.speaker)) return beat.speaker; const c = beat.cam || {}; if (typeof c.focus === "string" && casts.some((q) => q.id === c.focus)) return c.focus; return casts.length ? casts[(casts.length > 1 && typeof c.focus !== "string" ? beat.i : 0) % casts.length].id : null; })();
+    if (beat.cut && A.ICON_KINDS.includes(beat.cut.kind)) { const a0 = beat.t0 + (beat.cut.at ?? 0.12) * beat.dur, a1 = beat.t0 + (beat.cut.until ?? 0.94) * beat.dur; if (t >= a0 && t < a1) st.cut = { ...beat.cut, k: Math.min(1, (t - a0) / 0.22, (a1 - t) / 0.18), age: t - a0 }; }
     st.speaker = spkId; const inVoice = t >= beat.vt.a - 0.05 && t <= beat.vt.b + 0.1;
     for (const a of M.actors) {
       let act = activeAct(a, t);
       const x = A.xAtActor(a, t), fc = facingAt(a, t);
-      const pose = poseOf(a, act, t, M, !a.crowd && a.id === spkId && inVoice);
+      const pose = A.heldPose(poseOf(a, act, t, M, !a.crowd && a.id === spkId && inVoice), a, t, M);
       // climbing / falling height
       let y = 0;
       for (const c of a.acts) {
@@ -333,10 +374,15 @@
         if (type === "rise" && t >= c.t0) s.rise = Math.max(s.rise, ease(seg(t, c.t0, c.t1)));
         if (type === "grow") s.size = ease(seg(t, c.t0, c.t1));
         if (type === "shake") s.shake = Math.sin(t * 40) * 3 * (t >= c.t0 && t < c.t1 ? 1 : 0);
+        if (type === "vibrate" && t >= c.t0 && t < c.t1) { const env = Math.min(1, (t - c.t0) / 0.08, (c.t1 - t) / 0.12); s.vib = Math.max(s.vib || 0, env); s.shake = Math.sin(t * 78) * 2.6 * env; s.shakeY = Math.cos(t * 91) * 1.6 * env; }
       }
       if (t >= vanishT) s.vis = false;
       if (p.kind === "chest") { if (s.rise > 0 || p.rise === false) s.vis = s.vis && true; s.glow = s.open > 0.4 ? clamp(s.open) * (p.glow === false ? 0 : 1) : 0; }
       if (p.kind === "hole") { let first = 1e9, last = -1; for (const a of M.actors) for (const c of a.acts) if (c.type === "dig" && (c.target === p.id)) { first = Math.min(first, c.t0); last = Math.max(last, c.t1); } if (last > 0) s.size = ease(seg(t, first, last)); s.vis = true; }
+      if (A.HANDY.includes(p.kind) || p.on) {
+        const H = A.handy(M, p, t);
+        s.hand2 = H.by; s.on = H.rest.table; s.x = H.rest.x; s.z = H.rest.z;
+      }
       // who holds it?
       let holder = null;
       for (const a of M.actors) for (const c of a.acts) if (c.prop === p.id && c.t0 <= t && (!holder || c.t0 >= holder.c.t0)) holder = { a, c };
@@ -434,7 +480,7 @@
   // ---------------------------------------------------------------- explainer props
   // Flat pictures that explain things (computers, servers, clouds...). One drawing is used by both looks: the 2D stage draws it as is,
   // the 3D stage stands it up as a standing board. Coordinates: the picture sits on the ground at (0,0), about 220 wide and 240 tall, y goes up as negative.
-  A.ICON_KINDS = ["pc", "computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
+  A.ICON_KINDS = ["pc", "computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder", "mobile", "cup", "table", "motor", "bee"];
   A.iconSvg = function (kind, p, t) {
     const S = "#26303f", W = 7, a = (v) => v.toFixed(1);
     const label = p.text ? String(p.text).slice(0, 12) : "";
@@ -487,8 +533,31 @@
       b = `<path d="M-40 -110 V-140 a40 40 0 0 1 80 0 V-110" fill="none" stroke="${S}" stroke-width="14" stroke-linecap="round"/><rect x="-62" y="-116" width="124" height="96" rx="14" fill="#fbbf24" stroke="${S}" stroke-width="${W}"/><circle cx="0" cy="-76" r="12" fill="${S}"/><rect x="-5" y="-72" width="10" height="26" rx="4" fill="${S}"/>`;
     } else if (kind === "folder") {
       b = `<path d="M-90 -150 H-30 L-10 -130 H90 V-30 H-90Z" fill="#fbbf24" stroke="${S}" stroke-width="${W}" stroke-linejoin="round"/><rect x="-90" y="-116" width="180" height="86" rx="8" fill="#fcd34d" stroke="${S}" stroke-width="${W}"/>`;
+    } else if (kind === "mobile") {
+      // real size (drawn in character units, 42 tall): a small phone; it lights up and buzzes when p.vibNow > 0
+      const v = p.vibNow || 0;
+      b = `<rect x="-11" y="-42" width="22" height="42" rx="5" fill="#2b3544" stroke="${S}" stroke-width="3"/><rect x="-8.5" y="-38.5" width="17" height="31" rx="2" fill="${v ? "#7dd3fc" : "#0d1b2a"}"/><circle cx="0" cy="-3.6" r="1.8" fill="#8d99aa"/><rect x="-2.5" y="-40.6" width="5" height="1.4" rx=".7" fill="#0d1b2a"/>`;
+      if (v) b += `<g fill="none" stroke="#ffd23f" stroke-width="2.6" stroke-linecap="round" opacity="${a(0.5 + 0.5 * Math.abs(Math.sin(t * 38)))}"><path d="M-17 -32 q-5 11 0 22 M-23 -36 q-9 15 0 30 M17 -32 q5 11 0 22 M23 -36 q9 15 0 30"/></g>`;
+    } else if (kind === "cup") {
+      b = `<path d="M12 -21 q13 0 13 9 q0 9 -12 9" fill="none" stroke="${S}" stroke-width="3.4" stroke-linecap="round"/><path d="M-13 -28 H13 L10 -1 Q0 2 -10 -1Z" fill="#f8fafc" stroke="${S}" stroke-width="3" stroke-linejoin="round"/><ellipse cx="0" cy="-27" rx="12" ry="3.4" fill="#6b3f1d" stroke="${S}" stroke-width="2"/>` +
+        [0, 1].map((i) => `<path d="M${-4 + i * 8} -33 q-4 -5 0 -10 q4 -5 0 -10" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity="${a(0.45 + 0.35 * Math.sin(t * 3 + i * 2))}" transform="translate(0 ${a(-((t * 9 + i * 6) % 10))})"/>`).join("");
+    } else if (kind === "table") {
+      b = `<rect x="-100" y="-122" width="12" height="122" rx="3" fill="#a06a38" stroke="${S}" stroke-width="3"/><rect x="88" y="-122" width="12" height="122" rx="3" fill="#a06a38" stroke="${S}" stroke-width="3"/><rect x="-96" y="-126" width="192" height="16" rx="2" fill="#b5793f" stroke="${S}" stroke-width="3"/><rect x="-112" y="-142" width="224" height="16" rx="5" fill="#d9a066" stroke="${S}" stroke-width="3.4"/><path d="M-100 -136 H100" stroke="#f0c48f" stroke-width="3" stroke-linecap="round"/>`;
+    } else if (kind === "motor") {
+      // the real mechanism of a phone buzz: a small motor with an off-centre weight; the weight spins and shakes the whole motor
+      const sh = Math.sin(t * 34) * 2.4, sy = Math.cos(t * 41) * 1.6;
+      b = `<g transform="translate(${a(sh)} ${a(sy)})"><rect x="-86" y="-156" width="122" height="84" rx="16" fill="#aab6c6" stroke="${S}" stroke-width="${W}"/><rect x="-86" y="-156" width="30" height="84" rx="14" fill="#8d99aa" stroke="${S}" stroke-width="${W}"/>` +
+        `<rect x="36" y="-122" width="40" height="16" fill="#cbd5e1" stroke="${S}" stroke-width="5"/><g transform="translate(78 -114) rotate(${a((t * 720) % 360)})"><path d="M-30 0 A30 30 0 0 1 30 0 Z" fill="#f59e0b" stroke="${S}" stroke-width="6" stroke-linejoin="round"/><circle r="7" fill="#fff" stroke="${S}" stroke-width="4"/></g>` +
+        `<path d="M-86 -100 H-110 M-86 -128 H-110" stroke="#ef4444" stroke-width="7" stroke-linecap="round"/></g>` +
+        `<g fill="none" stroke="#ffd23f" stroke-width="7" stroke-linecap="round" opacity="${a(0.5 + 0.5 * Math.abs(Math.sin(t * 20)))}"><path d="M120 -150 q14 36 0 72 M146 -166 q22 52 0 104"/></g>`;
+    } else if (kind === "bee") {
+      // a cartoon bee: an imagined picture, not how the real thing works (the card around it says so)
+      const fl = Math.cos(t * 44), bob = Math.sin(t * 3.4) * 7;
+      b = `<g transform="translate(0 ${a(-110 + bob)})"><g opacity=".8"><ellipse cx="-18" cy="-52" rx="14" ry="${a(34 * (0.45 + 0.55 * Math.abs(fl)))}" fill="#dff3ff" stroke="${S}" stroke-width="5" transform="rotate(-24 -18 -52)"/><ellipse cx="18" cy="-52" rx="14" ry="${a(34 * (0.45 + 0.55 * Math.abs(fl)))}" fill="#dff3ff" stroke="${S}" stroke-width="5" transform="rotate(24 18 -52)"/></g>` +
+        `<ellipse cx="0" cy="0" rx="62" ry="48" fill="#ffd23f" stroke="${S}" stroke-width="${W}"/><path d="M-16 -44 Q-28 0 -16 44 M18 -46 Q30 0 18 46" fill="none" stroke="${S}" stroke-width="16"/><path d="M62 0 l24 -6 l-10 18Z" fill="${S}"/>` +
+        `<circle cx="-36" cy="-8" r="11" fill="#fff" stroke="${S}" stroke-width="4"/><circle cx="-33" cy="-7" r="5" fill="${S}"/><path d="M-50 14 q12 14 26 0" fill="none" stroke="${S}" stroke-width="5" stroke-linecap="round"/><path d="M-44 -38 q-8 -22 -22 -24 M-30 -42 q-2 -24 -14 -30" fill="none" stroke="${S}" stroke-width="5" stroke-linecap="round"/></g>`;
     }
-    return `<g>${b}${kind === "cloud" ? "" : tag}</g>`;
+    return `<g>${b}${kind === "cloud" || A.REAL_KINDS.includes(kind) ? "" : tag}</g>`;
   };
 
   // a cable runs along the ground from p.x to p.x2 with little blocks of data moving along it

@@ -6,7 +6,7 @@
   const NS = "http://www.w3.org/2000/svg";
   const KF = 2.5, W = 720, H = 1280, GY = 985;
   const X = (u) => 360 + (u - 50) * 6.4;
-  let svg, M, camG, world, shadowG, actorsG, propsG, fxG, locHost, fgHost, gradeMul, gradeWarm, ovG, ovOts, ovPov, ovBarT, ovBarB, locObjs = {}, actorObjs = {}, propObjs = {}, uid = 0;
+  let svg, M, camG, world, shadowG, actorsG, heldG, propsG, fxG, locHost, fgHost, gradeMul, gradeWarm, ovG, ovOts, ovPov, ovBarT, ovBarB, locObjs = {}, actorObjs = {}, propObjs = {}, uid = 0;
   let RIM = { c1: "#fff4c8", k1: 0.4, c2: "#9fc4ff", k2: 0.2 }, CAMZ = 1, LF = { dx: 0.38, len: 1.1 }, SHOP = 0.5, OUTW = 5;
   const h = (tag, attrs = {}, parent, html) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (html) e.innerHTML = html; if (parent) parent.appendChild(e); return e; };
   const rect = (p, x, y, w, hh, fill, extra = {}) => h("rect", { x, y, width: w, height: hh, fill, ...extra }, p);
@@ -141,8 +141,8 @@
     o.flip.setAttribute("transform", `scale(${face * P.sx} ${P.sy})`);
     o.body.setAttribute("transform", `rotate(${P.lean} 0 -108) rotate(${P.spin * (a.fallDir || 1)} 0 -60)`);
     o.legs.forEach((l, i) => { const ang = i ? P.legR : P.legL; l.setAttribute("transform", `rotate(${-ang} ${l.pv[0]} ${l.pv[1]})`); });
-    const reachArm = (el, hand, sx) => { const vx = P.reach.x - sx, vy = P.reach.y - SH.y; const len = Math.max(60, Math.min(150, Math.hypot(vx, vy))); return armPath(el, hand, sx, (Math.atan2(vx, vy) * 180) / Math.PI, len); };
-    const front = P.reach ? reachArm(o.armFront, o.handFront, SH.x) : armPath(o.armFront, o.handFront, SH.x, P.armR), back = P.reach ? reachArm(o.armBack, o.handBack, -SH.x) : armPath(o.armBack, o.handBack, -SH.x, P.armL);
+    const reachArm = (el, hand, sx, R = P.reach) => { const vx = R.x - sx, vy = R.y - SH.y; const len = Math.max(60, Math.min(150, Math.hypot(vx, vy))); return armPath(el, hand, sx, (Math.atan2(vx, vy) * 180) / Math.PI, len); };
+    const front = P.reach || P.reachF ? reachArm(o.armFront, o.handFront, SH.x, P.reach || P.reachF) : armPath(o.armFront, o.handFront, SH.x, P.armR), back = P.reach ? reachArm(o.armBack, o.handBack, -SH.x) : armPath(o.armBack, o.handBack, -SH.x, P.armL);
     // the outline of an arm is a wider black stroke under it, drawn in screen pixels so it keeps the same thickness at every zoom
     const wpx = 30 * sc * CAMZ * Math.abs(P.sx);
     o.armFront.setAttribute("stroke-width", wpx); o.armBack.setAttribute("stroke-width", wpx);
@@ -180,8 +180,8 @@
   }
 
   // ---------------------------------------------------------------- props
-  const SHW = { tree: 130, house: 210, ladder: 60, sign: 62, balloons: 44, disco: 90, chest: 85, pc: 120, computer: 100, server: 78, router: 90, cloud: 0, globe: 70, phone: 54, bulb: 50, gear: 80, rocket: 50, book: 100, wifi: 0, chip: 70, lock: 66, folder: 96 };
-  const CASTP = { tree: 1, house: 1, ladder: 1, sign: 1, chest: 1, pc: 1, computer: 1, server: 1, router: 1, globe: 1, book: 1, folder: 1, disco: 1, lock: 1, chip: 1 };
+  const SHW = { tree: 130, house: 210, ladder: 60, sign: 62, balloons: 44, disco: 90, chest: 85, pc: 120, computer: 100, server: 78, router: 90, cloud: 0, globe: 70, phone: 54, table: 124, bulb: 50, gear: 80, rocket: 50, book: 100, wifi: 0, chip: 70, lock: 66, folder: 96 };
+  const CASTP = { table: 1, tree: 1, house: 1, ladder: 1, sign: 1, chest: 1, pc: 1, computer: 1, server: 1, router: 1, globe: 1, book: 1, folder: 1, disco: 1, lock: 1, chip: 1 };
   function buildProp(p) {
     const g = h("g", {}, propsG); const o = { g, p };
     if (CASTP[p.kind]) { const pid = "pc" + uid++; g.setAttribute("id", pid); o.cast = h("g", { opacity: 0 }, shadowG); h("use", { href: "#" + pid, filter: "url(#shdSil)" }, o.cast); }
@@ -238,7 +238,7 @@
       const key = b.loc + "|" + b.tod;
       if (!locObjs[key]) { const lo = A.makeLocation(locHost, A.locOf(b.loc, story.setting), b.tod); lo.g.setAttribute("display", "none"); locObjs[key] = lo; }
     }
-    world = h("g", {}, camG); shadowG = h("g", {}, world); propsG = h("g", {}, world); actorsG = h("g", {}, world); fxG = h("g", {}, world);
+    world = h("g", {}, camG); shadowG = h("g", {}, world); propsG = h("g", {}, world); actorsG = h("g", {}, world); heldG = h("g", {}, world); fxG = h("g", {}, world);
     fgHost = h("g", {}, camG);
     for (const k in locObjs) for (const f of locObjs[k].fg) { fgHost.appendChild(f.el); f.el.setAttribute("display", "none"); }
     gradeMul = rect(camG, -600, -600, 1920, 2600, "#ffffff", { style: "mix-blend-mode:multiply" });
@@ -288,14 +288,24 @@
     order.forEach((s) => actorsG.appendChild(actorObjs[s.id].g));
     const scr = (wx, wy) => { const px = cx + (wx - fx) * zoom, py = cyS + (wy - cyW) * zoom; const dx = (px - 360) * os, dy = (py - 640) * os * (cam.tilt || 1); const r = (cam.roll * Math.PI) / 180, c = Math.cos(r), s2 = Math.sin(r); return { x: 360 + cam.shx + dx * c - dy * s2, y: 640 + cam.shy + dx * s2 + dy * c }; };
     const anchors = {};
-    for (const s of st.actors) { const r = applyPose(actorObjs[s.id], s); const sc = r.sc; const dir = s.camera ? 1 : s.facing; s.hand = { x: r.x + dir * r.front.x * sc, y: r.y + r.front.y * sc }; s.px = r.x; s.py = r.y; if (!s.a.crowd) { const hd = scr(r.x, r.y - 312 * sc * r.P.sy), ft = scr(r.x, r.y); anchors[s.id] = { x: ft.x, y: ft.y, hx: hd.x, hy: hd.y, r: 68 * sc * zoom * os, top: hd.y - 70 * sc * zoom * os }; } }
+    for (const s of st.actors) { const r = applyPose(actorObjs[s.id], s); const sc = r.sc; const dir = s.camera ? 1 : s.facing; s.hand = { x: r.x + dir * r.front.x * sc, y: r.y + r.front.y * sc }; s.px = r.x; s.py = r.y; s.sc = r.sc; if (!s.a.crowd) { const hd = scr(r.x, r.y - 312 * sc * r.P.sy), ft = scr(r.x, r.y); anchors[s.id] = { x: ft.x, y: ft.y, hx: hd.x, hy: hd.y, r: 68 * sc * zoom * os, top: hd.y - 70 * sc * zoom * os }; } }
     window.ANCHORS = anchors;
     const info = {};
     for (const s of st.props) {
       const o = propObjs[s.id], p = s.p; o.g.setAttribute("opacity", s.vis ? 1 : 0); if (o.sh) o.sh.setAttribute("opacity", 0); if (o.cast) o.cast.setAttribute("opacity", 0); if (!s.vis) { info[s.id] = { x: X(s.x), y: GROUND_Y(s.z) }; continue; }
       const px = X(s.x), py = GROUND_Y(s.z), sc = (1 - s.z * 0.25) * s.scale * ({ chest: 0.78, food: 0.8, hole: 0.85 }[p.kind] || 1);
       info[s.id] = { x: px, y: py };
-      let tx = px + (s.shake || 0), ty = py, ssc = sc;
+      let tx = px + (s.shake || 0), ty = py + (s.shakeY || 0), ssc = sc;
+      if (A.REAL_KINDS.includes(p.kind)) {
+        // real size: drawn in character units, so one unit is the same size as one unit of a person; cartoon size (phone and cup a little bigger than real)
+        ssc = (1 - s.z * 0.25) * 0.74 * s.scale;
+        const tb = s.on ? st.props.find((q) => q.id === s.on) : null;
+        if (tb && !s.hand2) { const tsc = (1 - tb.z * 0.25) * 0.74 * tb.scale; tx = X(tb.x) + (p.ox || 0) + (s.shake || 0); ty = GROUND_Y(tb.z) - 142 * tsc + (s.shakeY || 0); ssc = tsc; }
+        const holder = s.hand2 ? st.actors.find((q) => q.id === s.hand2) : null;
+        if (holder && holder.hand) { const gy = { mobile: 20, cup: 13 }[p.kind] || 15; ssc = holder.sc * 1.05; tx = holder.hand.x + (s.shake || 0); ty = holder.hand.y + gy * ssc + (s.shakeY || 0); }
+        p.vibNow = s.vib || 0;
+      }
+      if (o.g) { const want = s.hand2 ? heldG : propsG; if (o.g.parentNode !== want) want.appendChild(o.g); }
       if (s.popAge < 0.4) ssc *= 0.5 + 0.5 * Math.sin((s.popAge / 0.4) * Math.PI * 0.5) * 1.05;
       if (p.kind === "tree") { o.canopy.setAttribute("transform", `rotate(${Math.sin(t * 1.6) * 0.9} 0 -300)`); }
       if (p.kind === "chest") {

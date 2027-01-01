@@ -127,8 +127,18 @@
     return an[id] || an[st.speaker] || Object.values(an)[0] || { x: 360, y: 900, hx: 360, hy: 560, r: 80, top: 470 };
   }
 
+  // the cut-away card: a picture of the thing the narrator explains (the real mechanism, or an imagined comparison that says so)
+  function drawCut(st) {
+    const c = st.cut; if (!c) return "";
+    const k = eob(c.k), imagine = c.tag === "imagine", col = imagine ? "#f59e0b" : "#22c55e", label = imagine ? "IMAGINATION - NOT REAL" : c.tag === "real" ? "THE REAL THING" : "";
+    let g = `<g transform="translate(360 285) scale(${Math.max(0.001, k).toFixed(3)}) translate(-360 -285)" opacity="${clamp(c.k * 3).toFixed(2)}">`;
+    g += `<rect x="96" y="112" width="540" height="370" rx="32" fill="#000" opacity=".28"/><rect x="84" y="100" width="540" height="370" rx="32" fill="#fff8e7" stroke="${col}" stroke-width="10"/>`;
+    g += `<g transform="translate(354 408) scale(1.12)">${A.iconSvg(c.kind, { id: "cut", text: c.text || "" }, c.age || 0)}</g>`;
+    if (label) g += `<rect x="134" y="116" width="440" height="48" rx="24" fill="${col}"/><text x="354" y="150" font-size="28" ${FONT} fill="#fff" stroke="none">${esc(label)}</text>`;
+    return g + "</g>";
+  }
   function drawFx(t, st) {
-    let s = "", bw = false;
+    let s = drawCut(st), bw = false;
     for (const f of M.fx) {
       const age = t - f.t; if (age < 0 || age >= f.dur) continue;
       const p = age / f.dur, an = anchorOf(f.who, st), r = an.r, S = r / 68;

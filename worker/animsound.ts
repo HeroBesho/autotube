@@ -236,6 +236,7 @@ export function makeSoundtrack(board: Board, total: number, opts: { music: boole
         [84, 88, 91, 96, 100].forEach((n, k) => m.add(marimba(NOTE(n), 0.9), t + 0.8 + k * 0.07, 0.3, -0.5 + k * 0.25));
       }
       if (act.do === "shake") for (let k = 0; k < 8; k++) m.add(crunch(0.5), t + k * 0.05);
+      if (act.do === "vibrate") { const d = Math.max(0.3, Math.min(2.5, ((act.until ?? 1) - (act.from ?? 0)) * b.dur)); m.add(gen(d, (x) => (Math.sin(2 * Math.PI * 170 * x) * 0.6 + Math.sin(2 * Math.PI * 340 * x) * 0.2) * (0.62 + 0.38 * Math.sin(2 * Math.PI * 26 * x)) * Math.min(1, x * 40, (d - x) * 20) * 0.35), t, 0.8, panOf(prop.x)); }
     }
     // transitions between beats and comedy effects
     for (const b of M.beats as { i: number; t0: number; trans?: string }[]) {

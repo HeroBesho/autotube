@@ -5,23 +5,27 @@ import type { EntertainmentType } from "../src/lib/animation";
 import { loadCore, loadLocs } from "./animsound";
 
 export type Cast = { id: string; name: string; skin: string; shirt: string; pants: string; hair: string; hairColor: string; start: number; face: string; trait?: string };
-export type Prop = { id: string; kind: string; x: number; z: number; hidden?: boolean; food?: string; h?: number; text?: string; from?: string; each?: string; color?: string; x2?: number; speed?: number };
+export type Prop = { id: string; kind: string; on?: string; x: number; z: number; hidden?: boolean; food?: string; h?: number; text?: string; from?: string; each?: string; color?: string; x2?: number; speed?: number };
 export type Act = { gap?: number; who: string; do: string; to?: number | string; prop?: string; target?: string; face?: string; from?: number; until?: number; bites?: number; dir?: string };
 export type CamThen = { shot: string; focus?: string | number; at?: number; move?: string };
 export type Cam = { shot: string; focus: string | number; move?: string; speed?: number; ease?: string; then?: CamThen };
+export type Cut = { kind: string; text?: string; tag?: "real" | "imagine"; at?: number; until?: number };
 export type Fx = { k: string; who?: string; at?: number; text?: string };
-export type Beat = { line: string; caption: string; cam: Cam; acts: Act[]; t0?: number; t1?: number; speaker?: string; loc?: string; tod?: string; fx?: Fx[]; trans?: string; capAnim?: string; vt?: { a: number; b: number }; emo?: Record<string, string>; lip?: number[][] };
+export type Beat = { line: string; caption: string; cam: Cam; acts: Act[]; t0?: number; t1?: number; speaker?: string; loc?: string; tod?: string; fx?: Fx[]; trans?: string; capAnim?: string; vt?: { a: number; b: number }; emo?: Record<string, string>; lip?: number[][]; cut?: Cut };
 export type Puppet = { w: number; h: number; box: { x: number; y: number; w: number; h: number }; body: string; head: string; neck: { x: number; y: number; r: number }; limbs: { src: string; x: number; y: number; r: number; baseAngle: number; side: 1 | -1 }[] };
 export type Board = { puppet?: Puppet; title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number; face?: string; loc?: string; tod?: string; mood?: string };
 
 export const SETTINGS = ["meadow", "town", "room", "night"];
 // pictures that explain things; they match ICON_KINDS in worker/anim/core.js
-export const ICON_KINDS = ["pc", "computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder"];
-export const PROP_KINDS = ["tree", "house", "ladder", "chest", "food", "disco", "balloons", "sign", "hole", "shovel", "cable", ...ICON_KINDS];
+export const ICON_KINDS = ["pc", "computer", "server", "router", "cloud", "globe", "phone", "bulb", "gear", "rocket", "book", "wifi", "chip", "lock", "folder", "motor", "bee"];
+// objects drawn in real size next to the people (a small phone, a cup, a table): a person can hold, take and put them down
+export const REAL_KINDS = ["mobile", "cup", "table"];
+export const HANDY_KINDS = ["mobile", "cup", "book"];
+export const PROP_KINDS = ["tree", "house", "ladder", "chest", "food", "disco", "balloons", "sign", "hole", "shovel", "cable", ...ICON_KINDS, ...REAL_KINDS];
 export const FOODS = ["pie", "cake", "pizza"];
 export const HAIRS = ["cap", "pony", "short", "long", "bald", "beanie"];
-export const ACTOR_ACTS = ["walk", "run", "wave", "jump", "dance", "cheer", "clap", "laugh", "surprised", "scared", "think", "point", "sad", "shrug", "sit", "dig", "eat", "climb", "fall", "face", "cry", "look", "angry", "smug", "tilt"];
-export const PROP_ACTS = ["appear", "vanish", "open", "rise", "grow", "shake"];
+export const ACTOR_ACTS = ["walk", "run", "wave", "jump", "dance", "cheer", "clap", "laugh", "surprised", "scared", "think", "point", "sad", "shrug", "sit", "dig", "eat", "climb", "fall", "face", "cry", "look", "angry", "smug", "tilt", "take", "hold", "put"];
+export const PROP_ACTS = ["appear", "vanish", "open", "rise", "grow", "shake", "vibrate"];
 export const TODS = ["day", "sunset", "night", "storm"];
 export const TRANS = ["cut", "fade_black", "fade", "crossfade", "swipe", "slide", "zoom", "whip", "blur", "glitch", "match", "reveal"];
 export const FX_KINDS = ["zoom", "shake", "freeze", "sweat", "question", "shock", "impact", "circle", "meanwhile", "speed", "flash", "bw", "anger", "slow"];
@@ -118,6 +122,7 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox", opts: { all
     const o = (p ?? {}) as Record<string, unknown>;
     const kind = String(o.kind ?? "");
     if (!PROP_KINDS.includes(kind)) continue;
+    if (style === "roblox" && REAL_KINDS.includes(kind)) continue; // hands and tables are drawn only by the 2D cartoon look
     if (!opts.allowTreasure && ["chest", "hole", "shovel", "food"].includes(kind)) continue; // buried treasure and pie only when the idea is about them
     let id = slug(o.id) || `${kind}${props.length + 1}`;
     while (props.some((x) => x.id === id) || cast.some((c) => c.id === id) || ["crowd", "all", "stage"].includes(id)) id += "2";
@@ -127,12 +132,22 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox", opts: { all
     if (kind === "ladder") prop.h = num(o.h, 120, 60, 170);
     if (kind === "sign") prop.text = text(o.text, 14);
     if (ICON_KINDS.includes(kind)) { prop.text = text(o.text, 12); prop.hidden = o.hidden === true; }
+    if (REAL_KINDS.includes(kind)) { prop.hidden = o.hidden === true; prop.z = num(o.z, 0.15, 0, 0.6); }
     if (kind === "cable") {
       prop.x2 = num(o.x2, Math.min(98, prop.x + 30), prop.x + 10, 98); prop.hidden = o.hidden === true; prop.z = num(o.z, 0.15, 0, 0.5);
       if (/^#[0-9a-fA-F]{6}$/.test(String(o.color ?? ""))) prop.color = String(o.color);
     }
     if (kind === "shovel") prop.hidden = true;
     props.push(prop);
+  }
+  // real-size objects: a table is drawn before what stands on it, and what is "on" a table shares its place
+  props.sort((a, b) => Number(b.kind === "table") - Number(a.kind === "table"));
+  for (const p of props) {
+    if (!REAL_KINDS.includes(p.kind)) continue;
+    const rawP = ((r.props as Record<string, unknown>[] | undefined) ?? []).find((q) => slug(q.id) === p.id);
+    const onId = slug(rawP?.on);
+    const tb = onId ? props.find((q) => q.id === onId && q.kind === "table") : undefined;
+    if (tb && p.kind !== "table") { p.on = tb.id; p.x = tb.x; p.z = tb.z; }
   }
   // pictures standing too close would hide each other: spread them along the stage
   const pics = props.filter((p) => ICON_KINDS.includes(p.kind)).sort((a, b) => a.x - b.x);
@@ -206,6 +221,12 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox", opts: { all
       if (act === "eat") { const food = out.prop && propById(out.prop)?.kind === "food" ? out.prop : props.find((p) => p.kind === "food")?.id; if (!food) continue; out.prop = food; out.bites = Math.round(num(ao.bites, 4, 2, 6)); }
       if (act === "dig") { const hole = out.target && propById(out.target)?.kind === "hole" ? out.target : props.find((p) => p.kind === "hole")?.id; if (!hole) continue; out.target = hole; const sh = props.find((p) => p.kind === "shovel"); if (sh && !out.prop) out.prop = sh.id; }
       if (act === "climb") { const lad = out.prop && propById(out.prop)?.kind === "ladder" ? out.prop : props.find((p) => p.kind === "ladder")?.id; if (!lad) continue; out.prop = lad; if (ao.dir === "down") out.dir = "down"; }
+      if (act === "take" || act === "hold" || act === "put") {
+        const item = out.prop && HANDY_KINDS.includes(propById(out.prop)?.kind ?? "") ? out.prop : null;
+        if (!item) continue;
+        if (act === "put") { const tb = out.target && propById(out.target)?.kind === "table" ? out.target : props.find((q) => q.kind === "table")?.id; if (tb) out.target = tb; else delete out.target; }
+        else delete out.target;
+      }
       if (act === "face" && !out.face) continue;
       if (who === "crowd" && ["dig", "eat"].includes(act)) continue;
       acts.push(out);
@@ -226,6 +247,11 @@ export function normalizeFunny(raw: unknown, style: "ai" | "roblox", opts: { all
       const em: Record<string, string> = {};
       for (const [k, v] of Object.entries(o.emo as Record<string, unknown>)) { const who = resolveWho(k), ex = exprOf(v); if (who && castIds.includes(who) && ex) em[who] = ex; }
       if (Object.keys(em).length) beat.emo = em;
+    }
+    const cutRaw = (o.cut ?? o.cutaway) as Record<string, unknown> | undefined;
+    if (cutRaw && typeof cutRaw === "object") {
+      const ck = String(cutRaw.kind ?? "").toLowerCase();
+      if (ICON_KINDS.includes(ck)) beat.cut = { kind: ck, ...(cutRaw.text ? { text: text(cutRaw.text, 12) } : {}), ...(cutRaw.tag === "imagine" || cutRaw.tag === "real" ? { tag: cutRaw.tag as "real" | "imagine" } : {}) };
     }
     const fxs: Fx[] = [];
     for (const f of (Array.isArray(o.fx) ? o.fx : []).slice(0, 2)) { const fo = (f ?? {}) as Record<string, unknown>; const k = String(fo.k ?? fo.kind ?? ""); if (!FX_KINDS.includes(k)) continue; const who = resolveWho(fo.who); fxs.push({ k, ...(who && castIds.includes(who) ? { who } : {}), at: num(fo.at, 0.5, 0, 0.95), ...(fo.text ? { text: text(fo.text, 14).toUpperCase() } : {}) }); }
@@ -275,6 +301,69 @@ function fxFor(line: string, last: boolean): { k: string; text?: string } | null
 }
 
 /** Makes the edit of a storyboard varied and complete: shots that are not repeated, transitions that fit the story, effects, caption styles and a reaction for everybody on stage. Deterministic. */
+
+// ---------------------------------------------------------------- visual storytelling: every important thing a line names is SHOWN
+// word the narrator says -> the picture that shows it. The real-size props (a small phone in a hand) count as showing "phone" too.
+const SHOW_WORDS: { re: RegExp; kind: string; also?: string[] }[] = [
+  { re: /\b(vibrat\w*|buzz\w*|motor)\b/i, kind: "motor" },
+  { re: /\b(bees?|wasp)\b/i, kind: "bee" },
+  { re: /\b(phones?|smartphones?|mobile|cell ?phone|iphone|android)\b/i, kind: "phone", also: ["mobile"] },
+  { re: /\b(laptop|monitor|screen)\b/i, kind: "computer", also: ["pc"] },
+  { re: /\b(computers?|pc|desktop|gaming pc)\b/i, kind: "pc", also: ["computer"] },
+  { re: /\b(wi-?fi|internet|signal|network)\b/i, kind: "wifi", also: ["router"] },
+  { re: /\b(router|modem)\b/i, kind: "router", also: ["wifi"] },
+  { re: /\b(cloud|cloud storage)\b/i, kind: "cloud" },
+  { re: /\b(servers?|data ?cent(er|re))\b/i, kind: "server" },
+  { re: /\b(globe|world|earth|planet|countries|worldwide)\b/i, kind: "globe" },
+  { re: /\b(idea|light ?bulb|bulb|brainstorm)\b/i, kind: "bulb" },
+  { re: /\b(gears?|engine|mechanism|machine|cogs?)\b/i, kind: "gear" },
+  { re: /\b(rockets?|launch\w*|spaceship)\b/i, kind: "rocket" },
+  { re: /\b(chips?|processor|cpu|gpu|microchip)\b/i, kind: "chip" },
+  { re: /\b(locks?|password|encrypt\w*|secure|security)\b/i, kind: "lock" },
+  { re: /\b(folders?|files?|documents?)\b/i, kind: "folder" },
+  { re: /\b(books?|pages?|reading)\b/i, kind: "book" },
+];
+function shownKinds(b: Board, i: number): Set<string> {
+  const out = new Set<string>();
+  for (const p of b.props) {
+    const shown = !p.hidden || b.beats.slice(0, i + 1).some((x) => x.acts.some((a) => a.who === p.id && a.do === "appear"));
+    if (shown) out.add(p.kind);
+  }
+  const c = b.beats[i].cut; if (c) out.add(c.kind);
+  return out;
+}
+/** What the line names but the picture does not show yet (muted, the story must still be understood). */
+export function unshown(b: Board, i: number): { kind: string; imagine: boolean }[] {
+  const line = b.beats[i].line, have = shownKinds(b, i), out: { kind: string; imagine: boolean }[] = [];
+  const imagine = /\b(imagine|pretend|picture a|as if|like a|suppose|what if)\b/i.test(line);
+  for (const w of SHOW_WORDS) { if (!w.re.test(line)) continue; if (have.has(w.kind) || (w.also ?? []).some((k) => have.has(k))) continue; if (out.some((x) => x.kind === w.kind)) continue; out.push({ kind: w.kind, imagine: imagine && /\b(bees?|wasp)\b/i.test(line) ? true : imagine }); }
+  return out;
+}
+/** Adds a cut-away card (the real mechanism, or an imagined comparison that says so) for the most important thing a beat names and does not show. */
+function addCutaways(b: Board) {
+  let lastCut = -9;
+  b.beats.forEach((bt, i) => {
+    if (bt.cut || i - lastCut < 2) { if (bt.cut) lastCut = i; return; }
+    const miss = unshown(b, i)[0];
+    if (!miss) return;
+    bt.cut = { kind: miss.kind, ...(miss.kind === "bee" || miss.imagine ? { tag: "imagine" as const } : miss.kind === "motor" ? { tag: "real" as const } : {}) };
+    lastCut = i;
+  });
+}
+/** Objects only move the way the story says: nothing is put down that was never held, nothing is taken twice without a put in between. */
+function fixObjectFlow(b: Board) {
+  const state = new Map<string, string | null>(); // prop id -> who holds it now
+  for (const bt of b.beats) {
+    bt.acts = bt.acts.filter((a) => {
+      if (!a.prop || !["take", "hold", "put"].includes(a.do)) return true;
+      const by = state.get(a.prop) ?? null;
+      if (a.do === "put") { if (by !== a.who) return false; state.set(a.prop, null); return true; }
+      if (by && by !== a.who) return false; // somebody else still holds it
+      state.set(a.prop, a.who); return true;
+    });
+  }
+}
+
 export function repairBoard(b: Board): Board {
   const casts = b.cast.map((c) => c.id), n = b.beats.length;
   let curLoc = b.loc ?? "", sinceChange = 0;
@@ -346,6 +435,8 @@ export function repairBoard(b: Board): Board {
   // slow motion for the payoff (once), unless the writer already used it
   if (n >= 4 && !b.beats.some((x) => x.fx?.some((f) => f.k === "slow"))) { const lb = b.beats[n - 1]; if ((lb.fx?.length ?? 0) < 2) lb.fx = [...(lb.fx ?? []), { k: "slow", who: lb.speaker, at: 0.8 }]; }
   for (const bt of b.beats) for (const f of bt.fx ?? []) { if (!f.who || !casts.includes(f.who)) f.who = bt.speaker; if (f.k === "meanwhile" && !f.text) f.text = "MEANWHILE..."; }
+  fixObjectFlow(b);
+  addCutaways(b);
   return b;
 }
 
@@ -381,7 +472,10 @@ export function qualityReport(b: Board): Quality {
   const long = b.beats.filter((x) => wordsOf(x.line).length > 22).length;
   if (long) { dia -= 10 * long; issues.push(`${long} line(s) are longer than 22 words. Keep dialogue short and punchy (6-16 words).`); }
   if (b.cast.length > 1) { const sp = new Set(b.beats.map((x) => x.speaker)); if (sp.size < 2) { dia -= 20; issues.push("Only one character ever talks. Give each character their own lines and personality."); } }
+  { const speakers = new Set(b.beats.map((x) => x.speaker)); const silent = b.cast.filter((c) => !speakers.has(c.id)); if (b.cast.length > 1 && silent.length) { dia -= 12 * silent.length; issues.push(`${silent.map((c) => c.name).join(" and ")} never speak${silent.length === 1 ? "s" : ""} and only stand there. Remove them: a story can have one person (or just a narrator), add a character only when the story needs them.`); } }
   parts.dialogue = clampP(dia);
+  // visuals: what the narrator names must be on screen (the story has to work with the sound off)
+  { const miss = b.beats.map((_, i) => unshown(b, i).length).filter((k) => k > 0).length; const cuts = b.beats.filter((x) => x.cut).length; let vis = 100 - miss * 18; if (cuts > Math.ceil(n * 0.45)) { vis -= 15; issues.push("Too many cut-away cards. Show things with props and actions, and use a card only for something that cannot be shown in the scene."); } if (miss) issues.push(`${miss} beat(s) name a thing that nothing on screen shows. Add a prop ("kind") or a "cut" card for every important noun, and an action for every important verb.`); parts.visuals = clampP(vis); }
   // animation
   const acting = b.beats.filter((x) => x.acts.some((a) => a.do && a.do !== "idle")).length;
   const anim = 100 - Math.max(0, (1 - acting / n) * 80);
@@ -406,7 +500,7 @@ export function qualityReport(b: Board): Quality {
   parts.ending = clampP(end);
   // consistency: the cast and the places are valid by construction, so it checks that every beat has a speaker that exists
   parts.consistency = b.beats.every((x) => !x.speaker || b.cast.some((c) => c.id === x.speaker)) ? 100 : 60;
-  const w = { hook: 2, locations: 1, camera: 1.2, dialogue: 1.5, animation: 1.2, humor: 1.2, captions: 0.8, editing: 1, ending: 1, consistency: 0.5 };
+  const w = { visuals: 1.2, hook: 2, locations: 1, camera: 1.2, dialogue: 1.5, animation: 1.2, humor: 1.2, captions: 0.8, editing: 1, ending: 1, consistency: 0.5 };
   let sum = 0, tw = 0;
   for (const k of Object.keys(w) as (keyof typeof w)[]) { sum += parts[k] * w[k]; tw += w[k]; }
   return { score: Math.round(sum / tw), parts, issues: Array.from(new Set(issues)).slice(0, 8) };
@@ -455,16 +549,20 @@ PROPS (up to 12, each with id, kind, x, z):
  - scenery: tree, house, sign (text up to 14 chars), balloons, disco, ladder (h = height 60-170; each:"crowd" gives every crowd member a ladder).
  - story objects: shovel (carried), hole (what a dig act opens), chest (starts buried: appear, rise, open), food (food: pie|cake|pizza, "from":"<chest id>" makes it fly out of the chest).
  - EXPLAINING PICTURES (these show what the narrator talks about, "text" is an optional short label, up to 12 characters): pc (a whole desktop computer: monitor, keyboard and tower; "text" shows on the screen), computer (a monitor), server (blinking rack), router (sends waves), cloud, globe (turning), phone, bulb (an idea), gear (turning), rocket, book, wifi, chip, lock, folder.
+ - REAL-SIZE OBJECTS (drawn at the real size next to a person, use them for everyday things): mobile (a small phone), cup, table ("table" first, then "cup"/"mobile" with "on":"<table id>" so they stand on it). A person can "take" (reach and pick it up: "prop":"<id>"), "hold" (carries it the whole time), and "put" (sets it down, "prop" and "target":"<table id>"). A mobile can also "vibrate" (who = its id: it shakes, lights up and buzzes). Put things in hands and on tables instead of showing a big picture when the story is about an everyday object.
+ - PICTURES for hidden things (a cut-away CARD, not a prop): see CUT-AWAYS below. More explaining pictures: motor (a small motor with a spinning off-centre weight: how a phone vibrates), bee (an imagined cartoon).
  - cable: runs along the ground inside a cut-away trench from x to "x2" with blocks of data moving along it ("color" optional). Use it to show cables, roads, pipes, wires, journeys.
  Props can start hidden ("hidden": true) and then "appear". Spread pictures out: keep at least 18 units between neighbours.
 LAYOUT: the screen is tall (vertical), so use the stage like a stage: keep everything between x=8 and x=92, people at least 26 units apart, and a person stands BESIDE a picture (22+ units away, turned toward it, using "point"), never in front of it. Never describe a thing as lying around: a computer is a "pc" picture, not loose parts. Use one or two pictures per beat, not all of them at once.
 ACTIONS for people (who = a cast id, "crowd" or "all"): walk or run (with "to": a number 0-100 or another id), wave, jump, dance, cheer, clap, laugh, surprised, scared, think, point (use it while explaining a picture), sad, shrug, sit, dig ("target": a hole id, "prop": the shovel id), eat ("prop": a food id, "bites": 3-5), climb ("prop": a ladder id), fall, face ("face":"left|right|camera|away|<id>"), and faces: cry, look (looks around), angry, smug, tilt (head tilt, confused). Use faces to react to what others say.
-ACTIONS for props (who = the prop id): appear, vanish, open (chest), rise (chest, out of the ground), grow, shake. who:"stage" with do:"confetti" throws confetti.
+ACTIONS for props (who = the prop id): appear, vanish, open (chest), rise (chest, out of the ground), grow, shake, vibrate (a mobile only). who:"stage" with do:"confetti" throws confetti.
 Every act can have "from" and "until" (0 to 1: the part of the beat it is active).
 @@CAMERA@@
+VISUAL STORYTELLING (the story must be understood with the sound OFF and no captions): every important noun the narrator says is visible (a prop, an object in a hand, or a cut-away card); every important verb is an action somebody does; relationships are shown (who holds what, what sits on what, who looks at whom). When the inside or the reason of something is explained, add a CUT-AWAY CARD to that beat: "cut": {"kind": motor|bee|gear|chip|wifi|cloud|server|router|globe|bulb|lock|folder|book|pc|computer|phone|rocket, "text": "label up to 12 characters", "tag": "real" (the real mechanism) | "imagine" (an imagined comparison, drawn with the words IMAGINATION - NOT REAL)}. Never show an invented comparison as if it were the truth: a bee inside a phone is "imagine", the motor with the off-centre weight is "real". At most one card every other beat.
+SCENE CAST: choose how many people the STORY needs. One person talking to the viewer (or acting alone with an object) is often best: keep that one person and do NOT add a second one only to have company. Two people for a conversation or a conflict, three or a crowd only when the story is about a group. Every person in the cast must speak or matter. If the user gave a character, that person is always in the story.
 RULES: what the viewer SEES must match what the narrator SAYS in that beat (say "the cable", show the cable). Use only the objects the idea needs: do NOT dig, bury treasure, open chests or eat pie unless the idea is about that. A person who digs or eats stands about 8-12 units left of the thing, so walk them there first. Only use ids you created. One clear thing per beat, end on a payoff. Never use real people or brands.
 @@STORY@@
-FORMAT of the answer (the values here are only placeholders, write your own story): {"title":"...","description":"...","tags":["..."],"mood":"comedy","loc":"city_street","tod":"day","cast":[{"id":"a","name":"A","skin":"#f2b98a","shirt":"#2b7fff","pants":"#1e293b","hair":"short","hairColor":"#26150b","start":15,"face":"right","trait":"nervous"}],"crowd":null,"props":[{"id":"p1","kind":"cloud","x":50,"z":0.6,"text":"..."}],"beats":[{"line":"spoken words","caption":"short caption","speaker":"a","loc":"city_street","tod":"day","cam":{"shot":"wide","focus":"all","move":"push","speed":1,"ease":"smooth"},"trans":"cut","capAnim":"pop","fx":[{"k":"sweat","who":"a","at":0.4}],"acts":[{"who":"a","do":"point"},{"who":"p1","do":"appear"}]}]}`;
+FORMAT of the answer (the values here are only placeholders, write your own story): {"title":"...","description":"...","tags":["..."],"mood":"comedy","loc":"city_street","tod":"day","cast":[{"id":"a","name":"A","skin":"#f2b98a","shirt":"#2b7fff","pants":"#1e293b","hair":"short","hairColor":"#26150b","start":15,"face":"right","trait":"nervous"}],"crowd":null,"props":[{"id":"p1","kind":"cloud","x":50,"z":0.6,"text":"..."}],"beats":[{"line":"spoken words","caption":"short caption","speaker":"a","loc":"city_street","tod":"day","cam":{"shot":"wide","focus":"all","move":"push","speed":1,"ease":"smooth"},"trans":"cut","capAnim":"pop","emo":{"a":"curious"},"fx":[{"k":"sweat","who":"a","at":0.4}],"acts":[{"who":"a","do":"point"},{"who":"p1","do":"appear"}]}]}`;
 
 function guide(): string {
   let outside = "", inside = "";
