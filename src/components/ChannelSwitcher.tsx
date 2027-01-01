@@ -18,13 +18,13 @@ export default function ChannelSwitcher({ channels, activeId }: { channels: { id
   }
   if (channels.length < 2) return null;
   return (
-    <label className="flex items-center gap-2 text-sm text-mist">
+    <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-mist">
       <span className="hidden sm:inline">Channel</span>
       <select
         aria-label="Active channel"
         value={value}
         onChange={(e) => pick(e.target.value)}
-        className="rounded-lg border border-ink-line bg-ink px-2 py-1 text-sm font-semibold text-paper"
+        className="min-w-0 max-w-[min(16rem,70vw)] truncate rounded-lg border border-ink-line bg-ink px-2 py-1 text-sm font-semibold text-paper"
       >
         {channels.map((c) => (
           <option key={c.id} value={c.id}>

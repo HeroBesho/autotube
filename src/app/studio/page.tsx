@@ -94,7 +94,7 @@ export default async function StudioPage() {
 
       <InlineAd planId={profile.plan_id} offset={2} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <StudioForm
           userId={profile.id}
           hiddenCategories={profile.isAdmin ? [] : platform.hidden_categories}

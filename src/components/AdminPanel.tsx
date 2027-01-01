@@ -268,7 +268,7 @@ function UsersTable({ users, plans }: { users: AdminUser[]; plans: AdminPlan[] }
     <div>
       <Notice msg={msg} />
       <div className="panel overflow-x-auto">
-        <table className="w-full min-w-[44rem]">
+        <table className="stack-table w-full min-w-[44rem]">
           <thead>
             <tr className="border-b border-ink-line">
               <th className={th}>Email</th>
@@ -286,11 +286,11 @@ function UsersTable({ users, plans }: { users: AdminUser[]; plans: AdminPlan[] }
                 className="row-in border-b border-ink-line/60 last:border-0"
                 style={{ ["--i" as string]: Math.min(i, 10) }}
               >
-                <td className={td}>
+                <td className={td} data-label="Email">
                   {u.email}
                   {u.role === "admin" && <span className="ml-2 text-xs font-semibold text-tally">Admin</span>}
                 </td>
-                <td className={td}>
+                <td className={td} data-label="Plan">
                   <label className="sr-only" htmlFor={`plan-${u.id}`}>
                     Plan for {u.email}
                   </label>
@@ -307,10 +307,10 @@ function UsersTable({ users, plans }: { users: AdminUser[]; plans: AdminPlan[] }
                     ))}
                   </select>
                 </td>
-                <td className={`${td} tabular-nums`}>{u.credits}</td>
-                <td className={`${td} tabular-nums`}>{u.videos30}</td>
-                <td className={`${td} text-mist`}>{new Date(u.created_at).toLocaleDateString("en-GB")}</td>
-                <td className={td}>
+                <td className={`${td} tabular-nums`} data-label="Credits">{u.credits}</td>
+                <td className={`${td} tabular-nums`} data-label="Videos (30 days)">{u.videos30}</td>
+                <td className={`${td} text-mist`} data-label="Joined">{new Date(u.created_at).toLocaleDateString("en-GB")}</td>
+                <td className={td} data-label="Add credits">
                   <div className="flex gap-2">
                     <input
                       aria-label={`Credits to add for ${u.email}`}
@@ -580,7 +580,7 @@ function CodesManager({ codes, plans }: { codes: AdminCode[]; plans: AdminPlan[]
       </form>
 
       <div className="panel overflow-x-auto">
-        <table className="w-full min-w-[36rem]">
+        <table className="stack-table w-full min-w-[36rem]">
           <thead>
             <tr className="border-b border-ink-line">
               <th className={th}>Code</th>
@@ -605,13 +605,13 @@ function CodesManager({ codes, plans }: { codes: AdminCode[]; plans: AdminPlan[]
                 className="row-in border-b border-ink-line/60 last:border-0"
                 style={{ ["--i" as string]: Math.min(i, 10) }}
               >
-                <td className={`${td} font-semibold tracking-wide`}>{c.code}</td>
-                <td className={`${td} tabular-nums`}>{c.credits}</td>
-                <td className={td}>{c.plan_id ?? "None"}</td>
-                <td className={`${td} tabular-nums`}>
+                <td className={`${td} break-all font-semibold tracking-wide`} data-label="Code">{c.code}</td>
+                <td className={`${td} tabular-nums`} data-label="Credits">{c.credits}</td>
+                <td className={td} data-label="Plan">{c.plan_id ?? "None"}</td>
+                <td className={`${td} tabular-nums`} data-label="Used">
                   {c.used_count} / {c.max_uses}
                 </td>
-                <td className={`${td} text-mist`}>{c.expires_at ? new Date(c.expires_at).toLocaleDateString("en-GB") : "Never"}</td>
+                <td className={`${td} text-mist`} data-label="Expires">{c.expires_at ? new Date(c.expires_at).toLocaleDateString("en-GB") : "Never"}</td>
                 <td className={td}>
                   <button className="text-sm font-semibold text-live hover:underline" onClick={() => remove(c.code)}>
                     Delete

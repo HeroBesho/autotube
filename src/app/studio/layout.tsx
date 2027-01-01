@@ -52,7 +52,7 @@ export default async function StudioLayout({ children }: { children: React.React
       <div className="min-h-screen bg-ink pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="border-b border-ink-line">
           <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 md:py-4">
+            <div className="studio-head flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 md:py-4">
               <div className="flex items-center gap-3">
                 <SettingsMenu email={profile.email} planName={planName} isAdmin={profile.isAdmin} />
                 <span className="font-display text-lg font-extrabold tracking-tight sm:text-xl">{BRAND.name}</span>

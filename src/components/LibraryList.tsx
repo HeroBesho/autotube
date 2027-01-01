@@ -135,7 +135,7 @@ export default function LibraryList({ videos: fromServer, pausedUntil = null }: 
                   v.error && <p className="mt-1.5 text-sm text-live">{friendlyError(v.error)}</p>
                 )}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
                 {v.watch_url ? <WatchButton url={v.watch_url} /> : v.status === "published" && <span className="text-xs text-mist">Watch here works for new videos (older ones are on YouTube only)</span>}
                 {v.youtube_video_id && (
                   <a
@@ -157,8 +157,10 @@ export default function LibraryList({ videos: fromServer, pausedUntil = null }: 
                 )}
                 {v.status === "failed" && <RetryButton video={v} onChange={change} onUndo={undo} />}
                 {v.status === "published" && <FeedbackButtons area="video" itemRef={v.id} prompt={v.title ?? v.prompt ?? undefined} size="sm" rightLabel="Good video" />}
-                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${label.tone}`}>{label.text}</span>
-                <LibraryMenu video={v} onChange={change} onUndo={undo} />
+                <span className="flex items-center gap-2">
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${label.tone}`}>{label.text}</span>
+                  <LibraryMenu video={v} onChange={change} onUndo={undo} />
+                </span>
               </div>
             </motion.li>
           );

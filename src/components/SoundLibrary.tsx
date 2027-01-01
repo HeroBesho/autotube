@@ -154,17 +154,17 @@ export default function SoundLibrary({ facets, notReady, isAdmin, build }: { fac
               ))}
               <button type="button" className={chip(fav)} aria-pressed={fav} onClick={() => setFav((v) => !v)}>♥ Favourites</button>
             </div>
-            <div className="flex flex-wrap gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
               <label className="min-w-0 text-xs text-mist">
                 Category
-                <select value={category} onChange={(e) => setCategory(e.target.value)} className="field mt-1 block w-full min-w-[10rem]">
+                <select value={category} onChange={(e) => setCategory(e.target.value)} className="field mt-1 block w-full sm:min-w-[10rem]">
                   <option value="">All categories</option>
                   {cats.map(([c, n]) => (<option key={c} value={c}>{c} ({n})</option>))}
                 </select>
               </label>
               <label className="min-w-0 text-xs text-mist">
                 Licence
-                <select value={licence} onChange={(e) => setLicence(e.target.value)} className="field mt-1 block w-full min-w-[10rem]">
+                <select value={licence} onChange={(e) => setLicence(e.target.value)} className="field mt-1 block w-full sm:min-w-[10rem]">
                   <option value="">Any allowed licence</option>
                   {Object.keys(LICENCE_LABEL).filter((l) => facets.licences[l]).map((l) => (<option key={l} value={l}>{LICENCE_LABEL[l]} ({facets.licences[l]})</option>))}
                 </select>
@@ -176,7 +176,7 @@ export default function SoundLibrary({ facets, notReady, isAdmin, build }: { fac
 
           <ul className="mt-4 divide-y divide-ink-line rounded-2xl border border-ink-line bg-ink-raised" aria-live="polite">
             {rows.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-3 px-3 py-3 sm:flex-nowrap sm:px-4">
+              <li key={s.id} className="flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
                 <button type="button" onClick={() => void toggle(s)} aria-label={playing === s.id ? `Stop ${s.title}` : `Play ${s.title}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-ink-line text-paper transition hover:border-tally focus-visible:outline focus-visible:outline-2 focus-visible:outline-tally">
                   {fetching === s.id ? <span className="text-xs">…</span> : playing === s.id ? (
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1" /><rect x="14" y="4" width="5" height="16" rx="1" /></svg>
@@ -184,9 +184,9 @@ export default function SoundLibrary({ facets, notReady, isAdmin, build }: { fac
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>
                   )}
                 </button>
-                <div className="min-w-0 flex-1 basis-40">
-                  <p className="truncate text-sm font-semibold text-paper">{s.title}</p>
-                  <p className="truncate text-xs text-mist">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 break-words text-sm font-semibold text-paper">{s.title}</p>
+                  <p className="line-clamp-2 break-words text-xs text-mist">
                     {KIND_LABEL[s.kind]} · {s.category}
                     {s.duration_sec != null ? ` · ${fmtTime(s.duration_sec)}` : ""}
                     {s.bpm ? ` · ${s.bpm} BPM` : ""}
@@ -199,7 +199,10 @@ export default function SoundLibrary({ facets, notReady, isAdmin, build }: { fac
                 <button type="button" onClick={() => void heart(s)} aria-pressed={Boolean(s.fav)} aria-label={s.fav ? `Remove ${s.title} from favourites` : `Add ${s.title} to favourites`} className={`shrink-0 px-1 text-xl leading-none transition ${s.fav ? "text-rose-400" : "text-mist hover:text-paper"}`}>
                   {s.fav ? "♥" : "♡"}
                 </button>
-                <button type="button" onClick={() => void download(s)} className="btn-tally !px-3 !py-1.5 text-sm shrink-0">Download</button>
+                <button type="button" onClick={() => void download(s)} aria-label={`Download ${s.title}`} className="btn-tally flex !h-11 !min-h-0 !w-11 shrink-0 items-center justify-center !rounded-full !p-0 sm:!w-auto sm:!px-4 sm:text-sm">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
+                  <span className="ml-2 hidden sm:inline">Download</span>
+                </button>
               </li>
             ))}
             {!loading && rows.length === 0 && !err && <li className="px-4 py-6 text-sm text-mist">{fav ? "No favourites yet. Press ♡ on a sound to keep it here." : "Nothing matches. Try other words or clear a filter."}</li>}

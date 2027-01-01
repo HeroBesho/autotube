@@ -367,6 +367,10 @@ html, body { max-width: 100%; overflow-x: hidden; overscroll-behavior-x: none; }
 img, video, canvas { max-width: 100%; }
 @media (max-width: 767px) {
   html, body { touch-action: pan-y pinch-zoom; }
+  /* A grid column may shrink below its content, so one wide row can no longer push a whole page past the screen. */
+  :where(.grid) > * { min-width: 0; }
+  p, h1, h2, h3, h4, li, dd, dt, label { overflow-wrap: break-word; }
+  img, video, canvas, iframe { max-width: 100%; }
   /* 16px stops iPhones zooming into a field; 44px is a comfortable fingertip */
   input, select, textarea, .field { font-size: 16px; }
   .btn-tally, .btn-ghost, .btn-ink, .btn-outline-light { min-height: 44px; }
@@ -374,3 +378,25 @@ img, video, canvas { max-width: 100%; }
   .field { min-height: 44px; }
 }
 #mobile-nav { padding-bottom: env(safe-area-inset-bottom); }
+/* Phones: everything is drawn a little smaller (all sizes are in rem, so text, spacing and buttons shrink together) and the cards use less side padding. Computers are untouched. */
+@media (max-width: 639px) {
+  html { font-size: 15px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .panel { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (max-width: 359px) {
+  html { font-size: 14px; }
+}
+/* Wide admin tables turn into one card per row on phones, so nothing has to be scrolled sideways */
+@media (max-width: 767px) {
+  .stack-table { min-width: 0 !important; display: block; }
+  .stack-table thead { display: none; }
+  .stack-table tbody { display: block; }
+  .stack-table tr { display: block; padding: 0.6rem 0; }
+  .stack-table td { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.3rem 1rem; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .stack-table td[data-label]::before { content: attr(data-label); flex: none; font-size: 0.75rem; color: #d8b8ae; text-align: left; }
+  .stack-table td[colspan] { display: block; text-align: left; }
+}
+/* the Christmas garland hangs over the top of the screen; keep the first row of the header clear of it */
+@media (max-width: 767px) {
+  html[data-theme="christmas"] .studio-head { padding-top: 2.4rem; }
+}
