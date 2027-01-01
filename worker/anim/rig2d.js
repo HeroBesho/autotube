@@ -32,6 +32,9 @@
   // ---------------------------------------------------------------- characters
   function person(a) {
     const g = h("g", {}, actorsG), flip = h("g", {}, g), body = h("g", {}, flip);
+    const castId = "cs" + uid++, cast = h("g", {}, shadowG);
+    flip.setAttribute("id", castId);
+    const castU = a.crowd ? null : h("use", { href: "#" + castId, filter: "url(#shdSil)" }, cast);
     const shadow = h("g", {}, shadowG), shK = h("ellipse", { cx: 0, cy: 0, rx: 70, ry: 15, fill: "#0b0a18" }, shadow), shC = h("ellipse", { cx: 0, cy: 0, rx: 84, ry: 17, fill: "url(#shd)" }, shadow);
     const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: a.pants, ...OL }, l); h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: "url(#bodyShade)" }, l); h("ellipse", { cx: x + 7, cy: -4, rx: 26, ry: 13, fill: a.shoes || "#3a2a1a", ...OL }, l); l.pv = [x, -108]; return l; });
     h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: a.shirt, ...OL }, body); h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: "url(#bodyShade)" }, body);
@@ -72,7 +75,7 @@
       [eyes, lids, mouth, tongue, teeth, lipLine, nose, cheeks, brows[0], brows[1], halfLids, ...topLids.map((q) => q.g), ...blush].forEach((n) => n.setAttribute("display", "none"));
       h("image", { href: M.face, x: -84, y: -396, width: 168, height: 168, preserveAspectRatio: "xMidYMid meet" }, head);
     }
-    return { blush, nose, topLids, tongue, teeth, lipLine, rimBody, rimHead, shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
+    return { cast, castU, blush, nose, topLids, tongue, teeth, lipLine, rimBody, rimHead, shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
   }
 
   // ---- the person's own character, made from their pieces; replaces the cartoon body of the hero
@@ -119,11 +122,19 @@
     const lift = (s.y + P.hop + P.bob) * KF;
     const cr = P.crouch * 70;
     o.g.setAttribute("transform", `translate(${x} ${y - lift + cr * sc}) scale(${sc})`);
-    // two shadows: a soft dark patch right under the feet and a longer one that leans away from the light
+    // shadow 1: the body itself, flattened onto the floor along the light (the silhouette follows the pose: legs, arms, lean);
+    // it stays on the floor when the character jumps, gets lighter and softer with height.
+    // shadow 2: a small dark contact patch right under the feet.
     const air = 1 - Math.min(Math.max(lift, 0), 160) / 360;
-    o.shC.setAttribute("transform", "scale(0.78)");
-    o.shK.setAttribute("transform", `translate(${LF.dx * 44 * LF.len} 0) scale(${1 + Math.abs(LF.dx) * 0.9 * LF.len} 1)`);
-    o.shK.setAttribute("opacity", SHOP * 0.5);
+    const hi = Math.min(Math.max(lift, 0), 200) / 200;
+    if (o.castU) {
+      const lean = LF.dx === 0 ? 0.3 : Math.sign(LF.dx) * Math.max(Math.abs(LF.dx) * LF.len * 1.15, 0.3);
+      o.cast.setAttribute("transform", `translate(${x} ${y + 1}) scale(${sc}) matrix(1 0 ${-lean} 0.2 0 0)`);
+      o.cast.setAttribute("opacity", SHOP * 0.44 * (1 - hi * 0.55));
+      o.castU.setAttribute("filter", hi > 0.2 ? "url(#shdSoft)" : "url(#shdSil)");
+    }
+    o.shC.setAttribute("transform", "scale(0.7 0.8)");
+    o.shK.setAttribute("opacity", 0);
     o.shadow.setAttribute("transform", `translate(${x} ${y + 2}) scale(${sc * air})`);
     o.shadow.setAttribute("opacity", s.y > 60 ? 0.5 : 1);
     const face = s.camera ? 1 : s.facing;
@@ -170,8 +181,10 @@
 
   // ---------------------------------------------------------------- props
   const SHW = { tree: 130, house: 210, ladder: 60, sign: 62, balloons: 44, disco: 90, chest: 85, pc: 120, computer: 100, server: 78, router: 90, cloud: 0, globe: 70, phone: 54, bulb: 50, gear: 80, rocket: 50, book: 100, wifi: 0, chip: 70, lock: 66, folder: 96 };
+  const CASTP = { tree: 1, house: 1, ladder: 1, sign: 1, chest: 1, pc: 1, computer: 1, server: 1, router: 1, globe: 1, book: 1, folder: 1, disco: 1, lock: 1, chip: 1 };
   function buildProp(p) {
     const g = h("g", {}, propsG); const o = { g, p };
+    if (CASTP[p.kind]) { const pid = "pc" + uid++; g.setAttribute("id", pid); o.cast = h("g", { opacity: 0 }, shadowG); h("use", { href: "#" + pid, filter: "url(#shdSil)" }, o.cast); }
     if (SHW[p.kind]) o.sh = h("ellipse", { cx: 0, cy: 0, rx: SHW[p.kind], ry: SHW[p.kind] * 0.2, fill: "url(#shd)" }, shadowG);
     if (p.kind === "tree") {
       h("path", { d: "M-40 0 C-30 -85 -34 -205 -28 -345 L28 -345 C34 -205 30 -85 45 0Z", fill: "#8a5a2b" }, g); h("path", { d: "M-8 0 C-5 -105 -6 -205 -2 -325 L6 -325 C6 -205 5 -105 12 0Z", fill: "#a56f38" }, g);
@@ -218,7 +231,7 @@
   A.init2d = function (story) {
     M = A.build(story);
     const root = document.getElementById("s"); root.innerHTML = ""; svg = root; locObjs = {}; actorObjs = {}; propObjs = {};
-    h("defs", {}, svg, SHARED_DEFS + `<filter id="camblur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur id="camblurS" stdDeviation="0 0"/></filter>`);
+    h("defs", {}, svg, SHARED_DEFS + `<filter id="shdSil" color-interpolation-filters="sRGB" x="-20%" y="-10%" width="140%" height="120%"><feColorMatrix type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.04  0 0 0 0 0.12  0 0 0 1 0"/><feGaussianBlur stdDeviation="1.6"/></filter><filter id="shdSoft" color-interpolation-filters="sRGB" x="-25%" y="-15%" width="150%" height="130%"><feColorMatrix type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.04  0 0 0 0 0.12  0 0 0 1 0"/><feGaussianBlur stdDeviation="5"/></filter><filter id="camblur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur id="camblurS" stdDeviation="0 0"/></filter>`);
     camG = h("g", {}, svg);
     locHost = h("g", {}, camG);
     for (const b of M.beats) {
@@ -279,7 +292,7 @@
     window.ANCHORS = anchors;
     const info = {};
     for (const s of st.props) {
-      const o = propObjs[s.id], p = s.p; o.g.setAttribute("opacity", s.vis ? 1 : 0); if (o.sh) o.sh.setAttribute("opacity", 0); if (!s.vis) { info[s.id] = { x: X(s.x), y: GROUND_Y(s.z) }; continue; }
+      const o = propObjs[s.id], p = s.p; o.g.setAttribute("opacity", s.vis ? 1 : 0); if (o.sh) o.sh.setAttribute("opacity", 0); if (o.cast) o.cast.setAttribute("opacity", 0); if (!s.vis) { info[s.id] = { x: X(s.x), y: GROUND_Y(s.z) }; continue; }
       const px = X(s.x), py = GROUND_Y(s.z), sc = (1 - s.z * 0.25) * s.scale * ({ chest: 0.78, food: 0.8, hole: 0.85 }[p.kind] || 1);
       info[s.id] = { x: px, y: py };
       let tx = px + (s.shake || 0), ty = py, ssc = sc;
@@ -312,6 +325,7 @@
         A.cablePulses(p, t).forEach((k, i) => { const e = o.pulses[i]; e.setAttribute("x", k * dx - 11); e.setAttribute("y", mid - 11); e.setAttribute("opacity", s.popAge > 0.3 ? 1 : 0); });
       }
       o.g.setAttribute("transform", `translate(${tx} ${ty}) scale(${ssc})`);
+      if (o.cast) { const lean = LF.dx === 0 ? 0.3 : Math.sign(LF.dx) * Math.max(Math.abs(LF.dx) * LF.len * 1.15, 0.3); o.cast.setAttribute("transform", `translate(${px} ${py + 2}) matrix(1 0 ${-lean} 0.2 0 0) translate(${-px} ${-py - 2})`); o.cast.setAttribute("opacity", SHOP * 0.3 * (p.kind === "chest" ? s.rise : Math.min(1, s.popAge * 3))); }
       if (o.sh) { o.sh.setAttribute("transform", `translate(${px} ${py + 3}) scale(${ssc})`); o.sh.setAttribute("opacity", p.kind === "chest" ? s.rise : Math.min(1, s.popAge * 3)); }
     }
     // effects
