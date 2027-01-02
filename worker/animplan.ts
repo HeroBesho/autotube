@@ -378,6 +378,28 @@ function addVerbActions(b: Board) {
   }
 }
 
+
+/** A person who takes or puts down something first walks up to it (a hand only reaches about an arm's length). */
+function approachObjects(b: Board) {
+  const pos = new Map<string, number>(b.cast.map((c) => [c.id, c.start]));
+  for (const bt of b.beats) {
+    const extra: Act[] = [];
+    for (const a of bt.acts) {
+      if (typeof a.to === "number" && (a.do === "walk" || a.do === "run")) pos.set(a.who, a.to);
+      if (a.do !== "take" && a.do !== "put") continue;
+      const item = b.props.find((p) => p.id === a.prop), tb = a.do === "put" && a.target ? b.props.find((p) => p.id === a.target) : item?.on ? b.props.find((p) => p.id === item.on) : item;
+      if (!item || !tb) continue;
+      const me = pos.get(a.who) ?? 40, tx = tb.x, stand = Math.max(14, Math.min(80, tx + (me <= tx ? -13 : 13)));
+      if (Math.abs(me - stand) > 9 && !bt.acts.some((w) => w.who === a.who && (w.do === "walk" || w.do === "run"))) {
+        extra.push({ who: a.who, do: "walk", to: stand, from: 0, until: 0.48 } as Act);
+        a.from = Math.max(a.from ?? 0, 0.52); a.until = Math.max(a.until ?? 1, 0.95);
+        pos.set(a.who, stand);
+      }
+    }
+    bt.acts.push(...extra);
+  }
+}
+
 /** Objects only move the way the story says: nothing is put down that was never held, nothing is taken twice without a put in between. */
 function fixObjectFlow(b: Board) {
   const state = new Map<string, string | null>(); // prop id -> who holds it now
@@ -464,6 +486,7 @@ export function repairBoard(b: Board): Board {
   if (n >= 4 && !b.beats.some((x) => x.fx?.some((f) => f.k === "slow"))) { const lb = b.beats[n - 1]; if ((lb.fx?.length ?? 0) < 2) lb.fx = [...(lb.fx ?? []), { k: "slow", who: lb.speaker, at: 0.8 }]; }
   for (const bt of b.beats) for (const f of bt.fx ?? []) { if (!f.who || !casts.includes(f.who)) f.who = bt.speaker; if (f.k === "meanwhile" && !f.text) f.text = "MEANWHILE..."; }
   fixObjectFlow(b);
+  approachObjects(b);
   addVerbActions(b);
   addCutaways(b);
   return b;

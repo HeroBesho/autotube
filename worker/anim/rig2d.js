@@ -36,12 +36,17 @@
     flip.setAttribute("id", castId);
     const castU = a.crowd ? null : h("use", { href: "#" + castId, filter: "url(#shdSil)" }, cast);
     const shadow = h("g", {}, shadowG), shK = h("ellipse", { cx: 0, cy: 0, rx: 70, ry: 15, fill: "#0b0a18" }, shadow), shC = h("ellipse", { cx: 0, cy: 0, rx: 84, ry: 17, fill: "url(#shd)" }, shadow);
-    const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: a.pants, ...OL }, l); h("rect", { x: x - 15, y: -108, width: 30, height: 104, rx: 14, fill: "url(#bodyShade)" }, l); h("ellipse", { cx: x + 7, cy: -4, rx: 26, ry: 13, fill: a.shoes || "#3a2a1a", ...OL }, l); l.pv = [x, -108]; return l; });
-    h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: a.shirt, ...OL }, body); h("rect", { x: -52, y: -250, width: 104, height: 152, rx: 34, fill: "url(#bodyShade)" }, body);
-    h("rect", { x: -52, y: -152, width: 104, height: 12, fill: "#000", opacity: 0.18 }, body);
+    const puppetOn = !!(a.hero && M && M.puppet);
+    const legs = [0, 1].map((i) => { const l = h("g", {}, body); const x = i ? 14 : -14; l.lo = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...{ "vector-effect": "non-scaling-stroke", "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" } }, l); l.lp = h("path", { d: "", stroke: a.pants, "stroke-width": 32, ...{ "vector-effect": "non-scaling-stroke", "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" } }, l); l.kn = h("path", { d: "", stroke: "#000", "stroke-width": 3, opacity: 0.16, ...{ "vector-effect": "non-scaling-stroke", "stroke-linecap": "round", fill: "none" } }, l); l.shoe = h("g", {}, l); h("path", { d: "M-14 -17 C-19 -2 -14 10 0 10 L28 10 Q43 10 43 -1 Q41 -10 27 -13 L10 -19 Z", fill: a.shoes || "#3a2a1a", ...OL }, l.shoe); h("path", { d: "M-15 6 L42 6", stroke: "#fff", "stroke-width": 3, opacity: 0.55, "stroke-linecap": "round", fill: "none" }, l.shoe); h("path", { d: "M12 -14 Q20 -7 27 -12", stroke: "#fff", "stroke-width": 2.5, opacity: 0.4, fill: "none", "stroke-linecap": "round" }, l.shoe); l.pv = [x, -104]; return l; });
+    if (!puppetOn) rect(body, -17, -282, 34, 40, a.skin, { rx: 9, ...OL }); // the neck (behind the shirt and the head)
+    const TORSO = "M-52 -212 Q-55 -250 -16 -250 L16 -250 Q55 -250 52 -212 L47 -120 Q46 -98 24 -98 L-24 -98 Q-46 -98 -47 -120 Z";
+    h("path", { d: TORSO, fill: a.shirt, ...OL }, body); h("path", { d: TORSO, fill: "url(#bodyShade)" }, body);
+    h("rect", { x: -47, y: -152, width: 94, height: 10, fill: "#000", opacity: 0.16 }, body);
+    h("path", { d: "M-46 -112 H46", stroke: "#000", "stroke-width": 3, opacity: 0.18, fill: "none" }, body); // hem of the shirt
+    if (!puppetOn) { h("path", { d: "M-23 -251 Q0 -219 23 -251 Z", fill: a.skin }, body); h("path", { d: "M-23 -251 Q0 -219 23 -251", fill: "none", stroke: "#000", "stroke-width": 3.4, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0.9 }, body); h("path", { d: "M-23 -251 Q0 -219 23 -251", fill: "none", stroke: "#fff", "stroke-width": 2, opacity: 0.22, transform: "translate(0 -3)" }, body); } // the collar opening
     const rimBody = rimPair(body, RIM_BODY);
     const NSC = { "vector-effect": "non-scaling-stroke", "stroke-linecap": "round", fill: "none" };
-    const armBackO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armBack = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), handBack = circ(body, 0, 0, 17, a.skin, OL);
+    const armBackO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armBack = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), wristB = h("path", { d: "", stroke: a.skin, "stroke-width": 19, ...NSC }, body), handBack = circ(body, 0, 0, 15, a.skin, OL), thumbB = circ(body, 0, 0, 8, a.skin, OL); handBack.thumb = thumbB; handBack.wrist = wristB;
     const holdG = h("g", {}, body); // what the character holds (drawn behind the front arm so the hand grips it)
     const shovel = h("g", { opacity: 0 }, holdG); rect(shovel, -6, -90, 12, 255, "#a56f38", { rx: 6 }); rect(shovel, -24, -96, 48, 13, "#a56f38", { rx: 6 }); h("path", { d: "M-30 150 L30 150 L26 214 Q0 238 -26 214Z", fill: "#cfd8e3", stroke: "#6b7785", "stroke-width": 4 }, shovel);
     const head = h("g", {}, body);
@@ -66,7 +71,7 @@
     else { h("path", { d: "M-70 -320 Q-74 -396 0 -392 Q76 -396 70 -320 Q50 -350 0 -352 Q-50 -350 -70 -320Z", fill: hc, ...OL }, hairG); if (style === "pony") { h("path", { d: "M60 -350 Q130 -340 118 -270 Q100 -300 66 -318Z", fill: hc, ...OL }, hairG); rect(hairG, 50, -352, 18, 14, "#ff4f9a", { rx: 6, ...OL2 }); } if (style === "long") { h("path", { d: "M-72 -330 Q-92 -260 -70 -220 L-52 -240 L-60 -320Z M72 -330 Q92 -260 70 -220 L52 -240 L60 -320Z", fill: hc, ...OL }, hairG); } }
     const rimHead = rimPair(head, RIM_HEAD);
     if (a.glasses) { circ(head, -26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); circ(head, 26, -326, 19, "none", { stroke: "#222", "stroke-width": 4 }); rect(head, -8, -330, 16, 4, "#222"); }
-    const armFrontO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armFront = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), handFront = circ(body, 0, 0, 17, a.skin, OL);
+    const armFrontO = h("path", { d: "", stroke: "#000", "stroke-width": 40, ...NSC }, body), armFront = h("path", { d: "", stroke: a.shirt, "stroke-width": 30, ...NSC }, body), wristF = h("path", { d: "", stroke: a.skin, "stroke-width": 19, ...NSC }, body), handFront = circ(body, 0, 0, 15, a.skin, OL), thumbF = circ(body, 0, 0, 8, a.skin, OL); handFront.thumb = thumbF; handFront.wrist = wristF;
     const bubble = h("text", { x: 0, y: -420, "text-anchor": "middle", "font-size": 90, "font-weight": 800, fill: "#fff", stroke: "#222", "stroke-width": 8, "paint-order": "stroke", opacity: 0 }, g);
     const pup = a.hero && M && M.puppet ? buildPuppet(a, body, holdG) : null;
     if (pup) { /* the puppet has its own face and is not outlined */ }
@@ -75,7 +80,7 @@
       [eyes, lids, mouth, tongue, teeth, lipLine, nose, cheeks, brows[0], brows[1], halfLids, ...topLids.map((q) => q.g), ...blush].forEach((n) => n.setAttribute("display", "none"));
       h("image", { href: M.face, x: -84, y: -396, width: 168, height: 168, preserveAspectRatio: "xMidYMid meet" }, head);
     }
-    return { cast, castU, blush, nose, topLids, tongue, teeth, lipLine, rimBody, rimHead, shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, armFront, armFrontO, handFront, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
+    return { cast, castU, blush, nose, topLids, tongue, teeth, lipLine, rimBody, rimHead, shadow, shK, shC, pup, g, flip, body, legs, armBack, armBackO, handBack, wristB, thumbB, armFront, armFrontO, handFront, wristF, thumbF, head, eyes, eyeParts, lids, halfLids, brows, tears, anger, hairG, mouth, cheeks, shovel, bubble, a };
   }
 
   // ---- the person's own character, made from their pieces; replaces the cartoon body of the hero
@@ -114,7 +119,17 @@
     o.tongue.setAttribute("opacity", tg > 0.08 ? 0.95 : 0);
   }
   const SH = { x: 52, y: -228 };
-  function armPath(el, hand, sx, θ, len = 115) { const r = (θ * Math.PI) / 180, dx = Math.sin(r), dy = Math.cos(r), hx = sx + dx * len, hy = SH.y + dy * len, mx = (sx + hx) / 2 - dy * 10, my = (SH.y + hy) / 2 + dx * 10; el.setAttribute("d", `M${sx} ${SH.y} Q${mx} ${my} ${hx} ${hy}`); hand.setAttribute("cx", hx); hand.setAttribute("cy", hy); return { x: hx, y: hy }; }
+  // an arm has an upper arm and a forearm: the elbow bends away from the body by what the reach needs, a hand with a thumb sits on the bare wrist
+  function armPath(el, hand, sx, θ, len = 115) {
+    const r = (θ * Math.PI) / 180, dx = Math.sin(r), dy = Math.cos(r), hx = sx + dx * len, hy = SH.y + dy * len, L = 58;
+    const bend = Math.sqrt(Math.max(0, L * L - (len / 2) * (len / 2))) + 3;
+    const ex = (sx + hx) / 2 - dy * bend, ey = (SH.y + hy) / 2 + dx * bend;
+    el.setAttribute("d", `M${sx} ${SH.y} L${ex} ${ey} L${hx} ${hy}`);
+    hand.setAttribute("cx", hx); hand.setAttribute("cy", hy);
+    if (hand.wrist) hand.wrist.setAttribute("d", `M${ex + (hx - ex) * 0.62} ${ey + (hy - ey) * 0.62} L${hx} ${hy}`);
+    if (hand.thumb) { const fx = hx - ex, fy = hy - ey, fl = Math.hypot(fx, fy) || 1, ux = fx / fl, uy = fy / fl, side = sx > 0 ? 1 : -1; hand.thumb.setAttribute("cx", hx + ux * 6 + -uy * 12 * side); hand.thumb.setAttribute("cy", hy + uy * 6 + ux * 12 * side); }
+    return { x: hx, y: hy };
+  }
   function applyPose(o, s) {
     const P = s.pose, a = o.a, T = M.t || 0;
     const sc = (1 - s.z * 0.25) * (a.scale || (a.crowd ? 0.56 : 0.74));
@@ -140,17 +155,26 @@
     const face = s.camera ? 1 : s.facing;
     o.flip.setAttribute("transform", `scale(${face * P.sx} ${P.sy})`);
     o.body.setAttribute("transform", `rotate(${P.lean} 0 -108) rotate(${P.spin * (a.fallDir || 1)} 0 -60)`);
-    o.legs.forEach((l, i) => { const ang = i ? P.legR : P.legL; l.setAttribute("transform", `rotate(${-ang} ${l.pv[0]} ${l.pv[1]})`); });
+    // a leg has a thigh and a shin: the knee bends when the leg swings back (walking, running) and a little when it swings forward
+    { const wl = 32 * sc * CAMZ * Math.abs(P.sx);
+      o.legs.forEach((l, i) => {
+        const ang = i ? P.legR : P.legL, flex = Math.max(0, Math.min(78, ang < 0 ? -ang * 0.85 + 3 : ang * 0.24 + 3)), T = 52, S = 52, hx = l.pv[0], hy = l.pv[1], d2r = Math.PI / 180;
+        const kx = hx + T * Math.sin(ang * d2r), ky = hy + T * Math.cos(ang * d2r), sa = (ang - flex) * d2r, ax = kx + S * Math.sin(sa), ay = ky + S * Math.cos(sa);
+        const d = `M${hx} ${hy} L${kx} ${ky} L${ax} ${ay}`;
+        l.lp.setAttribute("d", d); l.lo.setAttribute("d", d); l.lp.setAttribute("stroke-width", wl); l.lo.setAttribute("stroke-width", wl + OUTW);
+        l.kn.setAttribute("d", `M${kx - 9} ${ky + 1} Q${kx} ${ky + 7} ${kx + 9} ${ky + 1}`); l.kn.setAttribute("stroke-width", Math.max(1.5, wl * 0.08));
+        l.shoe.setAttribute("transform", `translate(${ax} ${ay - 4}) rotate(${Math.max(-30, Math.min(30, (ang - flex) * 0.55))})`);
+      }); }
     const reachArm = (el, hand, sx, R = P.reach) => { const vx = R.x - sx, vy = R.y - SH.y; const len = Math.max(60, Math.min(150, Math.hypot(vx, vy))); return armPath(el, hand, sx, (Math.atan2(vx, vy) * 180) / Math.PI, len); };
     const front = P.reach || P.reachF ? reachArm(o.armFront, o.handFront, SH.x, P.reach || P.reachF) : armPath(o.armFront, o.handFront, SH.x, P.armR), back = P.reach ? reachArm(o.armBack, o.handBack, -SH.x) : armPath(o.armBack, o.handBack, -SH.x, P.armL);
     // the outline of an arm is a wider black stroke under it, drawn in screen pixels so it keeps the same thickness at every zoom
     const wpx = 30 * sc * CAMZ * Math.abs(P.sx);
-    o.armFront.setAttribute("stroke-width", wpx); o.armBack.setAttribute("stroke-width", wpx);
+    o.armFront.setAttribute("stroke-width", wpx); o.armBack.setAttribute("stroke-width", wpx); o.wristF.setAttribute("stroke-width", wpx * 0.66); o.wristB.setAttribute("stroke-width", wpx * 0.66);
     o.armFrontO.setAttribute("d", o.armFront.getAttribute("d")); o.armBackO.setAttribute("d", o.armBack.getAttribute("d"));
     o.armFrontO.setAttribute("stroke-width", wpx + OUTW); o.armBackO.setAttribute("stroke-width", wpx + OUTW);
     // rim light: the colour of the place on the side the light comes from (mirrored with the way the person faces)
     { const ls = -1 * face * (P.sx < 0 ? -1 : 1), on = !o.pup; [[o.rimBody, o.rimHead]].forEach(([b, hd]) => { [[b[0], hd[0], RIM.c1, RIM.k1, ls], [b[1], hd[1], RIM.c2, RIM.k2, -ls]].forEach(([g1, g2, c, k, sg]) => { for (const g of [g1, g2]) { g.setAttribute("stroke", c); g.setAttribute("opacity", on ? k : 0); g.setAttribute("transform", `scale(${sg} 1)`); } }); }); }
-    o.head.setAttribute("transform", `rotate(${P.tilt} 0 -250)`);
+    o.head.setAttribute("transform", `translate(0 ${o.pup ? 0 : -18}) rotate(${P.tilt} 0 -250)`);
     o.hairG.setAttribute("transform", `rotate(${P.hair || 0} 0 -380)`);
     if (o.pup) {
       o.pup.limbs.forEach(({ rot, l }) => { const th = l.side === 1 ? P.armR : P.armL; const dir = l.side === 1 ? 90 - th : 90 + th; rot.setAttribute("transform", `rotate(${dir - l.baseAngle})`); });
@@ -289,7 +313,7 @@
     order.forEach((s) => actorsG.appendChild(actorObjs[s.id].g));
     const scr = (wx, wy) => { const px = cx + (wx - fx) * zoom, py = cyS + (wy - cyW) * zoom; const dx = (px - 360) * os, dy = (py - 640) * os * (cam.tilt || 1); const r = (cam.roll * Math.PI) / 180, c = Math.cos(r), s2 = Math.sin(r); return { x: 360 + cam.shx + dx * c - dy * s2, y: 640 + cam.shy + dx * s2 + dy * c }; };
     const anchors = {};
-    for (const s of st.actors) { const r = applyPose(actorObjs[s.id], s); const sc = r.sc; const dir = s.camera ? 1 : s.facing; s.hand = { x: r.x + dir * r.front.x * sc, y: r.y + r.front.y * sc }; s.px = r.x; s.py = r.y; s.sc = r.sc; if (!s.a.crowd) { const hd = scr(r.x, r.y - 312 * sc * r.P.sy), ft = scr(r.x, r.y); anchors[s.id] = { x: ft.x, y: ft.y, hx: hd.x, hy: hd.y, r: 68 * sc * zoom * os, top: hd.y - 70 * sc * zoom * os }; } }
+    for (const s of st.actors) { const r = applyPose(actorObjs[s.id], s); const sc = r.sc; const dir = s.camera ? 1 : s.facing; s.hand = { x: r.x + dir * r.front.x * sc, y: r.y + r.front.y * sc }; s.px = r.x; s.py = r.y; s.sc = r.sc; if (!s.a.crowd) { const hd = scr(r.x, r.y - (o0 => (o0.pup ? 312 : 330))(actorObjs[s.id]) * sc * r.P.sy), ft = scr(r.x, r.y); anchors[s.id] = { x: ft.x, y: ft.y, hx: hd.x, hy: hd.y, r: 68 * sc * zoom * os, top: hd.y - 70 * sc * zoom * os }; } }
     window.ANCHORS = anchors;
     const info = {};
     for (const s of st.props) {
