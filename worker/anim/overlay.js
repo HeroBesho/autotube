@@ -57,6 +57,7 @@
     let sz = 66;
     for (; sz >= 32; sz -= 2) { capEl.style.fontSize = sz + "px"; if (capEl.scrollHeight <= sz * 1.12 * 3 + 6) break; }
     const chars = text.replace(/ /g, "").length;
+    capEl.style.bottom = b.capPos === "top" ? "auto" : "200px"; capEl.style.top = b.capPos === "top" ? "150px" : "auto"; capEl._c = {};
     cap = { anim, sz, start: Math.max(b.t0, b.vt.a - 0.15), end: b.t1 - 0.02, chars };
   }
 
@@ -129,11 +130,11 @@
 
   // the cut-away card: a picture of the thing the narrator explains (the real mechanism, or an imagined comparison that says so)
   function drawCut(st) {
-    const c = st.cut; if (!c) return "";
+    const c = st.cut; if (!c || st.t < (window.TITLE_T || 0)) return "";
     const k = eob(c.k), imagine = c.tag === "imagine", col = imagine ? "#f59e0b" : "#22c55e", label = imagine ? "IMAGINATION - NOT REAL" : c.tag === "real" ? "THE REAL THING" : "";
     let g = `<g transform="translate(360 285) scale(${Math.max(0.001, k).toFixed(3)}) translate(-360 -285)" opacity="${clamp(c.k * 3).toFixed(2)}">`;
     g += `<rect x="96" y="112" width="540" height="370" rx="32" fill="#000" opacity=".28"/><rect x="84" y="100" width="540" height="370" rx="32" fill="#fff8e7" stroke="${col}" stroke-width="10"/>`;
-    g += `<g transform="translate(354 408) scale(1.12)">${A.iconSvg(c.kind, { id: "cut", text: c.text || "" }, c.age || 0)}</g>`;
+    g += `<g transform="translate(354 ${c.kind === "motor" || c.kind === "bee" ? 424 : 408}) scale(${c.kind === "motor" || c.kind === "bee" ? 1.45 : 1.12})">${A.iconSvg(c.kind, { id: "cut", text: c.text || "" }, c.age || 0)}</g>`;
     if (label) g += `<rect x="134" y="116" width="440" height="48" rx="24" fill="${col}"/><text x="354" y="150" font-size="28" ${FONT} fill="#fff" stroke="none">${esc(label)}</text>`;
     return g + "</g>";
   }

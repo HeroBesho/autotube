@@ -11,7 +11,7 @@ export type CamThen = { shot: string; focus?: string | number; at?: number; move
 export type Cam = { shot: string; focus: string | number; move?: string; speed?: number; ease?: string; then?: CamThen };
 export type Cut = { kind: string; text?: string; tag?: "real" | "imagine"; at?: number; until?: number };
 export type Fx = { k: string; who?: string; at?: number; text?: string };
-export type Beat = { line: string; caption: string; cam: Cam; acts: Act[]; t0?: number; t1?: number; speaker?: string; loc?: string; tod?: string; fx?: Fx[]; trans?: string; capAnim?: string; vt?: { a: number; b: number }; emo?: Record<string, string>; lip?: number[][]; cut?: Cut };
+export type Beat = { line: string; caption: string; cam: Cam; acts: Act[]; t0?: number; t1?: number; speaker?: string; loc?: string; tod?: string; fx?: Fx[]; trans?: string; capAnim?: string; vt?: { a: number; b: number }; emo?: Record<string, string>; lip?: number[][]; cut?: Cut; capPos?: "top" };
 export type Puppet = { w: number; h: number; box: { x: number; y: number; w: number; h: number }; body: string; head: string; neck: { x: number; y: number; r: number }; limbs: { src: string; x: number; y: number; r: number; baseAngle: number; side: 1 | -1 }[] };
 export type Board = { puppet?: Puppet; title: string; style: "ai" | "roblox"; setting: string; cast: Cast[]; crowd: { count: number } | null; props: Prop[]; beats: Beat[]; total?: number; face?: string; loc?: string; tod?: string; mood?: string };
 
@@ -330,6 +330,7 @@ function shownKinds(b: Board, i: number): Set<string> {
     if (shown) out.add(p.kind);
   }
   const c = b.beats[i].cut; if (c) out.add(c.kind);
+  if (b.beats[i].acts.some((a) => a.do === "vibrate")) out.add("motor"); // a buzzing phone on screen shows the buzz
   return out;
 }
 /** What the line names but the picture does not show yet (muted, the story must still be understood). */
@@ -343,13 +344,40 @@ export function unshown(b: Board, i: number): { kind: string; imagine: boolean }
 function addCutaways(b: Board) {
   let lastCut = -9;
   b.beats.forEach((bt, i) => {
-    if (bt.cut || i - lastCut < 2) { if (bt.cut) lastCut = i; return; }
+    if (bt.cut) { lastCut = i; return; }
     const miss = unshown(b, i)[0];
     if (!miss) return;
+    const prev = b.beats[i - 1]?.cut;
+    if (i - lastCut < 2 && !(prev && prev.kind === miss.kind)) return; // the same card may carry on into the next beat, a different one waits
     bt.cut = { kind: miss.kind, ...(miss.kind === "bee" || miss.imagine ? { tag: "imagine" as const } : miss.kind === "motor" ? { tag: "real" as const } : {}) };
+    if (prev && prev.kind === bt.cut.kind) { prev.until = 1; bt.cut.at = 0; }
     lastCut = i;
   });
 }
+
+// every important verb the line says is an action somebody does (the story works with the sound off)
+const SHOW_VERBS: { re: RegExp; act: string }[] = [
+  { re: /\b(run|runs|ran|running|sprint\w*|race[sd]?)\b/i, act: "run" }, { re: /\b(walk\w*|stroll\w*|went|goes|going to)\b/i, act: "walk" },
+  { re: /\b(jump\w*|leap\w*|hop\w*)\b/i, act: "jump" }, { re: /\b(danc\w*)\b/i, act: "dance" }, { re: /\b(laugh\w*|giggl\w*|haha)\b/i, act: "laugh" },
+  { re: /\b(cry|cries|cried|crying|sob\w*)\b/i, act: "cry" }, { re: /\b(wave[sd]?|waving|hello there|goodbye|bye)\b/i, act: "wave" },
+  { re: /\b(point\w*)\b/i, act: "point" }, { re: /\b(sit|sits|sat|sitting)\b/i, act: "sit" }, { re: /\b(fall|falls|fell|falling|trip\w*)\b/i, act: "fall" },
+  { re: /\b(cheer\w*|celebrat\w*|hooray|yay)\b/i, act: "cheer" }, { re: /\b(clap\w*|applaud\w*)\b/i, act: "clap" },
+];
+const FILLER_ACTS = ["idle", "look", "tilt", "think", "smug", "shrug"];
+function addVerbActions(b: Board) {
+  for (const bt of b.beats) {
+    const who = bt.speaker && b.cast.some((c) => c.id === bt.speaker) ? bt.speaker : b.cast[0]?.id;
+    if (!who) continue;
+    for (const v of SHOW_VERBS) {
+      if (!v.re.test(bt.line) || bt.acts.some((a) => a.do === v.act)) continue;
+      if (bt.acts.some((a) => a.who === who && !FILLER_ACTS.includes(a.do) && !["walk", "run"].includes(a.do) || (a.who === who && a.do === "point"))) continue; // that person is already doing something real
+      bt.acts = bt.acts.filter((a) => !(a.who === who && FILLER_ACTS.includes(a.do)));
+      bt.acts.push({ who, do: v.act, from: 0.05, until: 0.95, ...(v.act === "run" || v.act === "walk" ? { to: Math.max(14, Math.min(80, (b.cast.find((c) => c.id === who)?.start ?? 40) + (who === b.cast[0].id ? 30 : -30))) } : {}) });
+      break;
+    }
+  }
+}
+
 /** Objects only move the way the story says: nothing is put down that was never held, nothing is taken twice without a put in between. */
 function fixObjectFlow(b: Board) {
   const state = new Map<string, string | null>(); // prop id -> who holds it now
@@ -436,6 +464,7 @@ export function repairBoard(b: Board): Board {
   if (n >= 4 && !b.beats.some((x) => x.fx?.some((f) => f.k === "slow"))) { const lb = b.beats[n - 1]; if ((lb.fx?.length ?? 0) < 2) lb.fx = [...(lb.fx ?? []), { k: "slow", who: lb.speaker, at: 0.8 }]; }
   for (const bt of b.beats) for (const f of bt.fx ?? []) { if (!f.who || !casts.includes(f.who)) f.who = bt.speaker; if (f.k === "meanwhile" && !f.text) f.text = "MEANWHILE..."; }
   fixObjectFlow(b);
+  addVerbActions(b);
   addCutaways(b);
   return b;
 }
@@ -443,6 +472,36 @@ export function repairBoard(b: Board): Board {
 // ---------------------------------------------------------------- quality control
 export type Quality = { score: number; parts: Record<string, number>; issues: string[] };
 const sim = (a: string, b: string) => { const x = new Set(a.toLowerCase().match(/[a-z\u0600-\u06ff]{3,}/g) ?? []), y = new Set(b.toLowerCase().match(/[a-z\u0600-\u06ff]{3,}/g) ?? []); if (!x.size || !y.size) return 0; let c = 0; x.forEach((w) => { if (y.has(w)) c++; }); return c / Math.min(x.size, y.size); };
+
+// ---------------------------------------------------------------- picture check: repairs after the inspector (worker/anim/inspect.js) looked at real frames
+export type LayoutIssue = { kind: string; who?: string; a?: string; b?: string; prop?: string; beat: number; t: number };
+/** Repairs what the frame inspector found. Returns how many changes were made (0 = nothing more can be done automatically). */
+export function fixLayout(b: Board, issues: LayoutIssue[]): number {
+  let changed = 0;
+  const seen = new Set<string>();
+  const propOf = (id?: string) => b.props.find((p) => p.id === id);
+  for (const is of issues) {
+    const key = `${is.kind}|${is.beat}|${is.who ?? ""}|${is.a ?? ""}|${is.b ?? ""}|${is.prop ?? ""}`;
+    if (seen.has(key)) continue; seen.add(key);
+    const bt = b.beats[is.beat]; if (!bt) continue;
+    if (is.kind === "actor_offscreen") {
+      // first stop people from walking out of the frame, then show the whole stage
+      let moved = 0;
+      for (const bb of b.beats) for (const a of bb.acts) if (typeof a.to === "number" && (a.to > 80 || a.to < 14)) { a.to = Math.max(14, Math.min(80, a.to)); moved++; }
+      if (moved) changed += moved;
+      else if (bt.cam.shot !== "wide") { bt.cam.shot = "wide"; bt.cam.focus = "all"; delete bt.cam.then; changed++; }
+    } else if (is.kind === "caption_covers_face") { if (bt.capPos !== "top") { bt.capPos = "top"; changed++; } }
+    else if (is.kind === "card_covers_face") {
+      if (bt.cam.shot !== "medium_wide" && bt.cam.shot !== "wide") { bt.cam.shot = "medium_wide"; changed++; } else if (bt.cut) { delete bt.cut; changed++; }
+    } else if (is.kind === "text_outside") { if (bt.capAnim !== "fade") { bt.capAnim = "fade"; changed++; } }
+    else if (is.kind === "props_overlap") {
+      const p = propOf(is.b), q = propOf(is.a); if (p && q && !p.on) { p.x = Math.max(8, Math.min(92, p.x + (p.x >= q.x ? 16 : -16))); changed++; }
+    } else if (is.kind === "person_in_front_of_picture") {
+      const p = propOf(is.prop), c = b.cast.find((x) => x.id === is.who); if (p && c) { p.x = Math.max(8, Math.min(92, p.x + (p.x >= c.start ? 18 : -18))); changed++; }
+    }
+  }
+  return changed;
+}
 
 /** Scores a storyboard from 0 to 100 with plain checks (these are rules, not a second opinion from an AI) and says what is weak, so the writer can fix it. */
 export function qualityReport(b: Board): Quality {

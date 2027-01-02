@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { ANIM_DIR } from "./animsound";
-import type { Board } from "./animplan";
+import { fixLayout, type Board, type LayoutIssue } from "./animplan";
 
 export const FPS = 30;
 
@@ -60,6 +60,34 @@ export async function renderAnimation(board: Board, opts: { audio: string; out: 
     const code = await closed;
     if (errors.length) log(`page notes: ${errors.slice(0, 2).join(" | ").slice(0, 200)}`);
     if (code !== 0) throw new Error(`The video encoder stopped: ${ffErr.slice(-200)}`);
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+/** Looks at sample frames of the 2D look before the real render: people cut by the edge, captions or cards over faces, pictures covering each other.
+ *  What it finds is repaired in the storyboard (fixLayout) and checked again, at most twice. Returns what could not be fixed. */
+export async function layoutCheck(board: Board, log: (s: string) => void = () => undefined): Promise<LayoutIssue[]> {
+  if (board.style === "roblox") { log("layout check: skipped for the 3D look"); return []; }
+  let pw: typeof import("playwright-core");
+  try { pw = await import("playwright-core"); } catch { return []; }
+  let browser;
+  try { browser = await pw.chromium.launch({ channel: "chrome", args: ["--no-sandbox"] }); } catch { browser = await pw.chromium.launch({ args: ["--no-sandbox"] }); }
+  try {
+    const page = await browser.newPage({ viewport: { width: 720, height: 1280 } });
+    let left: LayoutIssue[] = [];
+    for (let round = 0; round < 3; round++) {
+      await page.goto("file://" + join(ANIM_DIR, "page2d.html"));
+      await page.evaluate((s) => (window as unknown as { start: (b: unknown) => void }).start(s), board);
+      const total = board.total ?? 30;
+      const found: LayoutIssue[] = [];
+      for (let t = 0.2; t < total; t += 0.4) found.push(...(await page.evaluate((x) => (window as unknown as { inspect: (t: number) => LayoutIssue[] }).inspect(x), t)));
+      left = found;
+      log(`layout check round ${round + 1}: ${found.length} problem frame(s)${found.length ? " (" + Array.from(new Set(found.map((f) => f.kind))).join(", ") + ")" : ""}`);
+      if (!found.length || round === 2) break;
+      if (!fixLayout(board, found)) break;
+    }
+    return left;
   } finally {
     await browser.close().catch(() => undefined);
   }

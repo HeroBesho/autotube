@@ -17,7 +17,7 @@ import { PART_KEYS, type PartKey } from "./parts-layout";
 import { makeSoundtrack, writeWav, type Mood } from "./animsound";
 import { castVoices } from "./animvoices";
 import { lipFor } from "./animlip";
-import { renderAnimation } from "./animrender";
+import { layoutCheck, renderAnimation } from "./animrender";
 import { languageFor, TONES } from "../src/lib/languages";
 import { chosenOptions, normCat } from "../src/lib/categories";
 import { ENTERTAINMENT, TOWN_TYPE, entertainmentFor, entertainmentFromChip, type EntertainmentType } from "../src/lib/animation";
@@ -339,6 +339,8 @@ export async function processAnimation(db: Db, video: Video): Promise<void> {
         step = "rendering";
         await setStatus(db, video.id, "rendering");
         const captionsOn = so ? so.captions !== "none" : prefs.captions !== false;
+        try { const rest = await layoutCheck(board, log); if (rest.length) log(`layout check: ${rest.length} frame(s) still have a problem that could not be repaired automatically`); }
+        catch (e) { log(`layout check skipped: ${e instanceof Error ? e.message : e}`); }
         await renderAnimation(board, { audio: mixed, out: outPath, total: t, captions: captionsOn, log });
         try {
           const path = `${video.user_id}/${video.id}.mp4`;

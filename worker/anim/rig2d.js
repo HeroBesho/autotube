@@ -60,7 +60,7 @@
     const hc = a.hairColor || "#4a2a12";
     const style = a.hero ? "bald" : a.hair || "short"; // the person's own character shows its own face and hair
     const hairG = h("g", {}, head);
-    if (style === "cap") { h("path", { d: "M-70 -330 Q-66 -396 0 -396 Q66 -396 70 -330 Z", fill: hc, ...OL }, hairG); rect(hairG, -6, -338, 96, 18, hc, { rx: 9, ...OL }); }
+    if (style === "cap") { h("path", { d: "M-70 -356 Q-66 -404 0 -404 Q66 -404 70 -356 Z", fill: hc, ...OL }, hairG); rect(hairG, -6, -366, 96, 16, hc, { rx: 8, ...OL }); }
     else if (style === "beanie") { h("path", { d: "M-70 -334 Q-66 -400 0 -400 Q66 -400 70 -334 Z", fill: hc, ...OL }, hairG); rect(hairG, -72, -346, 144, 22, "#fff", { rx: 10, ...OL }); circ(hairG, 0, -404, 14, "#fff", OL); }
     else if (style === "bald") { /* nothing */ }
     else { h("path", { d: "M-70 -320 Q-74 -396 0 -392 Q76 -396 70 -320 Q50 -350 0 -352 Q-50 -350 -70 -320Z", fill: hc, ...OL }, hairG); if (style === "pony") { h("path", { d: "M60 -350 Q130 -340 118 -270 Q100 -300 66 -318Z", fill: hc, ...OL }, hairG); rect(hairG, 50, -352, 18, 14, "#ff4f9a", { rx: 6, ...OL2 }); } if (style === "long") { h("path", { d: "M-72 -330 Q-92 -260 -70 -220 L-52 -240 L-60 -320Z M72 -330 Q92 -260 70 -220 L52 -240 L60 -320Z", fill: hc, ...OL }, hairG); } }
@@ -248,6 +248,7 @@
     ovBarT = rect(ovG, 0, 0, W, 0, "#000"); ovBarB = rect(ovG, 0, H, W, 0, "#000");
     ovOts = h("g", { opacity: 0 }, ovG);
     for (const p of M.props) propObjs[p.id] = buildProp(p);
+    window.RIG = { propObjs, actorObjs };
     for (const a of M.actors) { a.shoes = a.shoes || "#3a2a1a"; actorObjs[a.id] = person(a); }
     M.pool = { dirt: [], crumb: [], spark: [], conf: [] };
     for (let i = 0; i < 60; i++) M.pool.dirt.push(circ(fxG, 0, 0, 7 + rnd(i) * 6, i % 2 ? "#8a5a2b" : "#6b4423", { opacity: 0 }));
@@ -361,7 +362,7 @@
     return st;
   };
   window.render = (t) => {
-    const st = A.render2d(t);
+    const st = A.render2d(t); window.__lastState = st; window.__M = M;
     if (window.OV) window.OV.update(t, st, M);
     const tl = document.getElementById("title"); tl.style.opacity = String(Math.max(0, Math.min(1, t * 3)) * (1 - A.seg(t, (window.TITLE_T || 2.6) - 0.5, window.TITLE_T || 2.6)));
     return 0;
